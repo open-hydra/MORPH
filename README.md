@@ -47,7 +47,9 @@ src/lib/                the library (MORPHL)
   surface/                the wall as one surface across the blocks, its planes, the fixed-node masks (new)
   levelset/               the level-set kernels on a 2-D grid: the WENO-Z / Godunov / RK3 step and the
                           reinitialisation; the grid of blocks split among ranks, its ghosts and the
-                          step on blocks (new; the regression that uses them comes later)
+                          step on blocks; the front as segments, its zero level on blocks, the nearest
+                          point (a tree of boxes) and the signed distance (new; the regression that
+                          uses them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
                           tests (new)
@@ -133,7 +135,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 75 tests in an OpenMP build
+ctest --test-dir build -j 2              # 78 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -142,14 +144,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 39 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below) and `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 42 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below) and `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 75 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 78 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -378,6 +380,70 @@ that `test_morph_ls` does not; the two together catch 124. The other 4 cannot ch
 nothing reads (the ghosts of the measure and of phi0 on the whole grid, whose sides are all edges;
 the ghost corners of phi0 on blocks; the distance of the subcell fix on edge nodes, which are never
 cut), and each passes the whole suite.
+
+**The front and the distance from it** (`levelset/Morph_LS_Distance.f90`, `levelset/Morph_AABB.f90`,
+`test_morph_ls_distance`) hold the front of the level set as oriented segments, phi > 0 (the fluid) on
+their left, and give the nearest point on it and the signed distance from it. A front is given by its
+vertices and segments, or taken as the zero level of phi on the active blocks of the grid
+(`Morph_LS_Contour`): a cell belongs to the block of its first node and enters when its four corners
+are in active blocks; the point where the zero level crosses a grid edge is computed from the edge's
+lower node, so the two cells that share the edge give it the same bits, and where phi is 0 at a node
+the point is that node; phi <= 0 is solid (-0.0 too); a saddle is split by the mean of its four
+corners, summed in a fixed order. The segments come in the order of block, then cell; those of length
+zero (at nodes where phi is 0) are dropped; the vertices are the distinct end points in order of
+first appearance. A cell with a corner in an inactive block does not enter, and when its other
+corners differ in sign the zero level has reached the edge of the band: the contour is refused, on
+every rank. Only those corners decide, so a zero level that lies wholly between the last active nodes
+and the next is not seen: the band's margin keeps the front away from its edge. The contour is a
+collective: each rank scans its own blocks with the ghosts of `Morph_LS_Halo_Fill` and the first node
+of every active block (gathered once, for the cells at the corner of four blocks); the segments are
+gathered on every rank and put in block order, so that every rank holds the same front, bit for bit,
+for any split of the blocks. The grid of blocks holds the position of its first node (`x0`, an
+optional argument of `Morph_LS_Grid_Init`: the origin when absent, refused when not finite).
+
+The nearest point on a segment is a kernel that returns the vertex itself at either end, so two
+segments that meet there give the same squared distance; a tie goes to the lower index. The tree of
+boxes gives the brute force's segment, parameter, point and squared distance, bit for bit, ties
+included. The boxes are widened by 8 eps max|x|, and a box is skipped only when its squared distance,
+less 8 eps of itself, exceeds the best one found: margins against a multiply-add fused in one of the
+two computations and not in the other. The signed distance takes its sign from the segment's left
+normal inside the segment and, at a vertex, from the sum of the left normals of the segments that
+meet there, in segment order (the pseudo-normal); it is +0.0 on the front.
+
+In a Python emulation of these routines, the Fortran code built with `-ffp-contract=off` gives the
+emulation's bits in nine cases on blocks of 8, with spacings that are not powers of 2 (two of them
+with an origin that differs per axis): a circle on every block; two merging circles on a band of 58
+of 225 blocks; saddles of the four kinds; a row of zeros and a diamond with zero nodes (+0.0 and
+-0.0); a front that leaves the grid. It compares the vertices, segments, neighbours, pseudo-normals,
+lengths and tangents and, at 1564 to 2068 queries per case (16018 in all: at random, at every vertex
+and midpoint, far away), the nearest point by brute force and by the tree and the signed distance. A
+band whose edge the front crosses is refused by both.
+
+The test checks, bit for bit: the kernels on values that make every operation exact (the crossing at
+either end of an edge, +0.0 and -0.0, and inside; the nearest point before, inside and past a segment;
+the stable sort of pairs); fronts given by hand (lengths, tangents, pseudo-normals whose sum depends
+on its order, the segments before and after where a vertex joins one segment in and one out and where
+it joins more; the break flags) and from end points; the zero level against an oracle written in the
+test on the whole grid, which calls the public kernels: circles, saddles of the four kinds and three
+whose centre value is 0 or > 0 only in the order of the sum, rows and nodes of zeros (+0.0 and -0.0),
+fronts that leave the grid or lie in the first or the last block alone, blocks of 3, 5 and 8 nodes,
+the band's edge refused with the first cell named, a zero level just beyond the band's edge not seen;
+2 to 4 simulated ranks, with cells at the corner of four blocks of four ranks cut by the zero level
+and a rank without active blocks; the tree against the brute force on all those fronts, on random
+segments and walks, and on two parallel lines with a tie at every query halfway; the sign against the
+even-odd rule on closed fronts; the refusals, taken by every rank, and an exchange that fails at each
+of its collectives. Measured with gfortran 13.3 on aarch64, with the release flags and with
+`-ffp-contract=off`: its 101 checks pass at 1 and 8 threads, with the same output (88 without OpenMP,
+the simulated ranks skipped).
+
+Each of the 101 fails under at least one of 140 deliberate changes of `Morph_LS_Distance` (117),
+`Morph_AABB` (19) and the first node of `Morph_LS_Grid` (4). The test catches 131 of them: 123 with a
+failed check, 8 by a crash. The 9 others are in the tree, and each passes the whole suite: six change
+only which boxes are opened and in what order (no pruning, the farther child first, a leaf of one
+segment, the split always along x, the split unsorted, the box distance along x only), which cannot
+change the result; three remove the margins of the pruning and of the boxes (each, and both), which
+guard against a multiply-add fused in one computation and not in the other: a rounding that the
+test's fronts do not produce with this compiler.
 
 ## The driver
 
