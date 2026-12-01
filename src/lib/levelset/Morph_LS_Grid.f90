@@ -1,5 +1,6 @@
 !>@brief The level-set field on a 2-D grid of blocks split among ranks. The
-!> grid has nblk(1) x nblk(2) blocks of nbn x nbn nodes, spacing h; block
+!> grid has nblk(1) x nblk(2) blocks of nbn x nbn nodes, spacing h, node
+!> (i, j) at x0 + (i-1, j-1) h; block
 !> b = ib + (jb-1) nblk(1) holds the nodes i = (ib-1) nbn + 1 .. ib nbn,
 !> j = (jb-1) nbn + 1 .. jb nbn of the whole grid and lives on rank owner(b).
 !> A rank keeps its own active blocks in block order, its slots:
@@ -79,6 +80,7 @@ module Morph_LS_Grid
     integer(I4) :: nbn = 0                   !> nodes along each side of a block
     integer(I4) :: nblk(2) = 0               !> blocks along each axis
     real(R8)    :: h = 0.0_R8                !> node spacing
+    real(R8)    :: x0(2) = 0.0_R8            !> node (i, j) of the whole grid at x0 + (i-1, j-1) h
     integer(I4) :: me = 0                    !> this rank
     integer(I4) :: nranks = 0
     integer(I4), allocatable :: owner(:)     !> the rank of each block
@@ -229,14 +231,16 @@ contains
 
 
   !> The grid, its split among ranks, its active set (active, one value per
-  !> block; all the blocks when absent) and the list of the strips this rank
-  !> sends and receives. Talks to no other rank: exch gives this rank and
-  !> their number, and active must be the same on every rank. Refused, grid
-  !> not initialised: nbn < NG or fewer than one block along an axis, owner or
-  !> active without one value per block (MORPH_ERR_SHAPE); h <= 0 or a block
-  !> on a rank that does not exist (MORPH_ERR_INPUT); an exchange that is not
-  !> rank 0..n-1 of n >= 1 (MORPH_ERR_EXCHANGE).
-  subroutine Morph_LS_Grid_Init ( grid, nbn, nblk, h, owner, exch, status, active )
+  !> block; all the blocks when absent), the position of its first node (x0;
+  !> the origin when absent) and the list of the strips this rank sends and
+  !> receives. Talks to no other rank: exch gives this rank and their number,
+  !> and active must be the same on every rank. Refused, grid not
+  !> initialised: nbn < NG or fewer than one block along an axis, owner or
+  !> active without one value per block (MORPH_ERR_SHAPE); h <= 0, an x0 that
+  !> is not finite or a block on a rank that does not exist
+  !> (MORPH_ERR_INPUT); an exchange that is not rank 0..n-1 of n >= 1
+  !> (MORPH_ERR_EXCHANGE).
+  subroutine Morph_LS_Grid_Init ( grid, nbn, nblk, h, owner, exch, status, active, x0 )
     type(morph_ls_grid_t),   intent(out) :: grid
     integer(I4),             intent(in)  :: nbn, nblk(2)
     real(R8),                intent(in)  :: h
@@ -244,6 +248,7 @@ contains
     class(morph_exchange_t), intent(in)  :: exch
     type(morph_status_t),    intent(out) :: status
     logical, optional,       intent(in)  :: active(:)
+    real(R8), optional,      intent(in)  :: x0(2)
     integer(I4) :: nb, me, nr
     character(len=MORPH_MSGLEN) :: msg
 
@@ -272,6 +277,12 @@ contains
       call status%fail ( MORPH_ERR_INPUT, msg )
       return
     endif
+    if ( present(x0) ) then
+      if ( .not. all( abs(x0) <= huge(1.0_R8) ) ) then      ! false for a NaN and an infinity
+        call status%fail ( MORPH_ERR_INPUT, 'level-set grid: the first node is not a finite point' )
+        return
+      endif
+    endif
     me = exch%rank()
     nr = exch%nranks()
     if ( me < 0 .or. me >= nr ) then
@@ -289,6 +300,7 @@ contains
     grid%nbn    = nbn
     grid%nblk   = nblk
     grid%h      = h
+    if ( present(x0) ) grid%x0 = x0
     grid%me     = me
     grid%nranks = nr
     grid%owner  = owner
