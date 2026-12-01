@@ -48,8 +48,8 @@ src/lib/                the library (MORPHL)
   levelset/               the level-set kernels on a 2-D grid: the WENO-Z / Godunov / RK3 step and the
                           reinitialisation; the grid of blocks split among ranks, its ghosts and the
                           step on blocks; the front as segments, its zero level on blocks, the nearest
-                          point (a tree of boxes) and the signed distance (new; the regression that
-                          uses them comes later)
+                          point (a tree of boxes), the signed distance and the speed in the band
+                          (new; the regression that uses them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
                           tests (new)
@@ -135,7 +135,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 78 tests in an OpenMP build
+ctest --test-dir build -j 2              # 81 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -144,14 +144,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 42 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below) and `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 45 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below) and `test_morph_ls_velocity` (the speed in the band, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 78 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 81 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -444,6 +444,56 @@ segment, the split always along x, the split unsorted, the box distance along x 
 change the result; three remove the margins of the pruning and of the boxes (each, and both), which
 guard against a multiply-add fused in one computation and not in the other: a rounding that the
 test's fronts do not produce with this compiler.
+
+**The speed in the band** (`levelset/Morph_LS_Velocity.f90`, `test_morph_ls_velocity`) carries a speed
+given per segment of the front to the nodes of the band. Each segment holds a value, the mean of the
+speed along it, and a slope along the arc (`Morph_LS_Velocity_Slopes`): the difference of its two
+neighbours' values over the arc between their centres, one-sided with one neighbour, 0 with none; a
+neighbour across a break vertex (an anchor, the edge of a patch, an interface between materials) does
+not count, so nothing is smeared across it. At a point of a segment the speed is its value plus the
+slope times the arc from the segment's centre (`Morph_LS_Velocity_At`), so its mean along the segment
+is the value. A nearest point at a vertex where one segment comes in and one goes out goes to the
+segment on the node's side of the bisector of their tangents, and on the bisector to the lower index
+(`Morph_LS_Velocity_Vertex`): where two segments carry different speeds, each node takes its own
+side's. `Morph_LS_Velocity_Extend` gives every node of the rank's active blocks the speed at its
+nearest point on the front, found with the tree of boxes, as V = -(that speed), the speed of the step.
+Each node is computed on its own and nothing talks to another rank, so the bits do not depend on the
+split of the blocks among ranks or threads. The tree must be built from the front given: one of
+another size is refused, one of another front of the same size is not seen.
+
+In a Python emulation, the Fortran code built with `-ffp-contract=off` gives the emulation's bits in
+five cases: a circle with three breaks and the zero level of two merging circles (520 segments) on
+a 240 x 240 grid of blocks of 8 (h = 1.2/239) with inactive blocks; three open polylines with five
+breaks on the same grid; a square with a break at each
+corner, on nodes of a grid of spacing 1/32, with queries on the diagonals out of its corners (ties of
+the vertex rule); a vertex with two segments in and two out. It compares the slopes; at 1557 to 2580
+queries per case (8966 in all: at random, at every vertex and midpoint, far away) the segment,
+parameter and speed after the vertex rule; and V at every node of the active blocks (163456 in all).
+
+The test checks, bit for bit: linear values on a straight front whose lengths, values, origin and
+spacing are dyadic, so that every operation is exact with or without fused multiply-adds (the slopes,
+the speed at five points of each segment, the mean, the two segments at each inner vertex); a
+one-segment front and two separate segments; values 1, 1, 5, 5 with and without a break between them;
+the vertex rule at a right-angled corner with a break, the incoming segment listed first and second,
+on either side of the bisector and on it, from either segment, and without the break (the speed then
+continuous); an open end and a vertex with two segments in and two out; a segment index of 0 and of
+ns + 1 (no point moved, a NaN for the speed); V on a grid of blocks with inactive blocks against an
+oracle that calls the public kernels at every node, for an ellipse with breaks, a square whose corners
+put nodes on the bisectors (the lower index's speed there) and an open polyline along a row of nodes
+(one speed per column: constant along the normals); a rank with no active block; each refusal with
+its code and message, the results untouched; 2 to 4 simulated ranks, one of them with no active
+block. Measured with gfortran 13.3 on aarch64, with the release flags, with `-ffp-contract=off` and
+with the bounds checked: its 47 checks pass at 1 and 8 threads, with the same output (39 without
+OpenMP, the simulated ranks skipped).
+
+Each of the 47 fails under at least one of 86 deliberate changes of `Morph_LS_Velocity`. The test
+catches 84 of them: 83 with a failed check (among them s and t shared by the threads of the loop over
+the nodes: caught in 20 runs of 20 at 4 threads), 1 by a crash (the guard against a segment index
+outside the front removed: a read outside the front's arrays). The 2 others change only the order
+of the operations, in the slope's denominator and in the speed's product, which the test cannot see:
+a release build may fuse a multiply and an add, so the test compares the kernels with themselves.
+Each passes the whole suite, and the cross-check against the emulation, built with
+`-ffp-contract=off`, fails on both.
 
 ## The driver
 
