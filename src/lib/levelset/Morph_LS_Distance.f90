@@ -91,6 +91,7 @@ module Morph_LS_Distance
   public :: Morph_LS_Nearest_Brute, Morph_LS_Signed_Value
   public :: Morph_LS_Contour
   public :: Morph_LS_Sort_Pairs
+  public :: Morph_LS_Share_Verdict
 
 contains
 
@@ -426,8 +427,9 @@ contains
 
   !> This rank's verdict shared with all the ranks: ok when no rank refuses;
   !> else refused on every rank (its own message on the refusing rank, the
-  !> first refusing rank's code elsewhere). extra comes back from every rank.
-  subroutine share_verdict ( exch, what, code, msg, mine, got, status, ok )
+  !> first refusing rank's code elsewhere). A collective (an allgather): got
+  !> holds, rank by rank, its code and then its mine.
+  subroutine Morph_LS_Share_Verdict ( exch, what, code, msg, mine, got, status, ok )
     class(morph_exchange_t), intent(inout) :: exch
     character(len=*),        intent(in)    :: what
     integer(I4),             intent(in)    :: code
@@ -459,7 +461,7 @@ contains
       endif
     enddo
     ok = .true.
-  end subroutine share_verdict
+  end subroutine Morph_LS_Share_Verdict
 
 
   !> The zero level of this rank's blocks phi(nbn, nbn, slot) on the grid of
@@ -499,7 +501,7 @@ contains
       code = MORPH_ERR_INPUT
       msg  = 'level-set contour: a value of phi that is not finite on an active block'
     endif
-    call share_verdict ( exch, 'level-set contour', code, msg, [ real(R8) :: ], got, status, ok )
+    call Morph_LS_Share_Verdict ( exch, 'level-set contour', code, msg, [ real(R8) :: ], got, status, ok )
     if ( .not. ok ) return
 
     n  = grid%nbn
@@ -531,7 +533,7 @@ contains
 
     ! this rank's segments, in slot (block) order, then cell, then k
     call scan_blocks ( grid, w, corner, mine, nseg, code, msg )
-    call share_verdict ( exch, 'level-set contour', code, msg, [ real(nseg,R8) ], got, status, ok )
+    call Morph_LS_Share_Verdict ( exch, 'level-set contour', code, msg, [ real(nseg,R8) ], got, status, ok )
     if ( .not. ok ) return
     do pr = 0, nr-1
       counts(pr) = NREC*nint(got(2*pr+2), I4)
