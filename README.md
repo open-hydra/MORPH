@@ -49,7 +49,8 @@ src/lib/                the library (MORPHL)
                           reinitialisation; the grid of blocks split among ranks, its ghosts and the
                           step on blocks; the front as segments, its zero level on blocks, the nearest
                           point (a tree of boxes), the signed distance, the speed in the band and
-                          the fill of the blocks the band activates (new; the regression that uses
+                          the fill of the blocks the band activates and the band that follows the
+                          front (new; the regression that uses
                           them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
@@ -136,7 +137,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 84 tests in an OpenMP build
+ctest --test-dir build -j 2              # 87 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -145,14 +146,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 48 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below) and `test_morph_ls_fill` (the fill of new blocks, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 51 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below) and `test_morph_ls_band_follow` (the band that follows the front, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 84 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 87 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -569,6 +570,72 @@ stops the secant a step early and one keeps the older point where the secant's l
 equal. The test cannot pin those bits: a release build may fuse a multiply and an add, so the test
 compares the kernels with themselves, or with a tolerance. Each passes the whole suite, and the
 cross-check against the emulation, built with `-ffp-contract=off`, fails on each.
+
+**The band that follows the front** (`levelset/Morph_LS_Band.f90`, `test_morph_ls_band_follow`) decides,
+after each step, which blocks hold phi, and fills those it adds. A block is wanted when the least distance
+of its nodes from the front, the piecewise-linear zero level of phi after the step, is at most a
+threshold: `m_on` for an inactive block, `m_off` for an active one, so that with `m_on <= m_off` a block
+switches on within `m_on` of the front and off only beyond `m_off`. The distance of a node is the one to
+its nearest point on the front; the least is taken over the squared distances, then one square root.
+Bounds settle a block without measuring its nodes when the distance of the centre of the box of the
+nodes, minus or plus the box's half diagonal, lies beyond the threshold or within it by more than 1e-9 h.
+The distance to a set moves no more than the point that measures it, so the bounds hold, and the slack
+covers the roundings: on the test's grids, checked block by block against every node, and in the
+cross-check below, they changed no decision. `Morph_LS_Band_Block` decides one block and says whether it
+measured every node.
+
+`Morph_LS_Band_Follow` is the update after a step, a collective: the zero level (`Morph_LS_Contour`), the
+tree of its segments, the decision of each block of this rank, active or not, the gather of phi, the new
+set (`Morph_LS_Grid_Update`, each rank asking for its own blocks), phi moved to its slots and the blocks
+just activated filled (`Morph_LS_Fill_Blocks`). It returns, for each new slot, the slot its block had
+before, for the other fields the caller keeps by slot, and the count of the fill's fallbacks. Every rank
+has the same front, so the decisions and the new set do not depend on how the blocks are split. The
+thresholds are arguments. Every rank checks its arguments (a grid not initialised, phi not allocated or
+not the grid's, an exchange not the grid's, grids of different sizes on different ranks, a threshold to
+switch on not finite or not positive, one to switch off not finite or below it) and all share their
+verdicts; then the zero level, an empty front and the gather may refuse. Every refusal comes before the
+new set, with the grid and phi untouched; an exchange that fails in the fill, after the new set, returns
+its status with it.
+
+In a Python emulation of the band in a loop of steps, the Fortran code built with `-ffp-contract=off`
+gives the emulation's bits at every step, on a 240 x 240 grid of blocks of 8 (h = 1.2/239), dt = 0.3 h,
+V = -1, the thresholds 24.5 h to switch on and 32.5 h to switch off, the band at the start every block
+within 24.5 h of the zero level: a growing circle and a shrinking disk over 133 steps (39.9 h), two
+merging circles over 180 (54 h). The emulation steps as the step on blocks does, bit for bit, takes the
+zero level, decides by the rule above and fills as the fill's emulation does; after the start, 172 to
+560 of the 900 blocks were active, 912 were switched on and 476 off, and no node fell back. It compares,
+after each step and each update, the active blocks and two sums of the bits of phi over them, the count
+of fallbacks and the blocks switched on and off, and every 20 steps phi on the whole grid.
+
+The test checks, on a grid of 80 x 72 nodes (h = 1/32, x0(1) /= x0(2), every node coordinate exact): the
+decision of every block against the least distance of its 64 nodes by the brute force, on the front of a
+circle inside the grid, circles across an edge and across the two corners (the corner block wanted) and
+a zero level at 45 degrees (where the bound below is tight at the node across the diagonal), at
+thresholds from 0 to 24.5 h, at each block's own least distance (wanted, every node measured) and at
+the number just below it (not wanted, every node measured), the blocks that the bounds must settle
+settled by them; an empty front (no block wanted); the update against an oracle made of the public
+kernels and the brute force on the four circles (the same set, slots, count and bits, no NaN, blocks
+switched on and off; a second call changes nothing); the four cases of the hysteresis on a zero level
+along a row of nodes, with the ties at both thresholds (the set written by hand, the new blocks the exact
+distance); a growing circle over 60 steps, each followed by the update, against the oracle at every
+step; each refusal with an input that no later refusal rejects, and its message (the grid and phi
+untouched, the slots unchanged, the count 0); an exchange that fails at each of its calls; 2 to 4
+simulated ranks, one of them without active blocks (the set, the count and the bits of one rank, also
+over the 60 steps); a refusal on one rank taken by all; grids of different sizes on two ranks. Measured
+with gfortran 13.3 on aarch64, with the release flags, with `-ffp-contract=off` and with the bounds
+checked: its 38 checks pass at 1 and 8 threads, with the same output (with the bounds checked, apart from
+the build's run-time notices of array temporaries in the step, whose number varies); 28
+without OpenMP, the simulated ranks skipped.
+
+Each of the 38 fails under at least one of 72 deliberate changes of `Morph_LS_Band`. The test catches 69
+of them: 68 with a failed check (among them the threshold shared by the threads of the loop over the
+blocks, caught in 20 runs of 20 at 4 threads), 1 by a crash (phi's allocation not checked: its shape is
+then read). The 3 others change no result: the sign of the slack of the bound above (by the geometry of
+the box, that bound lies at least (n - 2) h/sqrt(2) above the least distance of the nodes, n nodes along
+a side: 4.2 h for blocks of 8, so no decision can move); every rank deciding every block rather than its
+own (the front is the same on every rank, so is the union of the requests); the return after a refused
+zero level removed (a refused zero level leaves the front empty, and the refusal of an empty front keeps
+the first failure's status). Each passes the whole suite and the cross-check against the emulation.
 
 ## The driver
 
