@@ -48,8 +48,9 @@ src/lib/                the library (MORPHL)
   levelset/               the level-set kernels on a 2-D grid: the WENO-Z / Godunov / RK3 step and the
                           reinitialisation; the grid of blocks split among ranks, its ghosts and the
                           step on blocks; the front as segments, its zero level on blocks, the nearest
-                          point (a tree of boxes), the signed distance and the speed in the band
-                          (new; the regression that uses them comes later)
+                          point (a tree of boxes), the signed distance, the speed in the band and
+                          the fill of the blocks the band activates (new; the regression that uses
+                          them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
                           tests (new)
@@ -135,7 +136,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 81 tests in an OpenMP build
+ctest --test-dir build -j 2              # 84 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -144,14 +145,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 45 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below) and `test_morph_ls_velocity` (the speed in the band, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 48 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below) and `test_morph_ls_fill` (the fill of new blocks, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 81 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 84 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -494,6 +495,80 @@ of the operations, in the slope's denominator and in the speed's product, which 
 a release build may fuse a multiply and an add, so the test compares the kernels with themselves.
 Each passes the whole suite, and the cross-check against the emulation, built with
 `-ffp-contract=off`, fails on both.
+
+**The fill of new blocks** (`levelset/Morph_LS_Fill.f90`, `test_morph_ls_fill`) gives the blocks that
+the band's update activates their first phi: at each node, the signed distance from the zero level of
+the Catmull-Rom bicubic of phi as it was before the update, rather than from the piecewise-linear front.
+The bicubic of a 4 x 4 block of nodes (`Morph_LS_Bicubic`) reproduces any polynomial of degree 2 or
+less along each axis; at a point (`Morph_LS_Fill_Eval`) it reads the 4 x 4 nodes around the point's
+cell, the cell limited along each axis so that they stay in the grid. From the node's nearest point on
+the front (`Morph_LS_Fill_Value`), 4 Newton steps along the gradient reach the bicubic's zero level;
+there 8 steps of the secant, along the tangent, find the point of the level where the node's offset is
+normal to it, and the value is the node's distance from that point, with the sign of its distance from
+the front. The numbers of steps are fixed and every rank reads the same gather, so the bits of a node do
+not depend on the rank or the thread. A node whose iterations read a node not gathered, meet a zero
+gradient, or reach a point not finite or more than 1e9 cells from the grid's first node along an axis
+falls back to its signed distance from the front, and is counted.
+
+The values are read from a gather made before the update (`Morph_LS_Fill_Gather`): the active nodes
+within 3 nodes of a corner of a cell that the zero level cuts, collected on every rank with their phi,
+so a filled block reads phi of before only, never another filled block. The iterations read within 1
+node of those corners on the fronts measured; a cell limited at the edge of the grid reads one node
+further (its 4 x 4 nodes shifted inward by one), and the radius leaves one to spare.
+`Morph_LS_Fill_Blocks` fills the slots given, after `Morph_LS_Grid_Update` and `Morph_LS_Grid_Remap`,
+and counts the fallbacks of all the ranks. Both are collectives: every rank checks its own arguments and
+all share their verdicts, so either every rank refuses or none does. A fallback compares the NaN that
+marks a node not gathered, or divides by a zero gradient: a build that traps invalid operations or
+divisions by zero stops there (none of this repository's builds traps them).
+
+In a Python emulation, the Fortran code built with `-ffp-contract=off` gives the emulation's bits in 13
+cases on a 240 x 240 grid of blocks of 8 (h = 1.2/239), the band before the update the blocks with a
+node within 16h of the zero level, after it also those with a node of the solid within 34h: a growing
+circle, two merging circles and a shrinking disk, each after 1 to 180 steps of the level-set equation
+(10 cases); a circle across the two low edges of the grid and one across the two high edges (87 to 111
+nodes per edge whose start lies in a limited cell); a case with two blocks crossed by the zero level
+taken out of the gather (535 fallbacks, as in the emulation). It compares the zero level, the gather
+node by node (43705 nodes around 5480 cut cells in all) and the values of the 1388 new blocks (88832
+nodes), with the count of fallbacks.
+
+The test checks: the kernel, bit for bit, on the 9 monomials x^p y^q (p, q <= 2) and a sum of them at
+dyadic places inside the cell and up to 2 cells beyond it (every operation exact); the bicubic of a
+gather at a point, on a grid of 12 x 8 nodes from a cubic (which it does not reproduce, so the cell
+counts): the cell chosen inside, on a grid line, at each edge of each axis, at a corner and beyond the
+grid, and each fallback with the value and the gradient zero; the distance on a 128 x 128 grid (h =
+1/64): straight zero levels along each axis, where the nearest point of every node is a vertex on a grid
+line (the exact distance, bit for bit), one at 45 degrees (within 4 eps), a circle (the nodes 18.5h to
+32.5h from it within 7.45e-5 h of the exact distance, where the bicubic's level lies), and starts 0.4 to
+0.6 radians off the foot on a circle that the bicubic reproduces, its gradient 2R long, the nodes inside
+and outside it (within 16 eps R; 2.50 eps R measured); each fallback with its cause and the value sd (a
+saddle, a node missing in the start's cell, a node missing only on the secant's path, a parabola without
+zero); the sign, negative where sd is +0.0 or -0.0; on a grid of 80 x 72 nodes with four circles (inside
+the grid and across three of its edges) and a zero level on a row of nodes, the gather against an oracle
+on the whole grid node by node, and Gather, Update, Remap and Fill_Blocks against an oracle that calls
+the public kernels at every node of the new blocks (`Morph_LS_Nearest_Brute`, `Morph_LS_Signed_Value`,
+`Morph_LS_Fill_Value`): the same bits, the other slots untouched, every node falling back to sd with the
+gather emptied, the oracle's values and count with one block of it removed; a zero level along the edge
+of an inactive block (no cell with a corner in it cut); a cell at the corner of four blocks cut by the
+node across the corner alone; each refusal of both with an input that no later refusal rejects, the
+gather empty, phi untouched, the count 0; an exchange that fails at each of its calls; 2 to 4 simulated
+ranks (cut cells at the corner of four blocks of four ranks, one of them cut by a node of another rank
+alone; a rank with no active block; the gather emptied on 3 ranks): the same gather on every rank, the
+bits and the count of one rank. Measured with gfortran 13.3 on aarch64, with the release flags, with
+`-ffp-contract=off` and with the bounds checked: its 62 checks pass at 1 and 8 threads, with the same
+output (53 without OpenMP, the simulated ranks skipped).
+
+Each of the 62 fails under at least one of 209 deliberate changes of `Morph_LS_Fill`. The test catches
+203 of them: 197 with a failed check (among them three that change the OpenMP clauses of the loop over
+the nodes: the count not reduced, the cause shared, the distance and the value shared, each caught in 20
+runs of 20 at 4 threads), 6 by a crash (a read or a write outside an array: the first nodes of the
+blocks not collected, the table of places not cleared or its places not counted, the list of cut cells
+not grown, a mark not limited to the grid along y or to the rank's active blocks). The 6 others stay
+within the test's tolerances: three change only the order of the operations (in a weight, in a term of
+the bicubic, in the secant's step), one multiplies by the reciprocal where the unit tangent divides, one
+stops the secant a step early and one keeps the older point where the secant's last two residuals are
+equal. The test cannot pin those bits: a release build may fuse a multiply and an add, so the test
+compares the kernels with themselves, or with a tolerance. Each passes the whole suite, and the
+cross-check against the emulation, built with `-ffp-contract=off`, fails on each.
 
 ## The driver
 
