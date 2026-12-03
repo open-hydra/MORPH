@@ -267,13 +267,13 @@ contains
           if ( d == 0.0_R8 ) then
             ok = ok .and. pi_(i,j,k) == 0.0_R8
           else
-            ok = ok .and. abs( pi_(i,j,k) - d ) <= 4.0_R8*spacing(abs(d))
+            ok = ok .and. same1( pi_(i,j,k), d )
           endif
         enddo
       enddo
     enddo
-    call check ( ok, 'a stepped casing: phi_I = the signed distance from the geometry at every node ' // &
-                 '(to 4 ulp: the corner distances are rounded square roots)' )
+    call check ( ok, 'a stepped casing: phi_I = the signed distance from the geometry at every node, ' // &
+                 'bit for bit (both take the square root of the same exact dx*dx + dy*dy)' )
   end subroutine inert_step
 
 
@@ -449,6 +449,10 @@ contains
             nm(i,j,k) = 0
           case ( 5 )
             nm(i,j,k) = 3
+          case ( 6 )
+            nm(i,j,k) = 2
+            if ( qx <= 0.0_R8 ) nm(i,j,k) = 1
+            if ( mod(nint((qx - X0(1))/H), 2) == 0 ) nm(i,j,k) = 3
           case default
             nm(i,j,k) = rule
           end select
@@ -463,7 +467,7 @@ contains
     type(morph_ls_front_t) :: f
     type(morph_status_t)   :: st
     real(R8),    allocatable :: dval(:), dg(:), cpt(:,:,:), phi0(:,:,:), phi(:,:,:)
-    integer(I4), allocatable :: smat(:), cps(:,:,:)
+    integer(I4), allocatable :: smat(:), cps(:,:,:), nm3(:,:,:)
     integer(I4) :: i, j, k, nf, rule, nother, nvert
     real(R8)    :: qx, qy, want
     logical     :: ok, okv
@@ -547,6 +551,24 @@ contains
     call Morph_LS_Startup_Field ( grid, f, dval, dg, smat, cps, cpt, materials(grid, 5), phi0, phi, nf, st )
     write(*,'(A,I0,A,I0,A)') '      material 3: ', nf, ' fallbacks for ', NBN*NBN*size(grid%blk), ' nodes'
     call check ( st%ok() .and. nf == NBN*NBN*size(grid%blk), 'material 3, on no segment: one fallback per node' )
+    ! material 3 on every other column, the side's elsewhere: fallbacks and plain nodes mixed in every block
+    nm3 = materials(grid, 6)
+    phi = SENT
+    call Morph_LS_Startup_Field ( grid, f, dval, dg, smat, cps, cpt, nm3, phi0, phi, nf, st )
+    ok = st%ok() .and. nf == count(nm3 == 3) .and. count(nm3 == 3) < size(nm3)
+    do k = 1, size(grid%blk)
+      do j = 1, NBN
+        do i = 1, NBN
+          call node ( grid, i, j, k, qx, qy )
+          want = A2 + B2*qx
+          if ( qx <= 0.0_R8 ) want = A1 + B1*qx
+          ok = ok .and. same1( phi(i,j,k), phi0(i,j,k) + want )
+        enddo
+      enddo
+    enddo
+    write(*,'(A,I0,A,I0,A)') '      mixed: ', nf, ' fallbacks for ', size(nm3), ' nodes'
+    call check ( ok, 'material 3 on every other column: the fallbacks counted node by node, every node on ' // &
+                 'its own line' )
   end subroutine startup_straight
 
 

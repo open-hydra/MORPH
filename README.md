@@ -660,27 +660,37 @@ talks to another rank.
 A Python emulation computes both node by node in the same order. Built with `-ffp-contract=off`, the
 Fortran gives its bits on a 7-point star with a vertical interface between two materials at three
 positions, two of them within 3.4e-7 of a vertex of the star (135424 nodes each, 2367 to 39012 of them through the
-walk, no fallback), on two circles with a displacement linear in x (320 slopes, none zero) and on a
-casing and a plane over an axisymmetric grain (38016 nodes); on the star the start-up with a
-displacement uniform per material equals phi0 + c t0 with c the node's material's, to the bit.
+walk, no fallback), with a displacement uniform per material and with one linear in x per material (10
+to 16 slopes not zero, so the walk extends lines that slope; the same formula with its parentheses
+moved changes 1 to 46 nodes there), on two circles with a displacement linear in x (320 slopes, none
+zero) and on a casing and a plane over an axisymmetric grain (38016 nodes); on the star the start-up
+with a displacement uniform per material equals phi0 + c t0 with c the node's material's, to the bit.
 
 The test checks, on a grid of 40 x 32 nodes with dyadic coordinates (every operation exact): phi_I of a
-straight casing, of a stepped casing against the distances from the geometry (to 4 ulp at the corner), of
+straight casing, of a stepped casing against the distances from the geometry (bit for bit), of
 two planes with normals of length 2 and 4, of both together and of no body; psi; the start-up on a
 straight front with a different linear displacement for each of two materials, every node of either
 material on its own line, the walk backward and forward across the interface, a node on the interface
 vertex, the material of the side, a displacement uniform per material, material 0, a material on no
-segment (one fallback per node); on a closed front of six equal segments an equal arc both ways
+segment (one fallback per node), that material on every other column (the fallbacks counted node by
+node); on a closed front of six equal segments an equal arc both ways
 (backward), a shorter arc either way, the extended line both ways and a material absent (the walk
 stopped); on an open chain the material only backward though the forward arc to the open end is shorter;
 each refusal with an input that no later refusal rejects, or its own message where the next refusal has
 the same code (phi, phi_I and the count untouched); 2 to 4 simulated ranks (the bits of one rank).
-Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: its 52 checks
-pass at 1 and 8 threads, with the same output; 49 without OpenMP, the simulated ranks skipped.
+Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: its 53 checks
+pass at 1 and 8 threads, with the same output; 50 without OpenMP, the simulated ranks skipped.
 
-Each of the 52 fails under at least one of 59 deliberate changes of the two modules, and the test catches
-all 59: 57 with a failed check, 1 by the time limit (the walk without its bound on a closed front), 1 by
-a crash (the shape of the nearest segments not checked: they are then read out of bounds).
+Each of the 53 fails under at least one of 73 deliberate changes of the two modules. The test catches 70:
+68 with a failed check, 1 by the time limit (the walk without its bound on a closed front), 1 by a crash
+(the shape of the nearest segments not checked: they are then read out of bounds). Among the 68, 11 of
+the 14 that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8
+threads, caught in 2 to 20 runs of 20. The 3 others: the loop variable of the planes dropped from the
+private list (it stays private: OpenMP makes the variable of a sequential loop inside the parallel
+loop private); the reduction of the count of nodes beyond the casing removed (each write is a value
+read plus one, so the count stays above 0 and the refusal holds; only the number in the message may
+change); the candidate value of a plane or the casing shared, a race between its assignment and the
+comparison next to it that the test did not show in 20 runs. Each of the 3 passes the whole suite.
 
 ## The driver
 
