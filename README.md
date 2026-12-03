@@ -49,8 +49,8 @@ src/lib/                the library (MORPHL)
                           reinitialisation; the grid of blocks split among ranks, its ghosts and the
                           step on blocks; the front as segments, its zero level on blocks, the nearest
                           point (a tree of boxes), the signed distance, the speed in the band and
-                          the fill of the blocks the band activates and the band that follows the
-                          front (new; the regression that uses
+                          the fill of the blocks the band activates, the band that follows the
+                          front, the inert field and the start-up (new; the regression that uses
                           them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
@@ -137,7 +137,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 87 tests in an OpenMP build
+ctest --test-dir build -j 2              # 90 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -146,14 +146,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 51 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below) and `test_morph_ls_band_follow` (the band that follows the front, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 54 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) and `test_morph_ls_startup` (the inert field and the start-up, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 87 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 90 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -636,6 +636,51 @@ a side: 4.2 h for blocks of 8, so no decision can move); every rank deciding eve
 own (the front is the same on every rank, so is the union of the requests); the return after a refused
 zero level removed (a refused zero level leaves the front empty, and the refusal of an empty front keeps
 the first failure's status). Each passes the whole suite and the cross-check against the emulation.
+
+**The inert field and the start-up** (`levelset/Morph_LS_Inert.f90`, `levelset/Morph_LS_Startup.f90`,
+`test_morph_ls_startup`) give phi_I, the level set of the inert bodies, and phi at the start of the
+regression. At each node of a rank's active blocks phi_I is the least of the signed distance from the
+casing, a front with the propellant on its left (nearest point by the brute force, sign from the
+pseudo-normals), and, for each plane, the distance (q - p).u with the plane's normal made unit; a node
+whose nearest casing point is an open end of the casing is refused, so the casing must cover the grid.
+`Morph_LS_Psi` composes the fluid boundary, min(max(phi_p0, phi), phi_I).
+
+The start-up sets phi = phi0 + D, with D the displacement at the node's nearest point on the initial
+burning front: per segment a value and the slope of `Morph_LS_Velocity_Slopes` (none across a break
+vertex, so none across an interface between materials), and per node that point (segment and
+parameter) and the node's material, which the caller gives (0 for a node outside every material). Where
+the point lies on a segment of the node's material, or the node has none, D is that segment's linear
+reconstruction, as the speed's. Otherwise the walk goes along the front both ways, adding the lengths,
+to the first segment of the node's material, and D is that segment's line extended to the node's point
+over the arc; the shorter arc wins, backward on a tie, at most one turn of a closed front. A node of a
+material that no segment reachable has keeps its own segment's value and is counted as a fallback. With
+a displacement uniform per material, D is the value of the node's material, to the bit. Neither routine
+talks to another rank.
+
+A Python emulation computes both node by node in the same order. Built with `-ffp-contract=off`, the
+Fortran gives its bits on a 7-point star with a vertical interface between two materials at three
+positions, two of them within 3.4e-7 of a vertex of the star (135424 nodes each, 2367 to 39012 of them through the
+walk, no fallback), on two circles with a displacement linear in x (320 slopes, none zero) and on a
+casing and a plane over an axisymmetric grain (38016 nodes); on the star the start-up with a
+displacement uniform per material equals phi0 + c t0 with c the node's material's, to the bit.
+
+The test checks, on a grid of 40 x 32 nodes with dyadic coordinates (every operation exact): phi_I of a
+straight casing, of a stepped casing against the distances from the geometry (to 4 ulp at the corner), of
+two planes with normals of length 2 and 4, of both together and of no body; psi; the start-up on a
+straight front with a different linear displacement for each of two materials, every node of either
+material on its own line, the walk backward and forward across the interface, a node on the interface
+vertex, the material of the side, a displacement uniform per material, material 0, a material on no
+segment (one fallback per node); on a closed front of six equal segments an equal arc both ways
+(backward), a shorter arc either way, the extended line both ways and a material absent (the walk
+stopped); on an open chain the material only backward though the forward arc to the open end is shorter;
+each refusal with an input that no later refusal rejects, or its own message where the next refusal has
+the same code (phi, phi_I and the count untouched); 2 to 4 simulated ranks (the bits of one rank).
+Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: its 52 checks
+pass at 1 and 8 threads, with the same output; 49 without OpenMP, the simulated ranks skipped.
+
+Each of the 52 fails under at least one of 59 deliberate changes of the two modules, and the test catches
+all 59: 57 with a failed check, 1 by the time limit (the walk without its bound on a closed front), 1 by
+a crash (the shape of the nearest segments not checked: they are then read out of bounds).
 
 ## The driver
 
