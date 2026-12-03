@@ -38,7 +38,7 @@ module Morph_LS_Inert
   implicit none
   private
 
-  public :: Morph_LS_Inert_Field, Morph_LS_Psi
+  public :: Morph_LS_Inert_Field, Morph_LS_Inert_Value, Morph_LS_Inert_Unit, Morph_LS_Psi
 
 contains
 
@@ -55,10 +55,10 @@ contains
     type(morph_status_t),   intent(out)          :: status
     type(morph_ls_front_t), intent(in), optional :: casing
     real(R8),               intent(in), optional :: plane_p(:,:), plane_n(:,:)
-    real(R8), allocatable :: w(:,:,:), u(:,:)
-    integer(I4) :: n, k, b, i0, j0, i, j, s, np, kp, nbad
-    real(R8)    :: qx, qy, t, px, py, d2, v, z, nrm
-    logical     :: hc
+    real(R8), allocatable :: w(:,:,:), u(:,:), pp(:,:)
+    integer(I4) :: n, k, b, i0, j0, i, j, np, kp, kb, nbad
+    real(R8)    :: qx, qy, px, py, v
+    logical     :: hc, beyond
     character(len=MORPH_MSGLEN) :: msg
 
     call status%clear()
@@ -91,17 +91,16 @@ contains
         return
       endif
     endif
-    allocate( u(2,np) )
-    do kp = 1, np
-      nrm = sqrt(plane_n(1,kp)*plane_n(1,kp) + plane_n(2,kp)*plane_n(2,kp))
-      if ( .not. (nrm > 0.0_R8) ) then
+    allocate( u(2,np), pp(2,np) )
+    if ( np > 0 ) then
+      pp = plane_p
+      call Morph_LS_Inert_Unit ( plane_n, u, kp )
+      if ( kp > 0 ) then
         write(msg,'(A,I0,A)') 'inert field: plane ', kp, ' has a normal of length zero'
         call status%fail ( MORPH_ERR_INPUT, msg )
         return
       endif
-      u(1,kp) = plane_n(1,kp) / nrm
-      u(2,kp) = plane_n(2,kp) / nrm
-    enddo
+    endif
     hc = present(casing)
     if ( hc ) then
       if ( casing%ns == 0 ) then
@@ -116,27 +115,17 @@ contains
       b  = grid%blk(k)
       i0 = mod(b-1, grid%nblk(1)) * n
       j0 = ((b-1)/grid%nblk(1)) * n
-      !$omp parallel do private(i,j,qx,qy,s,t,px,py,d2,v,z,kp) reduction(+:nbad)
+      !$omp parallel do private(i,j,qx,qy,px,py,v,kb,beyond) reduction(+:nbad)
       do j = 1, n
         do i = 1, n
           qx = grid%x0(1) + real(i0+i-1, R8)*grid%h
           qy = grid%x0(2) + real(j0+j-1, R8)*grid%h
-          v  = huge(1.0_R8)
           if ( hc ) then
-            call Morph_LS_Nearest_Brute ( casing, qx, qy, s, t, px, py, d2 )
-            if ( t == 0.0_R8 ) then
-              if ( casing%prev(s) == 0 ) nbad = nbad + 1
-            endif
-            if ( t == 1.0_R8 ) then
-              if ( casing%next(s) == 0 ) nbad = nbad + 1
-            endif
-            z = Morph_LS_Signed_Value ( casing, qx, qy, s, t, px, py, d2 )
-            if ( z < v ) v = z
+            call Morph_LS_Inert_Value ( qx, qy, pp, u, v, kb, px, py, beyond, casing )
+          else
+            call Morph_LS_Inert_Value ( qx, qy, pp, u, v, kb, px, py, beyond )
           endif
-          do kp = 1, np
-            z = (qx - plane_p(1,kp))*u(1,kp) + (qy - plane_p(2,kp))*u(2,kp)
-            if ( z < v ) v = z
-          enddo
+          if ( beyond ) nbad = nbad + 1
           w(i,j,k) = v
         enddo
       enddo
@@ -149,6 +138,76 @@ contains
     endif
     phi_i = w
   end subroutine Morph_LS_Inert_Field
+
+
+  !> The unit normals u(2, n) of the planes: un = n / sqrt(nx*nx + ny*ny);
+  !> bad = the first plane whose normal has length zero (or is not finite),
+  !> 0 if none (u is then not to be used).
+  pure subroutine Morph_LS_Inert_Unit ( plane_n, u, bad )
+    real(R8),    intent(in)  :: plane_n(:,:)
+    real(R8),    intent(out) :: u(:,:)
+    integer(I4), intent(out) :: bad
+    integer(I4) :: kp
+    real(R8)    :: nrm
+    bad = 0
+    u   = 0.0_R8
+    do kp = 1, size(plane_n,2)
+      nrm = sqrt(plane_n(1,kp)*plane_n(1,kp) + plane_n(2,kp)*plane_n(2,kp))
+      if ( .not. (nrm > 0.0_R8) ) then
+        bad = kp
+        return
+      endif
+      u(1,kp) = plane_n(1,kp) / nrm
+      u(2,kp) = plane_n(2,kp) / nrm
+    enddo
+  end subroutine Morph_LS_Inert_Unit
+
+
+  !> phi_I at the point (qx, qy) (the rules of the header), with plane points
+  !> pp(2, n) and unit normals u(2, n) (Morph_LS_Inert_Unit): the value v, the
+  !> body that gives it, kb (0 none, 1 the casing, 1 + k plane k), its nearest
+  !> point (px, py) on that body (the point itself when none), and beyond:
+  !> the nearest casing point is an open end of the casing. The arguments are
+  !> not checked here (Morph_LS_Inert_Field checks them).
+  pure subroutine Morph_LS_Inert_Value ( qx, qy, pp, u, v, kb, px, py, beyond, casing )
+    real(R8),               intent(in)           :: qx, qy, pp(:,:), u(:,:)
+    real(R8),               intent(out)          :: v, px, py
+    integer(I4),            intent(out)          :: kb
+    logical,                intent(out)          :: beyond
+    type(morph_ls_front_t), intent(in), optional :: casing
+    integer(I4) :: s, kp
+    real(R8)    :: t, cx, cy, d2, z
+    v      = huge(1.0_R8)
+    kb     = 0
+    px     = qx
+    py     = qy
+    beyond = .false.
+    if ( present(casing) ) then
+      call Morph_LS_Nearest_Brute ( casing, qx, qy, s, t, cx, cy, d2 )
+      if ( t == 0.0_R8 ) then
+        if ( casing%prev(s) == 0 ) beyond = .true.
+      endif
+      if ( t == 1.0_R8 ) then
+        if ( casing%next(s) == 0 ) beyond = .true.
+      endif
+      z = Morph_LS_Signed_Value ( casing, qx, qy, s, t, cx, cy, d2 )
+      if ( z < v ) then
+        v  = z
+        kb = 1
+        px = cx
+        py = cy
+      endif
+    endif
+    do kp = 1, size(pp,2)
+      z = (qx - pp(1,kp))*u(1,kp) + (qy - pp(2,kp))*u(2,kp)
+      if ( z < v ) then
+        v  = z
+        kb = 1 + kp
+        px = qx - z*u(1,kp)
+        py = qy - z*u(2,kp)
+      endif
+    enddo
+  end subroutine Morph_LS_Inert_Value
 
 
   !> The fluid boundary at a node: min(max(phi_p0, phi), phi_i).

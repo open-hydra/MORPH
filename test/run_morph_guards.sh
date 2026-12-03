@@ -105,6 +105,7 @@ levelset/Morph_LS_Fill.f90
 levelset/Morph_LS_Band.f90
 levelset/Morph_LS_Inert.f90
 levelset/Morph_LS_Startup.f90
+levelset/Morph_LS_Nodes.f90
 run/Morph_Run.f90
 Morph_API.f90
 "
@@ -301,7 +302,8 @@ for guard in "${GUARDS[@]}"; do
     for prog in test_morph_gcl test_morph_block test_morph_nodeshift test_morph_smooth test_morph_events \
                 test_morph_given test_morph_run test_morph_surface test_morph_bc test_morph_ls \
                 test_morph_ls_blocks test_morph_ls_band test_morph_ls_reinit_blocks test_morph_ls_distance \
-                test_morph_ls_velocity test_morph_ls_fill test_morph_ls_band_follow test_morph_ls_startup; do
+                test_morph_ls_velocity test_morph_ls_fill test_morph_ls_band_follow test_morph_ls_startup \
+                test_morph_ls_nodes; do
       extra=""
       case $prog in test_morph_surface|test_morph_bc) extra="$APP/io/Morph_BC_IO.f90" ;; esac
       if ( cd "$WORK/units" && $FC -O2 -fopenmp -fimplicit-none -o "$prog" \
