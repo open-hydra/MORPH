@@ -682,12 +682,13 @@ Measured with gfortran 13.3 on aarch64, with the release flags and with the boun
 pass at 1 and 8 threads, with the same output; 50 without OpenMP, the simulated ranks skipped.
 
 Each of the 53 fails under at least one of 72 deliberate changes of the two modules (the inert value
-is now computed in `Morph_LS_Inert_Value`, which the wall nodes share). The test catches 67: 64 with a
-failed check, 1 by the time limit (the walk without its bound on a closed front), 2 by a crash (the
-shape of the nearest segments and their upper bound not checked: they are then read out of bounds).
-Among the 64, 6 of the 11 that drop a variable from a loop's private list or remove a reduction, each
-run 20 times at 8 threads, caught in 4 to 20 runs of 20. The 5 others: the reduction of the count of
-nodes beyond the casing removed (each write is a value read plus one, so the count stays above 0 and
+is now computed in `Morph_LS_Inert_Value`, which the wall nodes share). In three rounds the test
+catches 67, 67 and 66: 64, 64 and 63 with a failed check, 1 by the time limit (the walk without its
+bound on a closed front), 2 by a crash (the shape of the nearest segments and their upper bound not
+checked: they are then read out of bounds). Of the 11 that drop a variable from a loop's private list
+or remove a reduction, each run 20 times at 8 threads, 5 are caught in every round, in 3 to 20 runs
+of 20; the flag of a fallback shared, in 4, 1 and 0 runs of 20 (a race the test seldom shows). The 5
+others: the reduction of the count of nodes beyond the casing removed (each write is a value read plus one, so the count stays above 0 and
 the refusal holds; only the number in the message may change); the nearest point and the body of the
 inert value shared (the field does not use them); the flag of a point beyond the casing shared, a
 race between its assignment and its reading next to it that the test did not show in 20 runs.
@@ -744,7 +745,7 @@ Each of the 45 fails under at least one of 85 deliberate changes of the module. 
 with a failed check, 2 by a crash (the nodes not started and the casing empty, not refused: both then
 read what is not there; a change of each refusal's message fails its check). Among the 74, 1 of the 5
 that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads,
-caught in 15 and 16 runs of 20 in two rounds (the count of capped nodes). The 9 others: the 4 other sharing changes (the
+caught in 15 to 17 runs of 20 in three rounds (the count of capped nodes). The 9 others: the 4 other sharing changes (the
 flags and the count of missed stencils: the test has no missed stencil, and the capped flag did not
 race in 20 runs); the cut onto a body and the inert nodes (the test's nodes never go behind a body:
 the emulation above checks both); the ban on turning back within a step (a passing never overshoots
