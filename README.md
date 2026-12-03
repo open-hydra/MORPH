@@ -735,16 +735,16 @@ ratio inside the band either way, nothing passes; one node passing each way, wit
 anchor and r0 after it; three passing in one step until the giver has one side, and no union in that
 step; the union of a span of one side, either side of the anchor; two anchors on a chain (the second
 sees the span the first left); the front moved by less and by more than 3 ds (capped, the ends
-consumed); a closed chain whose anchor passes a node across the chain's start; the same bits with 1
-and 4 threads; each refusal of the start and of the step with its message, the nodes and the counts
+consumed); a closed chain whose anchor passes a node across the chain's start, the bits of its places,
+u and r0 after the step printed folded, so the 1- and 8-thread outputs compare them; each refusal of the start and of the step with its message, the nodes and the counts
 untouched. Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked:
-its 46 checks pass at 1 and 8 threads, with the same output.
+its 45 checks pass at 1 and 8 threads, with the same output.
 
-Each of the 46 fails under at least one of 85 deliberate changes of the module. The test catches 76: 74
+Each of the 45 fails under at least one of 85 deliberate changes of the module. The test catches 76: 74
 with a failed check, 2 by a crash (the nodes not started and the casing empty, not refused: both then
 read what is not there; a change of each refusal's message fails its check). Among the 74, 1 of the 5
 that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads,
-caught in 15 runs of 20 (the count of capped nodes). The 9 others: the 4 other sharing changes (the
+caught in 15 and 16 runs of 20 in two rounds (the count of capped nodes). The 9 others: the 4 other sharing changes (the
 flags and the count of missed stencils: the test has no missed stencil, and the capped flag did not
 race in 20 runs); the cut onto a body and the inert nodes (the test's nodes never go behind a body:
 the emulation above checks both); the ban on turning back within a step (a passing never overshoots

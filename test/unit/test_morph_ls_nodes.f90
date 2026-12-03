@@ -16,7 +16,9 @@
 !>     consumed).
 !>   * A circle phi = r - 1/4, a closed chain of 16 nodes with anchors at
 !>     positions 0 and 4: the anchor at position 0 passes a node across the
-!>     chain's wrap; with 1 and 4 threads the step gives the same bits.
+!>     chain's wrap; the bits of its places, u and r0 after the step are
+!>     printed (their 64-bit words folded), so the 1- and 8-thread outputs, which
+!>     the suite compares byte for byte, compare them.
 !>   * The refusals of the start and of the step, each with its message, the
 !>     nodes and the counts untouched.
 !> Tolerances: TOL = 1e-13 on the straight front, the rounding of the
@@ -25,7 +27,6 @@
 !> of the chords of a regular polygon (u from their sums at the start).
 program test_morph_ls_nodes
   use iso_fortran_env, only: I4 => int32, I8 => int64, R8 => real64
-  !$ use omp_lib, only: omp_set_num_threads, omp_get_max_threads
   use Morph_Types_m
   use Morph_Exchange
   use Morph_LS_Grid
@@ -54,11 +55,8 @@ program test_morph_ls_nodes
   type(morph_aabb_t)           :: tree
   type(morph_ls_fill_gather_t) :: gath
   integer(I4) :: nfail
-  logical     :: omp
 
   nfail = 0
-  omp = .false.
-  !$ omp = .true.
   write(*,'(A)') '== Morph wall nodes =='
 
   call build ( 1 )
@@ -78,11 +76,6 @@ program test_morph_ls_nodes
   call moved_far ()
   call build ( 2 )
   call closed_wrap ()
-  if ( omp ) then
-    call threads ()
-  else
-    write(*,'(A)') '   SKIP the threads: built without OpenMP'
-  endif
 
   if ( nfail > 0 ) then
     write(*,'(I0,A)') nfail, ' WALL NODE CHECK(S) FAILED'
@@ -205,6 +198,13 @@ contains
       places = places .and. abs(nodes%x(1,k+1) - xe) <= TOL .and. abs(nodes%x(2,k+1) - YL) <= TOL
     enddo
   end function places
+
+
+  !> Nodes never started: intent(out) deallocates their components.
+  subroutine blank ( nodes )
+    type(morph_ls_nodes_t), intent(out) :: nodes
+    nodes%nn = 0
+  end subroutine blank
 
 
   logical function one_anchor ( nodes, ka )
@@ -472,7 +472,7 @@ contains
 
 
   subroutine step_refusals ()
-    type(morph_ls_nodes_t) :: nodes, ref, none
+    type(morph_ls_nodes_t) :: nodes, ref
     type(morph_ls_nodes_count_t) :: cnt
     type(morph_status_t) :: st
     type(morph_ls_front_t) :: empty, small
@@ -480,7 +480,7 @@ contains
     real(R8) :: pp(2,2), pn(2,2), bad(2,2)
     call line ( 8, 4, ref, pp, pn )
     cnt%passed = 7
-    nodes = none
+    call blank ( nodes )
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
     call check ( st%code == MORPH_ERR_SHAPE .and. says(st, 'not initialised') .and. cnt%passed == 7, &
                  'step refused: nodes not started' )
@@ -566,26 +566,21 @@ contains
     enddo
     ue(1) = 12.0_R8/13.0_R8
     call check ( all(abs(nodes%u - ue) <= TOLC), 'closed chain: u resampled, 3 sides and 13 sides' )
+    write(*,'(A,Z16.16)') '   closed chain: the bits of the places, u and r0 after the step, folded: ', &
+          ieor(ieor(words(reshape(nodes%x, [32])), ishft(words(nodes%u), 1)), ishft(words(nodes%r0), 2))
   end subroutine closed_wrap
 
 
-  subroutine threads ()
-    type(morph_ls_nodes_t) :: n1, n4
-    type(morph_ls_nodes_count_t) :: c1, c4
-    type(morph_status_t) :: st
-    integer :: nt
-    nt = 1
-    !$ nt = omp_get_max_threads()
-    call closed_ring ( n1 )
-    call closed_ring ( n4 )
-    !$ call omp_set_num_threads ( 1 )
-    call Morph_LS_Nodes_Step ( n1, gath, front, tree, DS, .true., c1, st )
-    !$ call omp_set_num_threads ( 4 )
-    call Morph_LS_Nodes_Step ( n4, gath, front, tree, DS, .true., c4, st )
-    !$ call omp_set_num_threads ( nt )
-    call check ( bits_eq(reshape(n1%x, [32]), reshape(n4%x, [32])) .and. bits_eq(n1%u, n4%u) .and. bits_eq(n1%r0, n4%r0) &
-                 .and. all(n1%anchor .eqv. n4%anchor) .and. c1%passed == c4%passed, &
-                 'the step gives the same bits with 1 and 4 threads' )
-  end subroutine threads
+  !> The 64-bit words of a folded by shift and xor (a fingerprint of its bits).
+  integer(I8) function words ( a )
+    real(R8), intent(in) :: a(:)
+    integer(I8) :: w(size(a))
+    integer     :: k
+    w = transfer(a, 0_I8, size(a))
+    words = 0_I8
+    do k = 1, size(a)
+      words = ieor(ishft(words, 1), w(k))
+    enddo
+  end function words
 
 end program test_morph_ls_nodes
