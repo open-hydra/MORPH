@@ -224,6 +224,11 @@ contains
     write(*,'(A,Z16.16)') '   # the grain''s phi0 and nodes, their bits folded: ', fold
     call Morph_Regression_Free ( reg )
     call check ( .not. reg%ready .and. .not. allocated(reg%phi0), 'freed' )
+    par%M = 12.0_R8
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    call check ( st%ok() .and. reg%ready, 'the grain with M = 12: started' )
+    if ( reg%ready ) call band_exact ( reg, wall, par )
+    call Morph_Regression_Free ( reg )
   end subroutine grain
 
 
