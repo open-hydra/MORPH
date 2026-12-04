@@ -32,11 +32,10 @@
 !>  7. the anchors: an inner vertex of a chain (every vertex of a closed one)
 !>     where cross(t_in, t_out) < 0 (a convex edge of the solid) and
 !>     atan2(|cross|, t_in.t_out) > anchor_angle;
-!>  8. the nodes on psi0 = 0: the wall vertices as nodes (Morph_LS_Nodes_Init),
-!>     one Morph_LS_Nodes_Step on the gather of phi0 with ds = h, merge off,
-!>     the extended front for the far sign; refused when a stencil was not
-!>     gathered; then Morph_LS_Nodes_Init at the new places (u, r0). A chain
-!>     with an INHIBITED segment is refused (the rule for their nodes is still to come).
+!>  8. the nodes: the wall vertices in chain order, with the anchors of
+!>     step 7 (Morph_LS_Nodes_Init: u, r0), on the front by construction
+!>     and not moved. A chain with an INHIBITED segment is refused (the
+!>     rule for their nodes is still to come).
 !>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: an emulation in that order gives the same bits.
@@ -54,8 +53,7 @@ module Morph_Regression
   use Morph_LS_Band,     only: Morph_LS_Band_Block
   use Morph_LS_Velocity, only: Morph_LS_Velocity_Vertex
   use Morph_LS_Inert,    only: Morph_LS_Inert_Field
-  use Morph_LS_Fill,     only: morph_ls_fill_gather_t, Morph_LS_Fill_Gather
-  use Morph_LS_Nodes,    only: morph_ls_nodes_t, morph_ls_nodes_count_t, Morph_LS_Nodes_Init, Morph_LS_Nodes_Step
+  use Morph_LS_Nodes,    only: morph_ls_nodes_t, Morph_LS_Nodes_Init
 
   implicit none
   private
@@ -87,7 +85,6 @@ module Morph_Regression
     integer(I4), allocatable :: face_kind(:), face_mat(:)
     real(R8),    allocatable :: D(:)        !> accumulated displacement per wall segment
     type(morph_reg_params_t) :: par
-    real(R8)    :: move = 0.0_R8            !> the largest move of a node onto psi0 = 0
     logical     :: ready = .false.
   end type morph_regression_t
 
@@ -120,11 +117,9 @@ contains
     real(R8),                       intent(in), optional :: plane_p(:,:), plane_n(:,:)
     integer(I4), allocatable :: cfirst(:), cseg(:), ext_end(:), ext_seg(:), vmap(:), sg(:,:), smat(:), nfirst(:)
     logical,     allocatable :: cclosed(:), want(:), anc(:), nclosed(:)
-    real(R8),    allocatable :: xv(:,:), got(:), xn(:,:), xold(:,:)
+    real(R8),    allocatable :: xv(:,:), got(:), xn(:,:)
     type(morph_ls_grid_t)    :: g0
     type(morph_aabb_t)       :: tree0, treeW
-    type(morph_ls_fill_gather_t) :: gath
-    type(morph_ls_nodes_count_t) :: cnt
     type(morph_status_t)     :: st
     integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, code
     real(R8)    :: bx, by, cx, cy, rr, ex, ey, el, tx, ty, px, py, dpx, dpy, le, thr, qx, qy, t, d2, cr, dt
@@ -364,44 +359,6 @@ contains
       return
     endif
     reg%phi = reg%phi0
-    call Morph_LS_Fill_Gather ( reg%grid, exch, reg%phi0, gath, st )
-    if ( .not. st%ok() ) then
-      status = st
-      return
-    endif
-    xold = reg%nodes%x
-    if ( present(casing) .and. present(plane_p) ) then
-      call Morph_LS_Nodes_Step ( reg%nodes, gath, reg%frontE, reg%treeE, h, .false., cnt, st, casing=casing, &
-                                 plane_p=plane_p, plane_n=plane_n )
-    else if ( present(casing) ) then
-      call Morph_LS_Nodes_Step ( reg%nodes, gath, reg%frontE, reg%treeE, h, .false., cnt, st, casing=casing )
-    else if ( present(plane_p) .or. present(plane_n) ) then
-      call Morph_LS_Nodes_Step ( reg%nodes, gath, reg%frontE, reg%treeE, h, .false., cnt, st, &
-                                 plane_p=plane_p, plane_n=plane_n )
-    else
-      call Morph_LS_Nodes_Step ( reg%nodes, gath, reg%frontE, reg%treeE, h, .false., cnt, st )
-    endif
-    if ( .not. st%ok() ) then
-      status = st
-      return
-    endif
-    if ( cnt%missing > 0 ) then
-      write(msg,'(A,I0,A)') 'regression start: ', cnt%missing, ' wall nodes whose stencil was not gathered'
-      call status%fail ( MORPH_ERR_INPUT, msg )
-      return
-    endif
-    reg%move = 0.0_R8
-    do j = 1, nn
-      ex = reg%nodes%x(1,j) - xold(1,j)
-      ey = reg%nodes%x(2,j) - xold(2,j)
-      reg%move = max( reg%move, sqrt(ex*ex + ey*ey) )
-    enddo
-    xn = reg%nodes%x
-    call Morph_LS_Nodes_Init ( reg%nodes, xn, nfirst, nclosed, anc(vmap), st )
-    if ( .not. st%ok() ) then
-      status = st
-      return
-    endif
 
     reg%face_kind = wall%kind
     reg%face_mat  = wall%mat

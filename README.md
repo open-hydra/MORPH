@@ -50,8 +50,9 @@ src/lib/                the library (MORPHL)
                           step on blocks; the front as segments, its zero level on blocks, the nearest
                           point (a tree of boxes), the signed distance, the speed in the band and
                           the fill of the blocks the band activates, the band that follows the
-                          front, the inert field and the start-up, the wall nodes (new; the
-                          regression that uses them comes later)
+                          front, the inert field and the start-up, the wall nodes (new)
+  regression/             the regression's start from a 2-D wall, and that wall from a mesh one cell
+                          thick (new)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
                           tests (new)
@@ -146,7 +147,7 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 60 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) `test_morph_ls_startup` (the inert field and the start-up, below) `test_morph_ls_nodes` (the wall nodes, below) and `test_morph_regression_init` (the regression's start, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 60 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) `test_morph_ls_startup` (the inert field and the start-up, below) `test_morph_ls_nodes` (the wall nodes, below) and `test_morph_regression_init` (the regression's start and its wall from a mesh, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
@@ -759,9 +760,30 @@ patches extended along their end segments beyond the grid's box (so the front ha
 phi0 (the signed distance from the extended front), the nearest initial point cp0, phiP0 (the initial
 propellant), phi_I (the inert bodies), the material of each node (a pure function of the caller), the band of
 blocks within M h + t0 of the front, the anchors (the convex edges of the solid sharper than anchor-angle)
-and the wall nodes moved onto the zero level by one step of `Morph_LS_Nodes_Step`. A chain with an INHIBITED
-segment is refused until its nodes have a rule. An emulation in the same order of operations gives the same
-bits with `-ffp-contract=off` on two axisymmetric grains (free radial faces, and a step) and on a 7-point star.
+and the wall nodes: the wall's vertices in chain order, on the front by construction and not moved. A chain
+with an INHIBITED segment is refused until its nodes have a rule. An emulation in the same order of operations
+gives the same bits with `-ffp-contract=off` on two axisymmetric grains (free radial faces, and a step) and on
+a 7-point star.
+
+**The wall from a mesh one cell thick** (`regression/Morph_Regression_Wall.f90`, `Morph_Regression_Wall_Build`,
+tested in `test_morph_regression_init`) turns the wall faces of a domain one cell thick in k, its surface built by
+`Morph_Surface_Build`, into the 2-D wall the start takes. In a wedge about the x axis the 2-D place of a node is
+(x, sqrt(y*y + z*z)), in a slab thick along z it is (x, y). The vertices are the wall nodes of the layer k = 0,
+in the order of the surface's global nodes; segment s is wall face s, with the fluid on its left (the side of
+the block's node one layer inside), BURNING where the caller's rate is above 0 and INHIBITED where it is 0, its
+material the face's. A map leads back to the mesh: each vertex's node in each layer, the boundary edge at an end
+of the wall (what the end touches: a plane, a fixed surface or another boundary), and each mesh plane met at an
+end as a 2-D point and a unit normal toward the wall. The casing and the fixed planes still come from the
+caller. Refused: no wall face, a block not one cell in k, rates not one per wall face, a rate negative or not
+finite, a tolerance negative or not finite, a block turned over in k, a wall face not across the k layer, a node
+and its companion in the other layer farther apart in 2-D than the tolerance, the inside node on the line of the
+segment, in the wedge a plane met at an end on the axis, a plane that holds the segment at an end. The test
+builds the start's grain as three blocks joined by 101 records, in a wedge whose sides are at
+(cos, sin) = (4/5, -+3/5) (so that r is exact) and in a slab: the wall is the expected one bit for bit, the same
+in both, and the start on it has the grain's nodes; the half grain gives the plane x = 0 at its end, and a
+tilted plane its normal within 1e-14; each refusal has an input of its own. An emulation gives the same wall
+and, from it, the same start bit for bit on strips one cell thick along the two axisymmetric grains (in a wedge
+of 5 degrees and in a slab) and along the 7-point star (in a slab, the block joined to itself).
 
 ## The driver
 
