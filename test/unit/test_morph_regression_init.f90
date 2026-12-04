@@ -23,6 +23,16 @@
 !>     below a corner by the vertex rule; phiP0 beyond an open end; a change
 !>     of material: the one break of the front.
 !>   * The refusals, each with its code, reg not ready.
+!>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build): the
+!>     grain in units 5/128 as three blocks joined by 101 records, in a wedge
+!>     whose sides are at (cos, sin) = (4/5, -+3/5), so that r is exact, and
+!>     in a slab: the wall in the mesh's order (vertices by global node,
+!>     segments by wall face) bit for bit, each vertex's nodes on the two
+!>     sides at its place, the ends on the fixed surfaces, wedge and slab the
+!>     same bits, a rate 0 INHIBITED; the start on it: its nodes the grain's
+!>     path in chain order, phi0 exact at two nodes; the half grain: the
+!>     plane x = 0 at its end. Its refusals, each with an input only it
+!>     rejects.
 !>   * 2 to 4 simulated ranks: each rank's blocks have the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped.
 !> The bits of phi0 and of the nodes are printed folded, so the 1- and
@@ -44,7 +54,12 @@ program test_morph_regression_init
   use Morph_Exchange
   use Morph_Exchange_Sim
   use Morph_LS_Distance
+  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_positive_inf
   use Morph_Regression
+  use Morph_Domain_m,      only: morph_domain_t
+  use Morph_Surface_Types
+  use Morph_Surface,       only: Morph_Surface_Build
+  use Morph_Regression_Wall
   use test_morph_regression_init_mat
   !$ use omp_lib
 
@@ -58,6 +73,9 @@ program test_morph_regression_init
   integer(I4), parameter :: NBN     = 8
   integer(I4), parameter :: NBLK(2) = [ 8, 6 ]
   integer(I4), parameter :: NB      = NBLK(1)*NBLK(2)
+  !> a tilted plane's normal from Morph_Surface_Build's eigenvectors (Jacobi
+  !> rotations), then made unit in 2-D: a few rounding errors of 1e-16
+  real(R8),    parameter :: TOL_N   = 1.0e-14_R8
 
   integer(I4) :: nfail, n
 
@@ -67,6 +85,8 @@ program test_morph_regression_init
   call angles ()
   call breaks ()
   call refusals ()
+  call from_mesh ()
+  call wall_refusals ()
   n = 1
   !$ n = 0
   if ( n == 1 ) then
@@ -513,6 +533,480 @@ contains
                  achar(48+n) // ' simulated ranks: each rank''s blocks and the nodes have the bits of one rank' )
     call Morph_Regression_Free ( r1 )
   end subroutine ranks
+
+
+  !> 3-D node (l, m) of layer k, in units U = 5/128 (x = l U, r = m U): the
+  !> wedge's sides at (cos, sin) = (4/5, -+3/5), so y = 4 m/128 and z = -+3 m/128
+  !> are exact and sqrt(y*y + z*z) = r exactly; the slab's k = 1 layer at z = U.
+  function at3 ( l, m, k, axisym ) result ( p )
+    integer(I4), intent(in) :: l, m, k
+    logical,     intent(in) :: axisym
+    real(R8) :: p(3)
+    p = at3x(real(l, R8), m, k, axisym)
+  end function at3
+
+
+  function at3x ( xl, m, k, axisym ) result ( p )
+    real(R8),    intent(in) :: xl
+    integer(I4), intent(in) :: m, k
+    logical,     intent(in) :: axisym
+    real(R8) :: p(3)
+    if ( axisym ) then
+      p = [ 5.0_R8*xl, 4.0_R8*real(m, R8), real(6*k - 3, R8)*real(m, R8) ] / 128.0_R8
+    else
+      p = [ 5.0_R8*xl, 5.0_R8*real(m, R8), 5.0_R8*real(k, R8) ] / 128.0_R8
+    endif
+  end function at3x
+
+
+  !> Block b's nodes (i, j, k) at (l0 + i, m0 + j) of layer k; every face of it
+  !> nothing (MORPH_BND_OTHER) until set.
+  subroutine rect ( dom, b, l0, m0, axisym )
+    type(morph_domain_t), intent(inout) :: dom
+    integer(I4),          intent(in)    :: b, l0, m0
+    logical,              intent(in)    :: axisym
+    integer(I4) :: i, j, k, f, n1, n2
+    do k = 0, dom%blk(b)%dim(3)
+      do j = 0, dom%blk(b)%dim(2)
+        do i = 0, dom%blk(b)%dim(1)
+          dom%blk(b)%node(i,j,k)%c = at3(l0 + i, m0 + j, k, axisym)
+        enddo
+      enddo
+    enddo
+    do f = 1, 6
+      select case ( f )
+      case ( 1, 2 ) ; n1 = dom%blk(b)%dim(2) ; n2 = dom%blk(b)%dim(3)
+      case ( 3, 4 ) ; n1 = dom%blk(b)%dim(1) ; n2 = dom%blk(b)%dim(3)
+      case default  ; n1 = dom%blk(b)%dim(1) ; n2 = dom%blk(b)%dim(2)
+      end select
+      allocate( dom%bfaces(b,f)%kind(n1,n2), dom%bfaces(b,f)%mat(n1,n2), dom%bfaces(b,f)%rate(n1,n2) )
+      dom%bfaces(b,f)%kind = MORPH_BND_OTHER
+      dom%bfaces(b,f)%mat  = 0
+      dom%bfaces(b,f)%rate = 0.0_R8
+    enddo
+  end subroutine rect
+
+
+  !> A 101 record: cell ijk of face f of block b on cell ijk2 of face f2 of
+  !> block b2, k reversed or not.
+  type(morph_conn_t) function conn ( b, f, ijk, b2, f2, ijk2, flip ) result ( c )
+    integer(I4), intent(in) :: b, f, ijk(3), b2, f2, ijk2(3)
+    logical,     intent(in) :: flip
+    c%b = b ; c%face = f ; c%ijk = ijk
+    c%b2 = b2 ; c%face2 = f2 ; c%ijk2 = ijk2
+    c%C = reshape([ 1, 0, 0, 1 ], [2,2])
+    if ( flip ) c%C(2,2) = -1
+  end function conn
+
+
+  !> The grain in units U as a mesh one cell thick: blocks left slot (l -10..-8,
+  !> m 2..12), port (l -8..8, m 2..4), right slot (l 8..10, m 2..12), joined by
+  !> 101 records below m = 4; the wall (701) on the slots' inner faces above
+  !> m = 4, material 1, and on the port's top, material 2; the slots' tops
+  !> fixed surfaces (703); the sides planes (200) in the wedge, nothing in the
+  !> slab. half: the port's right half (l 0..8, its face x = 0 a plane, 300)
+  !> and the right slot; tilt: that face on the plane x + 5/4 y = 5/32 in the
+  !> wedge, x + y = 5/32 in the slab (its nodes at l = 6 - m). flip: the right
+  !> slot turned over in k.
+  subroutine grain_mesh ( dom, axisym, half, flip, tilt )
+    type(morph_domain_t), intent(out) :: dom
+    logical,              intent(in)  :: axisym, half, flip
+    logical, optional,    intent(in)  :: tilt
+    type(morph_status_t) :: st
+    integer(I4) :: j, nb, bp, bs, i, k
+    integer(I4), allocatable :: dims(:,:)
+    if ( half ) then
+      nb = 2 ; bp = 1 ; bs = 2
+      dims = reshape([ 8, 2, 1,  2, 10, 1 ], [3,2])
+    else
+      nb = 3 ; bp = 2 ; bs = 3
+      dims = reshape([ 2, 10, 1,  16, 2, 1,  2, 10, 1 ], [3,3])
+    endif
+    call dom%allocate_blocks ( dims, st )
+    allocate( dom%bfaces(nb,6) )
+    if ( .not. half ) call rect ( dom, 1, -10, 2, axisym )
+    if ( half ) then
+      call rect ( dom, bp, 0, 2, axisym )
+      if ( present(tilt) ) then
+        if ( tilt ) then
+          do k = 0, 1
+            do j = 0, 2
+              do i = 0, 8
+                dom%blk(bp)%node(i,j,k)%c = at3x(real(2 - j, R8) + real(i, R8)*real(6 + j, R8)/8.0_R8, 2 + j, k, axisym)
+              enddo
+            enddo
+          enddo
+        endif
+      endif
+    else
+      call rect ( dom, bp, -8, 2, axisym )
+    endif
+    call rect ( dom, bs, 8, 2, axisym )
+    if ( flip ) then
+      do k = 0, 1
+        do j = 0, 10
+          do i = 0, 2
+            dom%blk(bs)%node(i,j,k)%c = at3(8 + i, 2 + j, 1 - k, axisym)
+          enddo
+        enddo
+      enddo
+    endif
+    allocate( dom%conns(0) )
+    do j = 1, 2
+      if ( .not. half ) dom%conns = [ dom%conns, conn(1, 2, [2, j, 1], 2, 1, [1, j, 1], .false.), &
+                                                 conn(2, 1, [1, j, 1], 1, 2, [2, j, 1], .false.) ]
+      dom%conns = [ dom%conns, conn(bp, 2, [dims(1,bp), j, 1], bs, 1, [1, j, 1], flip), &
+                               conn(bs, 1, [1, j, 1], bp, 2, [dims(1,bp), j, 1], flip) ]
+    enddo
+    if ( .not. half ) then
+      dom%bfaces(1,2)%kind(1:2,1)  = MORPH_BND_CONN
+      dom%bfaces(1,2)%kind(3:10,1) = MORPH_BND_RECEDE
+      dom%bfaces(1,2)%mat(3:10,1)  = 1
+      dom%bfaces(1,4)%kind = MORPH_BND_FIXEDSURF
+      dom%bfaces(bp,1)%kind = MORPH_BND_CONN
+    else
+      dom%bfaces(bp,1)%kind = MORPH_BND_PLANE
+    endif
+    dom%bfaces(bp,2)%kind = MORPH_BND_CONN
+    dom%bfaces(bp,4)%kind = MORPH_BND_RECEDE
+    dom%bfaces(bp,4)%mat  = 2
+    dom%bfaces(bs,1)%kind(1:2,1)  = MORPH_BND_CONN
+    dom%bfaces(bs,1)%kind(3:10,1) = MORPH_BND_RECEDE
+    dom%bfaces(bs,1)%mat(3:10,1)  = 1
+    dom%bfaces(bs,4)%kind = MORPH_BND_FIXEDSURF
+    if ( axisym ) then
+      do j = 1, nb
+        dom%bfaces(j,5)%kind = MORPH_BND_PLANE
+        dom%bfaces(j,6)%kind = MORPH_BND_PLANE
+      enddo
+    endif
+  end subroutine grain_mesh
+
+
+  !> The grain's wall in units U in the mesh's order (vertices by global node:
+  !> blocks, then k, j, i; segments by wall face: blocks, faces, cells), as
+  !> Morph_Regression_Wall_Build must give it.
+  subroutine grain_mesh_wall ( wall )
+    type(morph_wall2d_t), intent(out) :: wall
+    integer(I4) :: m, l, j, i
+    allocate( wall%x(2,33), wall%seg(2,32), wall%kind(32), wall%mat(32) )
+    do m = 4, 12                                    ! left slot: vertices 1..9
+      wall%x(:,m-3) = [ -40.0_R8, 5.0_R8*real(m, R8) ] / 128.0_R8
+    enddo
+    do l = -7, 8                                    ! port: 10..25
+      wall%x(:,l+17) = [ 5.0_R8*real(l, R8), 20.0_R8 ] / 128.0_R8
+    enddo
+    do m = 5, 12                                    ! right slot: 26..33
+      wall%x(:,m+21) = [ 40.0_R8, 5.0_R8*real(m, R8) ] / 128.0_R8
+    enddo
+    do j = 3, 10                                    ! left slot, up
+      wall%seg(:,j-2) = [ j - 2, j - 1 ]
+    enddo
+    do i = 1, 16                                    ! port, towards -x
+      wall%seg(:,8+i) = [ i + 9, merge(1, i + 8, i == 1) ]
+    enddo
+    do j = 3, 10                                    ! right slot, down
+      wall%seg(:,22+j) = [ j + 23, j + 22 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    wall%mat(9:24) = 2
+  end subroutine grain_mesh_wall
+
+
+  !> The grain scaled by 5/8 (x = l U, r = m U), the path order of grain_wall.
+  subroutine grain_path_58 ( wall )
+    type(morph_wall2d_t), intent(out) :: wall
+    call grain_wall ( wall )
+    wall%x = wall%x * 0.625_R8
+  end subroutine grain_path_58
+
+
+  !> The wall from the mesh (Morph_Regression_Wall_Build), wedge and slab: the wall
+  !> in the mesh's order bit for bit; each vertex's node on side 0 and its
+  !> companion on side 1 at its 2-D place; the two ends on the fixed surfaces;
+  !> wedge and slab the same bits; a rate 0: INHIBITED; the start on it: the
+  !> nodes the grain's path in chain order, phi0 exact at two nodes; the half
+  !> grain: the plane x = 0 at its end, point (0, 5/32), normal (1, 0).
+  subroutine from_mesh ()
+    type(morph_domain_t)     :: dom
+    type(morph_status_t)     :: st
+    type(morph_wall2d_t)     :: w(2), ref, path, wz
+    type(morph_wall_map_t)   :: mp(2), mh
+    type(morph_regression_t) :: reg
+    type(morph_ls_front_t)   :: fc
+    type(morph_exchange_serial_t) :: ex
+    type(morph_reg_params_t) :: par
+    real(R8), allocatable :: rate(:)
+    character(len=6) :: nm
+    integer(I4) :: q, v, e, nend, i, j, k
+    logical :: ok, ax
+
+    call grain_mesh_wall ( ref )
+    do q = 1, 2
+      ax = q == 1
+      nm = 'slab: '
+      if ( ax ) nm = 'wedge:'
+      call grain_mesh ( dom, ax, .false., .false. )
+      call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+      call check ( st%ok() .and. dom%surf%nface == 32, nm // ' the mesh''s surface built, 32 wall faces' )
+      if ( .not. st%ok() ) return
+      allocate( rate(dom%surf%nface) )
+      rate = 0.01_R8
+      call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, w(q), mp(q), st )
+      call check ( st%ok(), nm // ' the wall from the mesh' )
+      if ( .not. st%ok() ) return
+      call check ( same_wall(w(q), ref), &
+                   nm // ' the wall in the mesh''s order, bit for bit (places, segments, kinds, materials)' )
+      ok = size(mp(q)%node0) == 33 .and. size(mp(q)%node1) == 33
+      if ( ok ) ok = all( mp(q)%node0(2:) > mp(q)%node0(:32) )
+      do v = 1, 33
+        if ( .not. ok ) exit
+        ok = place(dom, mp(q)%node0(v), 0, w(q)%x(:,v), ax) .and. place(dom, mp(q)%node1(v), 1, w(q)%x(:,v), ax)
+      enddo
+      call check ( ok, nm // ' node0 on side 0 in rising order, node1 on side 1, both at the vertex''s 2-D place' )
+      nend = count( mp(q)%end_edge > 0 )
+      ok = nend == 2 .and. mp(q)%end_edge(9) > 0 .and. mp(q)%end_edge(33) > 0
+      if ( ok ) ok = dom%surf%edge_kind(mp(q)%end_edge(9)) == MORPH_BND_FIXEDSURF .and. &
+                     dom%surf%edge_kind(mp(q)%end_edge(33)) == MORPH_BND_FIXEDSURF .and. &
+                     dom%surf%edge_ref(mp(q)%end_edge(9)) == 1 .and. dom%surf%edge_ref(mp(q)%end_edge(33)) == 2 .and. &
+                     size(mp(q)%plane) == 0
+      if ( ok ) then
+        do v = 9, 33, 24
+          e = mp(q)%end_edge(v)
+          ok = ok .and. ( all( dom%surf%edge_node(:,e) == [ mp(q)%node0(v), mp(q)%node1(v) ] ) .or. &
+                          all( dom%surf%edge_node(:,e) == [ mp(q)%node1(v), mp(q)%node0(v) ] ) )
+        enddo
+      endif
+      call check ( ok, nm // ' two ends, (-5/16, 15/32) and (5/16, 15/32), on fixed surfaces 1 and 2, no plane' )
+      rate(20) = 0.0_R8
+      call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, wz, mh, st )
+      ok = st%ok()
+      if ( ok ) ok = wz%kind(20) == MORPH_FACE_INHIBITED .and. count( wz%kind == MORPH_FACE_BURNING ) == 31
+      call check ( ok, nm // ' a wall face of rate 0 INHIBITED, the others BURNING' )
+      deallocate( rate )
+      call dom%free ()
+    enddo
+    call check ( same_wall(w(1), w(2)) .and. all( mp(1)%node0 == mp(2)%node0 ) .and. all( mp(1)%node1 == mp(2)%node1 ) &
+                 .and. all( mp(1)%end_edge == mp(2)%end_edge ), 'wedge and slab: the same wall and map, bit for bit' )
+
+    call grain_path_58 ( path )
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.46875_R8, -2.0_R8, 0.46875_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), &
+                               fc, st )
+    par%M = 4.0_R8
+    par%m_off = 6.0_R8*H
+    call Morph_Regression_Init ( reg, w(1), NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    call check ( st%ok() .and. reg%ready, 'the start on the wedge''s wall' )
+    if ( reg%ready ) then
+      call check ( on_vertices(reg, path, .false., [ 9, 25 ]), &
+                   'its nodes the grain''s path in chain order, bit for bit, anchors at its two corners' )
+      call at ( reg, 0.0_R8, 0.0_R8, i, j, k )
+      ok = k > 0
+      if ( ok ) ok = reg%phi0(i,j,k) == 0.15625_R8
+      call at ( reg, 0.0_R8, 0.25_R8, i, j, k )
+      if ( ok ) ok = k > 0
+      if ( ok ) ok = reg%phi0(i,j,k) == -0.09375_R8
+      call check ( ok, 'its phi0 at (0, 0) = 5/32 (the bore) and at (0, 1/4) = -3/32 (the propellant)' )
+    endif
+    call Morph_Regression_Free ( reg )
+
+    do q = 1, 2
+      ax = q == 1
+      nm = 'slab: '
+      if ( ax ) nm = 'wedge:'
+      call grain_mesh ( dom, ax, .true., .false. )
+      call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+      allocate( rate(max(dom%surf%nface, 1)) )
+      rate = 0.01_R8
+      call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, wz, mh, st )
+      ok = st%ok()
+      if ( ok ) ok = size(mh%plane) == 1 .and. mh%end_edge(1) > 0 .and. size(wz%x, 2) == 17
+      if ( ok ) ok = dom%surf%edge_kind(mh%end_edge(1)) == MORPH_BND_PLANE .and. &
+                     dom%surf%edge_ref(mh%end_edge(1)) == mh%plane(1) .and. &
+                     abs(dom%planes(mh%plane(1))%n(1)) == 1.0_R8 .and. &
+                     all( mh%plane_p(:,1) == [ 0.0_R8, 0.15625_R8 ] ) .and. all( mh%plane_n(:,1) == [ 1.0_R8, 0.0_R8 ] )
+      call check ( ok, nm // ' the half grain: the plane x = 0 at its end (0, 5/32), normal (1, 0) toward the wall' )
+      deallocate( rate )
+      call dom%free ()
+      call grain_mesh ( dom, ax, .true., .false., tilt=.true. )
+      call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+      allocate( rate(max(dom%surf%nface, 1)) )
+      rate = 0.01_R8
+      call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, wz, mh, st )
+      ok = st%ok()
+      if ( ok ) ok = size(mh%plane) == 1
+      if ( ok ) ok = all( mh%plane_p(:,1) == [ 0.0_R8, 0.15625_R8 ] ) .and. &
+                     all( abs(mh%plane_n(:,1) - sqrt(0.5_R8)) <= TOL_N )
+      if ( ok ) write(*,'(A,A,2ES10.2)') '   # ', nm // ' the tilted plane''s normal less (1, 1)/sqrt(2): ', &
+                                         mh%plane_n(:,1) - sqrt(0.5_R8)
+      call check ( ok, nm // ' the half grain on a tilted plane: its normal in 2-D (1, 1)/sqrt(2) within 1e-14' )
+      deallocate( rate )
+      call dom%free ()
+    enddo
+    call one_block ( dom, [ 4, 2, 1 ], 2, .false., 4, [ 3 ] )
+    dom%bfaces(1,1)%kind = MORPH_BND_RECEDE
+    dom%bfaces(1,1)%mat  = 1
+    dom%bfaces(1,2)%kind = MORPH_BND_RECEDE
+    dom%bfaces(1,2)%mat  = 1
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    allocate( rate(max(dom%surf%nface, 1)) )
+    rate = 0.01_R8
+    call Morph_Regression_Wall_Build ( dom, .false., rate, 1.0e-9_R8, wz, mh, st )
+    ok = st%ok()
+    if ( ok ) ok = size(wz%seg, 2) == 8 .and. count( mh%end_edge > 0 ) == 2 .and. size(mh%plane) == 1
+    if ( ok ) ok = all( mh%plane_p(:,1) == [ 0.0_R8, 0.078125_R8 ] ) .and. &
+                   all( mh%plane_n(:,1) == [ 0.0_R8, 1.0_R8 ] )
+    call check ( ok, 'a wall on three faces of a block, its two ends on one plane: the plane once, at (0, 5/64), (0, 1)' )
+    deallocate( rate )
+    call dom%free ()
+  end subroutine from_mesh
+
+
+  !> Node g of the surface on side k, its owner copy at the 2-D place x.
+  logical function place ( dom, g, k, x, axisym )
+    type(morph_domain_t), intent(in) :: dom
+    integer(I4),          intent(in) :: g, k
+    real(R8),             intent(in) :: x(2)
+    logical,              intent(in) :: axisym
+    real(R8) :: p(3)
+    integer(I4) :: c
+    place = g >= 1 .and. g <= dom%surf%nnode
+    if ( .not. place ) return
+    c = dom%surf%owner(g)
+    p = dom%blk(dom%surf%copy_b(c))%node(dom%surf%copy_ijk(1,c), dom%surf%copy_ijk(2,c), dom%surf%copy_ijk(3,c))%c
+    if ( axisym ) p(2) = sqrt(p(2)*p(2) + p(3)*p(3))
+    place = dom%surf%copy_ijk(3,c) == k .and. p(1) == x(1) .and. p(2) == x(2)
+  end function place
+
+
+  logical function same_wall ( a, b )
+    type(morph_wall2d_t), intent(in) :: a, b
+    same_wall = all( shape(a%x) == shape(b%x) ) .and. all( shape(a%seg) == shape(b%seg) )
+    if ( same_wall ) same_wall = same(a%x, b%x) .and. all( a%seg == b%seg ) .and. all( a%kind == b%kind ) .and. &
+                                 all( a%mat == b%mat )
+  end function same_wall
+
+
+  !> Morph_Regression_Wall_Build refuses: the code, a word of the message, wall and map
+  !> not allocated.
+  subroutine wall_refused ( dom, axisym, rate, tol, code, what, word )
+    type(morph_domain_t), intent(in) :: dom
+    logical,              intent(in) :: axisym
+    real(R8),             intent(in) :: rate(:), tol
+    integer(I4),          intent(in) :: code
+    character(len=*),     intent(in) :: what, word
+    type(morph_wall2d_t)   :: w
+    type(morph_wall_map_t) :: mp
+    type(morph_status_t)   :: st
+    call Morph_Regression_Wall_Build ( dom, axisym, rate, tol, w, mp, st )
+    call check ( st%code == code .and. index(st%message, word) > 0 .and. .not. allocated(w%x) .and. &
+                 .not. allocated(w%seg) .and. .not. allocated(mp%node0) .and. .not. allocated(mp%plane), &
+                 'wall refused: ' // what )
+  end subroutine wall_refused
+
+
+  !> One block of dims at (l, m) = (i, m0 + j), every face nothing but face fw
+  !> (the wall, material 1) and the faces fp (planes).
+  subroutine one_block ( dom, dims, m0, axisym, fw, fp )
+    type(morph_domain_t), intent(out) :: dom
+    integer(I4),          intent(in)  :: dims(3), m0, fw, fp(:)
+    logical,              intent(in)  :: axisym
+    type(morph_status_t) :: st
+    integer(I4) :: f
+    call dom%allocate_blocks ( reshape(dims, [3,1]), st )
+    allocate( dom%bfaces(1,6) )
+    call rect ( dom, 1, 0, m0, axisym )
+    dom%bfaces(1,fw)%kind = MORPH_BND_RECEDE
+    dom%bfaces(1,fw)%mat  = 1
+    do f = 1, size(fp)
+      dom%bfaces(1,fp(f))%kind = MORPH_BND_PLANE
+    enddo
+  end subroutine one_block
+
+
+  subroutine wall_refusals ()
+    type(morph_domain_t) :: dom
+    type(morph_status_t) :: st
+    real(R8), allocatable :: rate(:)
+    integer(I4) :: k
+    logical :: ok
+
+    call grain_mesh ( dom, .true., .false., .false. )
+    call wall_refused ( dom, .true., [ 0.01_R8 ], 1.0e-9_R8, MORPH_ERR_INPUT, 'the surface not built', 'no wall face' )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    allocate( rate(dom%surf%nface) )
+    rate = 0.01_R8
+    call wall_refused ( dom, .true., rate(2:), 1.0e-9_R8, MORPH_ERR_SHAPE, 'one rate too few', 'rates for' )
+    rate(3) = -1.0_R8
+    call wall_refused ( dom, .true., rate, 1.0e-9_R8, MORPH_ERR_INPUT, 'a negative rate', 'negative' )
+    rate(3) = 0.01_R8
+    call wall_refused ( dom, .true., rate, -1.0_R8, MORPH_ERR_INPUT, 'a negative tolerance', 'tolerance' )
+    rate(3) = ieee_value(1.0_R8, ieee_positive_inf)
+    call wall_refused ( dom, .true., rate, 1.0e-9_R8, MORPH_ERR_INPUT, 'an infinite rate', 'not finite' )
+    rate(3) = 0.01_R8
+    call wall_refused ( dom, .true., rate, ieee_value(1.0_R8, ieee_positive_inf), MORPH_ERR_INPUT, &
+                        'an infinite tolerance', 'tolerance' )
+    dom%blk(2)%node(8,2,1)%c = [ 0.0_R8, 0.8_R8, 0.6_R8 ] * (0.15625_R8 + 1.5e-9_R8)
+    call wall_refused ( dom, .true., rate, 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'r of a node''s companion 1.5e-9 off, tol = 1e-9', 'companion' )
+    deallocate( rate )
+    call dom%free ()
+
+    call grain_mesh ( dom, .false., .false., .true. )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    ok = st%ok()
+    allocate( rate(max(dom%surf%nface, 1)) )
+    rate = 0.01_R8
+    call check ( ok, 'the grain''s mesh with its right slot turned over in k: surface built' )
+    call wall_refused ( dom, .false., rate, 1.0e-9_R8, MORPH_ERR_INPUT, 'a block turned over in k', 'both sides' )
+    deallocate( rate )
+    call dom%free ()
+
+    call grain_mesh ( dom, .false., .false., .false. )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    allocate( rate(dom%surf%nface) )
+    rate = 0.01_R8
+    dom%blk(2)%node(8,2,1)%c(1) = 1.5e-9_R8
+    call wall_refused ( dom, .false., rate, 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'x of a node''s companion 1.5e-9 off, tol = 1e-9', 'companion' )
+    deallocate( rate )
+    call dom%free ()
+
+    call grain_mesh ( dom, .false., .false., .false. )
+    do k = 0, 1
+      dom%blk(2)%node(7,1,k)%c = at3(-1, 4, k, .false.)
+    enddo
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    allocate( rate(dom%surf%nface) )
+    rate = 0.01_R8
+    call wall_refused ( dom, .false., rate, 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'the node one layer inside a wall face on its segment''s line', 'one layer inside' )
+    deallocate( rate )
+    call dom%free ()
+
+    call one_block ( dom, [ 4, 2, 2 ], 2, .false., 3, [ integer(I4) :: ] )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    call wall_refused ( dom, .false., [ (0.01_R8, k = 1, dom%surf%nface) ], 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'a block two cells in k', 'cells in k' )
+    call dom%free ()
+    call one_block ( dom, [ 4, 2, 1 ], 2, .false., 5, [ integer(I4) :: ] )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    call wall_refused ( dom, .false., [ (0.01_R8, k = 1, dom%surf%nface) ], 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'the wall on block face 5', 'not across the k layer' )
+    call dom%free ()
+    call one_block ( dom, [ 4, 2, 1 ], 0, .true., 3, [ 1, 2, 5, 6 ] )
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    call wall_refused ( dom, .true., [ (0.01_R8, k = 1, dom%surf%nface) ], 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'in the wedge, a plane at an end on the axis', 'on the axis' )
+    call dom%free ()
+    call one_block ( dom, [ 8, 2, 1 ], 2, .false., 4, [ integer(I4) :: ] )
+    dom%bfaces(1,4)%kind(5:8,1) = MORPH_BND_PLANE
+    dom%bfaces(1,4)%mat(5:8,1)  = 0
+    call Morph_Surface_Build ( dom, 1.0e-9_R8, st )
+    call wall_refused ( dom, .false., [ (0.01_R8, k = 1, dom%surf%nface) ], 1.0e-9_R8, MORPH_ERR_INPUT, &
+                        'a plane that holds the segment at an end', 'holds the segment' )
+    call dom%free ()
+  end subroutine wall_refusals
 
 
   !> The nodes are the wall's vertices 1, 2, ... in order, bit for bit (one
