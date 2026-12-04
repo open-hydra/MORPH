@@ -14,6 +14,10 @@
 !>   * Anchor angle: a closed octagon turning by 45 degrees, fluid outside:
 !>     every vertex an anchor at 44 degrees, none at 46; fluid inside (the
 !>     concave edges of the solid): none at 44.
+!>   * The extensions' far ends from the header's Lext; the band block by
+!>     block against the brute-force distance of its nodes; cp0 at a node
+!>     below a corner by the vertex rule; phiP0 beyond an open end; a change
+!>     of material: the one break of the front.
 !>   * The refusals, each with its code, reg not ready.
 !>   * 2 to 4 simulated ranks: each rank's blocks have the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped.
@@ -57,6 +61,7 @@ program test_morph_regression_init
   write(*,'(A)') '== Morph regression start =='
   call grain ()
   call angles ()
+  call breaks ()
   call refusals ()
   n = 1
   !$ n = 0
@@ -153,6 +158,7 @@ contains
     call grain_wall ( wall )
     call line_casing ( fc )
     par%M = 4.0_R8
+    par%m_off = 6.0_R8*H
     call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
     call check ( st%ok() .and. reg%ready, 'the grain: started' )
     if ( .not. reg%ready ) return
@@ -192,6 +198,15 @@ contains
                  .not. reg%grid%active(block_of(-0.9375_R8, -0.4375_R8)), &
                  'the band: the corners'' blocks active, the far corner''s not' )
     call check ( reg%move <= 0.55_R8*H, 'the nodes'' largest move onto psi0 = 0 within .55 h' )
+    call at ( reg, XE, 0.21875_R8, i, j, k )
+    call check ( k > 0, 'the node (1/2, 7/32), below the corner, in the band' )
+    if ( k > 0 ) call check ( reg%cps(i,j,k) == 9 .and. reg%cpt(i,j,k) == 0.0_R8, &
+                              'cp0 at (1/2, 7/32): the corner, the segment after it (the vertex rule)' )
+    call at ( reg, 0.5625_R8, 0.8125_R8, i, j, k )
+    if ( k > 0 ) call check ( abs(reg%phiP0(i,j,k) - sqrt(2.0_R8)/16.0_R8) <= 1.0e-15_R8, &
+                              'phiP0 at (9/16, 13/16) = sqrt(2)/16: from the end, no extension' )
+    call extension_ends ( reg, par )
+    call band_exact ( reg, wall, par )
     call check ( size(reg%D) == size(wall%mat) .and. all( reg%D == 0.0_R8 ), 'D = 0 per wall segment' )
     fold = 0
     do k = 1, size(reg%grid%blk)
@@ -210,6 +225,59 @@ contains
     call Morph_Regression_Free ( reg )
     call check ( .not. reg%ready .and. .not. allocated(reg%phi0), 'freed' )
   end subroutine grain
+
+
+  !> The two extensions' far ends: p + Lext d, Lext = (|p - c| + R) +
+  !> (m_off + t0) (the module header), beyond the grid's box by more than
+  !> m_off + t0.
+  subroutine extension_ends ( reg, par )
+    type(morph_regression_t), intent(in) :: reg
+    type(morph_reg_params_t), intent(in) :: par
+    real(R8) :: bx, by, cx, cy, rr, le, q(2), dx, dy
+    integer(I4) :: s, nfar
+    logical :: ok
+    bx = X0(1) + real(NBLK(1)*NBN-1, R8)*H
+    by = X0(2) + real(NBLK(2)*NBN-1, R8)*H
+    cx = X0(1) + 0.5_R8*(bx - X0(1))
+    cy = X0(2) + 0.5_R8*(by - X0(2))
+    rr = 0.5_R8*sqrt((bx - X0(1))*(bx - X0(1)) + (by - X0(2))*(by - X0(2)))
+    dy = RC - cy
+    ok = reg%frontE%ns == reg%front0%ns + 2
+    nfar = 0
+    do s = reg%front0%ns + 1, reg%frontE%ns
+      if ( reg%frontE%prev(s) == 0 ) q = reg%frontE%x(:,reg%frontE%seg(1,s))
+      if ( reg%frontE%next(s) == 0 ) q = reg%frontE%x(:,reg%frontE%seg(2,s))
+      dx = q(1) - cx
+      le = (sqrt(dx*dx + dy*dy) + rr) + (par%m_off + par%t0)
+      if ( abs(q(1)) == XE .and. q(2) == RC + le ) nfar = nfar + 1
+      ok = ok .and. q(2) - by > par%m_off + par%t0
+    enddo
+    call check ( ok .and. nfar == 2, 'the extensions: up from (+-1/2, 3/4) by Lext, beyond the box by m_off + t0' )
+  end subroutine extension_ends
+
+
+  !> The band block by block against the least distance of its nodes from
+  !> the extended front by brute force (Morph_LS_Nearest_Brute).
+  subroutine band_exact ( reg, wall, par )
+    type(morph_regression_t), intent(in) :: reg
+    type(morph_wall2d_t),     intent(in) :: wall
+    type(morph_reg_params_t), intent(in) :: par
+    integer(I4) :: b, i, j, s, nbad
+    real(R8)    :: t, px, py, d2, dmin
+    nbad = 0
+    do b = 1, NB
+      dmin = huge(1.0_R8)
+      do j = 1, NBN
+        do i = 1, NBN
+          call Morph_LS_Nearest_Brute ( reg%frontE, X0(1) + real(mod(b-1, NBLK(1))*NBN + i - 1, R8)*H, &
+                                        X0(2) + real(((b-1)/NBLK(1))*NBN + j - 1, R8)*H, s, t, px, py, d2 )
+          dmin = min( dmin, sqrt(d2) )
+        enddo
+      enddo
+      if ( reg%grid%active(b) .neqv. dmin <= par%M*H + par%t0 ) nbad = nbad + 1
+    enddo
+    call check ( nbad == 0 .and. size(wall%mat) > 0, 'the band: each block active iff a node within M h + t0' )
+  end subroutine band_exact
 
 
   !> A closed regular octagon of radius 1/4, turning by 45 degrees at each
@@ -251,6 +319,8 @@ contains
     call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
     a46 = st%ok() .and. reg%ready
     if ( a46 ) a46 = .not. any( reg%nodes%anchor )
+    if ( a46 ) call check ( reg%move > 0.0_R8 .and. reg%move <= 3.0_R8*H, &
+                            'the octagon''s nodes moved onto psi0 = 0 (its corners rounded), within 3 h' )
     call Morph_Regression_Free ( reg )
     call bent ( wall, .false. )
     par%anchor_angle = 44.0_R8*PI/180.0_R8
@@ -258,6 +328,7 @@ contains
     c44 = st%ok() .and. reg%ready
     if ( c44 ) c44 = .not. any( reg%nodes%anchor )
     call Morph_Regression_Free ( reg )
+    call check ( .not. allocated(reg%nodes%x) .and. .not. allocated(reg%phi), 'freed: the nodes and the fields' )
     call check ( a44, 'an octagon, fluid outside: its 8 vertices anchors at 44 degrees' )
     call check ( a46, 'an octagon, fluid outside: no anchor at 46 degrees' )
     call check ( c44, 'an octagon, fluid inside (concave edges of the solid): no anchor at 44 degrees' )
@@ -281,6 +352,29 @@ contains
   end subroutine refused
 
 
+  subroutine breaks ()
+    type(morph_regression_t)   :: reg
+    type(morph_wall2d_t)       :: wall
+    type(morph_ls_front_t)     :: fc
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)       :: st
+    type(morph_reg_params_t)   :: par
+    integer(I4) :: i, v
+    logical :: ok
+    call grain_wall ( wall )
+    call line_casing ( fc )
+    wall%mat(17:) = 2
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    ok = st%ok() .and. reg%ready
+    if ( ok ) then
+      v = reg%frontE%seg(2,16)
+      ok = count( reg%frontE%brk ) == 1 .and. reg%frontE%brk(v) .and. all( reg%frontE%x(:,v) == [ 0.0_R8, RI ] )
+    endif
+    call check ( ok, 'a change of material at (0, 1/4): the one break of the front' )
+    call Morph_Regression_Free ( reg )
+  end subroutine breaks
+
+
   subroutine refusals ()
     type(morph_wall2d_t) :: w
     integer(I4) :: nv
@@ -294,6 +388,9 @@ contains
     call grain_wall ( w )
     w%seg(2,4) = 3
     call refused ( w, MORPH_ERR_INPUT, 'a vertex with two segments in', 'more than one segment' )
+    call grain_wall ( w )
+    w%x(1,10) = X0(1) + real(NBLK(1)*NBN-3, R8)*H
+    call refused ( w, MORPH_ERR_INPUT, 'a wall vertex 2 nodes from the grid''s far edge', 'grid''s edge' )
     call grain_wall ( w )
     w%x(1,10) = X0(1) + 2.0_R8*H
     w%x(2,10) = 0.0_R8

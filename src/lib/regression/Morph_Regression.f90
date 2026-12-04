@@ -24,8 +24,9 @@
 !>  5. the band: block b active when Morph_LS_Band_Block on the extended
 !>     front with thr = M h + t0 wants it (every rank decides every block);
 !>  6. at each node of this rank's active blocks: phi0 the signed distance
-!>     from the extended front (refused, on every rank, when the nearest point
-!>     of a node is the open end of an extension); cp0 = (cps, cpt) the
+!>     from the extended front (no node has an extension's open end as its
+!>     nearest point: its projection on the extension's line is within
+!>     |p - c| + R < Lext of p); cp0 = (cps, cpt) the
 !>     nearest point on front0 and the vertex rule; phiP0 the signed distance
 !>     from the wall front; phi_I (Morph_LS_Inert_Field); nmat = material_at;
 !>  7. the anchors: an inner vertex of a chain (every vertex of a closed one)
@@ -125,7 +126,7 @@ contains
     type(morph_ls_fill_gather_t) :: gath
     type(morph_ls_nodes_count_t) :: cnt
     type(morph_status_t)     :: st
-    integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, nbad, code
+    integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, code
     real(R8)    :: bx, by, cx, cy, rr, ex, ey, el, tx, ty, px, py, dpx, dpy, le, thr, qx, qy, t, d2, cr, dt
     real(R8)    :: tix, tiy, tox, toy, pxq, pyq
     logical     :: wanted, exact, ok
@@ -267,20 +268,16 @@ contains
     nn = size(reg%grid%blk)                                            ! 6
     allocate( reg%phi0(nbn,nbn,nn), reg%phiP0(nbn,nbn,nn), reg%phiI(nbn,nbn,nn), reg%cps(nbn,nbn,nn), &
               reg%cpt(nbn,nbn,nn), reg%nmat(nbn,nbn,nn) )
-    nbad = 0
     do k = 1, nn
       b  = reg%grid%blk(k)
       i0 = mod(b-1, nblk(1))*nbn
       j0 = ((b-1)/nblk(1))*nbn
-      !$omp parallel do private(i,j,qx,qy,s,t,pxq,pyq,d2) reduction(+:nbad)
+      !$omp parallel do private(i,j,qx,qy,s,t,pxq,pyq,d2)
       do j = 1, nbn
         do i = 1, nbn
           qx = x0(1) + real(i0+i-1, R8)*h
           qy = x0(2) + real(j0+j-1, R8)*h
           call Morph_AABB_Nearest ( reg%treeE, reg%frontE, qx, qy, s, t, pxq, pyq, d2 )
-          if ( ( t == 0.0_R8 .and. reg%frontE%prev(s) == 0 ) .or. ( t == 1.0_R8 .and. reg%frontE%next(s) == 0 ) ) then
-            if ( s > reg%front0%ns ) nbad = nbad + 1
-          endif
           reg%phi0(i,j,k) = Morph_LS_Signed_Value ( reg%frontE, qx, qy, s, t, pxq, pyq, d2 )
           call Morph_AABB_Nearest ( tree0, reg%front0, qx, qy, s, t, pxq, pyq, d2 )
           call Morph_LS_Velocity_Vertex ( reg%front0, qx, qy, s, t )
@@ -293,17 +290,6 @@ contains
       enddo
       !$omp end parallel do
     enddo
-    code = MORPH_OK
-    msg  = ''
-    if ( nbad > 0 ) then
-      code = MORPH_ERR_INPUT
-      write(msg,'(A,I0,A)') 'regression start: ', nbad, ' nodes whose nearest point is the open end of an extension'
-    endif
-    call Morph_LS_Share_Verdict ( exch, 'regression start', code, msg, [ real(nbad, R8) ], got, st, ok )
-    if ( .not. ok ) then
-      status = st
-      return
-    endif
     reg%phiI = huge(1.0_R8)
     if ( present(casing) .and. present(plane_p) ) then
       call Morph_LS_Inert_Field ( reg%grid, reg%phiI, st, casing=casing, plane_p=plane_p, plane_n=plane_n )
