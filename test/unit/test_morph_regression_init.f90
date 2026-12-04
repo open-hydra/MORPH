@@ -10,9 +10,13 @@
 !>     phi0 = 1/16 from the line x = 1/2 extended (without the extension it
 !>     would be the distance from the end, sqrt(2)/16); nmat from material_at;
 !>     the band holds the blocks of the corners and not the far corner; the
-!>     nodes' largest move onto psi0 = 0 within .55 h.
+!>     nodes are the wall's vertices in chain order, bit for bit, the anchors
+!>     at theirs; the same wall with its vertices numbered from another one
+!>     and its segments backwards: the same nodes (places, u, r0, anchors),
+!>     bit for bit.
 !>   * Anchor angle: a closed octagon turning by 45 degrees, fluid outside:
-!>     every vertex an anchor at 44 degrees, none at 46; fluid inside (the
+!>     every vertex an anchor at 44 degrees, none at 46, the nodes its
+!>     vertices in chain order (its corners not rounded); fluid inside (the
 !>     concave edges of the solid): none at 44.
 !>   * The extensions' far ends from the header's Lext; the band block by
 !>     block against the brute-force distance of its nodes; cp0 at a node
@@ -197,7 +201,10 @@ contains
     call check ( reg%grid%active(block_of(XE, RI)) .and. reg%grid%active(block_of(-XE, RI)) .and. &
                  .not. reg%grid%active(block_of(-0.9375_R8, -0.4375_R8)), &
                  'the band: the corners'' blocks active, the far corner''s not' )
-    call check ( reg%move <= 0.55_R8*H, 'the nodes'' largest move onto psi0 = 0 within .55 h' )
+    call check ( on_vertices(reg, wall, .false., &
+                             [ nint((RC - RI)/SP) + 1, nint((RC - RI)/SP) + nint(2.0_R8*XE/SP) + 1 ]), &
+                 'the nodes are the wall''s vertices in chain order, bit for bit, anchors at vertices 9 and 25' )
+    call renumbered ( reg, wall, fc, par )
     call at ( reg, XE, 0.21875_R8, i, j, k )
     call check ( k > 0, 'the node (1/2, 7/32), below the corner, in the band' )
     if ( k > 0 ) call check ( reg%cps(i,j,k) == 9 .and. reg%cpt(i,j,k) == 0.0_R8, &
@@ -230,6 +237,41 @@ contains
     if ( reg%ready ) call band_exact ( reg, wall, par )
     call Morph_Regression_Free ( reg )
   end subroutine grain
+
+
+  !> The grain's wall with its vertices numbered from the 6th (vertex v
+  !> becomes mod(v + 4, nv) + 1) and its segments backwards (the same chain,
+  !> each segment the same way): the same nodes, bit for bit.
+  subroutine renumbered ( reg, wall, fc, par )
+    type(morph_regression_t), intent(in) :: reg
+    type(morph_wall2d_t),     intent(in) :: wall
+    type(morph_ls_front_t),   intent(in) :: fc
+    type(morph_reg_params_t), intent(in) :: par
+    type(morph_regression_t)   :: r2
+    type(morph_wall2d_t)       :: w2
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)       :: st
+    integer(I4) :: nv, ns, i, nn
+    logical :: ok
+    nv = size(wall%x,2)
+    ns = size(wall%seg,2)
+    allocate( w2%x(2,nv), w2%seg(2,ns), w2%kind(ns), w2%mat(ns) )
+    do i = 1, nv
+      w2%x(:,mod(i + 4, nv) + 1) = wall%x(:,i)
+    enddo
+    w2%seg(:,ns:1:-1) = mod(wall%seg + 4, nv) + 1
+    w2%kind(ns:1:-1)  = wall%kind
+    w2%mat(ns:1:-1)   = wall%mat
+    call Morph_Regression_Init ( r2, w2, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    nn = reg%nodes%nn
+    ok = st%ok() .and. r2%ready
+    if ( ok ) ok = r2%nodes%nch == 1 .and. r2%nodes%nn == nn
+    if ( ok ) ok = same(r2%nodes%x, reg%nodes%x) .and. same(reshape(r2%nodes%u, [1,nn]), reshape(reg%nodes%u, [1,nn])) &
+                   .and. same(reshape(r2%nodes%r0, [1,nn]), reshape(reg%nodes%r0, [1,nn])) &
+                   .and. all( r2%nodes%anchor .eqv. reg%nodes%anchor )
+    call check ( ok, 'the wall numbered otherwise: the same nodes (places, u, r0, anchors), bit for bit' )
+    call Morph_Regression_Free ( r2 )
+  end subroutine renumbered
 
 
   !> The two extensions' far ends: p + Lext d, Lext = (|p - c| + R) +
@@ -324,8 +366,8 @@ contains
     call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
     a46 = st%ok() .and. reg%ready
     if ( a46 ) a46 = .not. any( reg%nodes%anchor )
-    if ( a46 ) call check ( reg%move > 0.0_R8 .and. reg%move <= 3.0_R8*H, &
-                            'the octagon''s nodes moved onto psi0 = 0 (its corners rounded), within 3 h' )
+    if ( a46 ) call check ( on_vertices(reg, wall, .true., [ integer(I4) :: ]), &
+                            'the octagon''s nodes are its vertices in chain order, one closed chain' )
     call Morph_Regression_Free ( reg )
     call bent ( wall, .false. )
     par%anchor_angle = 44.0_R8*PI/180.0_R8
@@ -471,6 +513,24 @@ contains
                  achar(48+n) // ' simulated ranks: each rank''s blocks and the nodes have the bits of one rank' )
     call Morph_Regression_Free ( r1 )
   end subroutine ranks
+
+
+  !> The nodes are the wall's vertices 1, 2, ... in order, bit for bit (one
+  !> chain from vertex 1, closed or not), anchors exactly at the vertices listed.
+  logical function on_vertices ( reg, wall, closed, anchors )
+    type(morph_regression_t), intent(in) :: reg
+    type(morph_wall2d_t),     intent(in) :: wall
+    logical,                  intent(in) :: closed
+    integer(I4),              intent(in) :: anchors(:)
+    integer(I4) :: q
+    on_vertices = reg%nodes%nch == 1 .and. reg%nodes%nn == size(wall%x,2)
+    if ( on_vertices ) on_vertices = reg%nodes%closed(1) .eqv. closed
+    if ( .not. on_vertices ) return
+    do q = 1, reg%nodes%nn
+      on_vertices = on_vertices .and. same(reg%nodes%x(:,q:q), wall%x(:,q:q)) .and. &
+                    ( reg%nodes%anchor(q) .eqv. any( anchors == q ) )
+    enddo
+  end function on_vertices
 
 
   logical function same ( a, b )

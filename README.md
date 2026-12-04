@@ -759,9 +759,10 @@ patches extended along their end segments beyond the grid's box (so the front ha
 phi0 (the signed distance from the extended front), the nearest initial point cp0, phiP0 (the initial
 propellant), phi_I (the inert bodies), the material of each node (a pure function of the caller), the band of
 blocks within M h + t0 of the front, the anchors (the convex edges of the solid sharper than anchor-angle)
-and the wall nodes moved onto the zero level by one step of `Morph_LS_Nodes_Step`. A chain with an INHIBITED
-segment is refused until its nodes have a rule. An emulation in the same order of operations gives the same
-bits with `-ffp-contract=off` on two axisymmetric grains (free radial faces, and a step) and on a 7-point star.
+and the wall nodes: the wall's vertices in chain order, on the front by construction and not moved. A chain
+with an INHIBITED segment is refused until its nodes have a rule. An emulation in the same order of operations
+gives the same bits with `-ffp-contract=off` on two axisymmetric grains (free radial faces, and a step) and on
+a 7-point star.
 
 ## The driver
 
