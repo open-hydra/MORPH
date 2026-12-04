@@ -39,7 +39,7 @@ foreach(prog test_morph_block test_morph_gcl test_morph_nodeshift test_morph_smo
              test_morph_given test_morph_run test_morph_surface test_morph_bc test_morph_ls
              test_morph_ls_blocks test_morph_ls_band test_morph_ls_reinit_blocks test_morph_ls_distance
              test_morph_ls_velocity test_morph_ls_fill test_morph_ls_band_follow test_morph_ls_startup
-             test_morph_ls_nodes)
+             test_morph_ls_nodes test_morph_regression_init)
   add_executable(${prog} unit/${prog}.f90)
   set_target_properties(${prog} PROPERTIES LINKER_LANGUAGE Fortran
                         RUNTIME_OUTPUT_DIRECTORY ${MORPH_RUN_DIR}/unit)
@@ -60,7 +60,7 @@ foreach(prog test_morph_block test_morph_gcl test_morph_nodeshift test_morph_smo
                           ${MORPH_RUN_DIR}/unit/${prog}.omp${nt}.out)
     set_tests_properties(${t} PROPERTIES LABELS unit PROCESSORS ${nt} FIXTURES_SETUP ${t}
                          FAIL_REGULAR_EXPRESSION "FAIL")
-    if(prog MATCHES "^test_morph_ls_(blocks|band|reinit_blocks|distance|velocity|fill|band_follow|startup|nodes)$")
+    if(prog MATCHES "^test_morph_(ls_(blocks|band|reinit_blocks|distance|velocity|fill|band_follow|startup|nodes)|regression_init)$")
       if(nt LESS 4)
         set_tests_properties(${t} PROPERTIES PROCESSORS 4)
       endif()
