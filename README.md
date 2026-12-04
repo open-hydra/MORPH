@@ -50,8 +50,8 @@ src/lib/                the library (MORPHL)
                           step on blocks; the front as segments, its zero level on blocks, the nearest
                           point (a tree of boxes), the signed distance, the speed in the band and
                           the fill of the blocks the band activates, the band that follows the
-                          front, the inert field and the start-up (new; the regression that uses
-                          them comes later)
+                          front, the inert field and the start-up, the wall nodes (new; the
+                          regression that uses them comes later)
   parallel/               the exchange between ranks: the interface the library calls and its caller
                           implements (no MPI in the library), one rank's, and simulated ranks for the
                           tests (new)
@@ -137,7 +137,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 90 tests in an OpenMP build
+ctest --test-dir build -j 2              # 93 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -146,14 +146,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 54 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) and `test_morph_ls_startup` (the inert field and the start-up, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 57 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) `test_morph_ls_startup` (the inert field and the start-up, below) and `test_morph_ls_nodes` (the wall nodes, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 90 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 93 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -681,16 +681,76 @@ the same code (phi, phi_I and the count untouched); 2 to 4 simulated ranks (the 
 Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: its 53 checks
 pass at 1 and 8 threads, with the same output; 50 without OpenMP, the simulated ranks skipped.
 
-Each of the 53 fails under at least one of 73 deliberate changes of the two modules. The test catches 70:
-68 with a failed check, 1 by the time limit (the walk without its bound on a closed front), 1 by a crash
-(the shape of the nearest segments not checked: they are then read out of bounds). Among the 68, 11 of
-the 14 that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8
-threads, caught in 2 to 20 runs of 20. The 3 others: the loop variable of the planes dropped from the
-private list (it stays private: OpenMP makes the variable of a sequential loop inside the parallel
-loop private); the reduction of the count of nodes beyond the casing removed (each write is a value
-read plus one, so the count stays above 0 and the refusal holds; only the number in the message may
-change); the candidate value of a plane or the casing shared, a race between its assignment and the
-comparison next to it that the test did not show in 20 runs. Each of the 3 passes the whole suite.
+Each of the 53 fails under at least one of 72 deliberate changes of the two modules (the inert value
+is now computed in `Morph_LS_Inert_Value`, which the wall nodes share). In three rounds the test
+catches 67, 67 and 66: 64, 64 and 63 with a failed check, 1 by the time limit (the walk without its
+bound on a closed front), 2 by a crash (the shape of the nearest segments and their upper bound not
+checked: they are then read out of bounds). Of the 11 that drop a variable from a loop's private list
+or remove a reduction, each run 20 times at 8 threads, 5 are caught in every round, in 3 to 20 runs
+of 20; the flag of a fallback shared, in 4, 1 and 0 runs of 20 (a race the test seldom shows). The 5
+others: the reduction of the count of nodes beyond the casing removed (each write is a value read plus one, so the count stays above 0 and
+the refusal holds; only the number in the message may change); the nearest point and the body of the
+inert value shared (the field does not use them); the flag of a point beyond the casing shared, a
+race between its assignment and its reading next to it that the test did not show in 20 runs.
+
+**The wall nodes** (`levelset/Morph_LS_Nodes.f90`, `test_morph_ls_nodes`) follow the burning surface on
+the zero level of phi, as chains of nodes (open, with their two ends on the inert bodies, or closed)
+split into spans by anchors (fixed nodes, such as the corners of the grain). Each node keeps u, its
+arc coordinate in its span. A step (`Morph_LS_Nodes_Step`) takes the gather of phi (the bicubic of
+`Morph_LS_Fill`), its zero level and the tree built from it, the stroke ds since the last step and the
+inert bodies as `Morph_LS_Inert_Field` takes them (the casing and the planes; `Morph_LS_Inert_Value`
+now gives phi_I at a point with the body that gives it and its nearest point, `Morph_LS_Inert_Unit`
+the unit normals). In order: Newton on the bicubic's zero level, 5 steps, each node's move capped at
+3 ds; an open end slides along its body's tangent to the zero level, and dies (counted, consumed) when
+it does not reach it; a node behind a body goes to its nearest point on it; each span puts its inner
+nodes at u times its length along the polyline of its nodes; an inner node on a body where the
+propellant is gone stays on the body (inert), the others take 2 more Newton steps; the anchors, the
+ends and the first node of a closed chain without anchors take their places from the first steps.
+
+With the anchors managed, nodes pass between the two spans of an anchor: dA and dB, the sides that
+touch the anchor before and after it, change as the spans grow and shrink (every side of a span
+scales with it, so a stretching given to the nodes is kept). The anchor keeps r0, the ratio dA/dB at
+the start (or at its last passing). One node moved from the span after to the one before changes
+dA/dB by about gA = (nA/(nA+1)) ((nB-1)/nB) for spans of nA and nB sides: when dA/dB over r0 passes
+1/gA, a node passes that way (gB the other way, with the sides swapped), again until the ratio is back
+in the band, in one direction in a step; the anchor stays where it is on the wall and the role moves
+to the next node in the chain, the nodes passed go to its place, both spans resample their u on the
+new number of sides (the old u interpolated at k n/n', so a span keeps its shape) and are spread
+again, and r0 becomes the new ratio. Where the span that would give a node has one side left, the
+anchor goes instead and the two spans become one, every node keeping its place (counted, merged).
+The order is the chain's, anchor after anchor. Nothing here talks to another rank: with the same
+gather every rank moves the nodes to the same bits; each node is computed on its own within a step,
+so they do not depend on the threads.
+
+A Python emulation does every step node by node in the same order. Built with `-ffp-contract=off`,
+the Fortran gives its bits at every step of the regression of a slotted grain and of a stepped grain
+in a casing (190 to 197 steps at 0.3 h, without and with the passing: 233 nodes passed and 2 unions
+on the stepped grain, 107 passed on the slotted one) and of a 7-point star shrinking (284 steps, a
+closed chain with an anchor at each crest); without the passing, the nodes are within 1.6e-13 h of a
+reference written apart from it at every step (on the stepped grain up to step 134, where an end is
+consumed).
+
+The test checks, on straight fronts with dyadic coordinates between two planes and on a circle: u and
+r0 at the start (sides of 1/16 and 1/8, a side of length zero); with the passing off, and with the
+ratio inside the band either way, nothing passes; one node passing each way, with the places, u, the
+anchor and r0 after it; three passing in one step until the giver has one side, and no union in that
+step; the union of a span of one side, either side of the anchor; two anchors on a chain (the second
+sees the span the first left); the front moved by less and by more than 3 ds (capped, the ends
+consumed); a closed chain whose anchor passes a node across the chain's start, the bits of its places,
+u and r0 after the step printed folded, so the 1- and 8-thread outputs compare them; each refusal of the start and of the step with its message, the nodes and the counts
+untouched. Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked:
+its 45 checks pass at 1 and 8 threads, with the same output.
+
+Each of the 45 fails under at least one of 85 deliberate changes of the module. The test catches 76: 74
+with a failed check, 2 by a crash (the nodes not started and the casing empty, not refused: both then
+read what is not there; a change of each refusal's message fails its check). Among the 74, 1 of the 5
+that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads,
+caught in 15 to 17 runs of 20 in three rounds (the count of capped nodes). The 9 others: the 4 other sharing changes (the
+flags and the count of missed stencils: the test has no missed stencil, and the capped flag did not
+race in 20 runs); the cut onto a body and the inert nodes (the test's nodes never go behind a body:
+the emulation above checks both); the ban on turning back within a step (a passing never overshoots
+the band in the test); the last anchor of an open chain taken as an anchor (equivalent: its contact
+side after reads the first node's u, 0, and the anchor is skipped). No other test calls the module.
 
 ## The driver
 
