@@ -33,7 +33,8 @@
 !>     where cross(t_in, t_out) < 0 (a convex edge of the solid) and
 !>     atan2(|cross|, t_in.t_out) > anchor_angle;
 !>  8. the nodes: the wall vertices in chain order, with the anchors of
-!>     step 7 (Morph_LS_Nodes_Init: u, r0), on the front by construction
+!>     step 7 (Morph_LS_Nodes_Init with h: u, r0, the crest rule's bends,
+!>     d0 and kp), on the front by construction
 !>     and not moved. A chain with an INHIBITED segment is refused (the
 !>     rule for their nodes is still to come).
 !>
@@ -353,7 +354,7 @@ contains
       endif
     enddo
     xn = wall%x(:,vmap)
-    call Morph_LS_Nodes_Init ( reg%nodes, xn, nfirst, nclosed, anc(vmap), st )
+    call Morph_LS_Nodes_Init ( reg%nodes, xn, nfirst, nclosed, anc(vmap), h, st )
     if ( .not. st%ok() ) then
       status = st
       return

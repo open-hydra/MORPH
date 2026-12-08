@@ -701,12 +701,14 @@ arc coordinate in its span. A step (`Morph_LS_Nodes_Step`) takes the gather of p
 `Morph_LS_Fill`), its zero level and the tree built from it, the stroke ds since the last step and the
 inert bodies as `Morph_LS_Inert_Field` takes them (the casing and the planes; `Morph_LS_Inert_Value`
 now gives phi_I at a point with the body that gives it and its nearest point, `Morph_LS_Inert_Unit`
-the unit normals). In order: Newton on the bicubic's zero level, 5 steps, each node's move capped at
-3 ds; an open end slides along its body's tangent to the zero level, and dies (counted, consumed) when
-it does not reach it; a node behind a body goes to its nearest point on it; each span puts its inner
-nodes at u times its length along the polyline of its nodes; an inner node on a body where the
-propellant is gone stays on the body (inert), the others take 2 more Newton steps; the anchors, the
-ends and the first node of a closed chain without anchors take their places from the first steps.
+the unit normals). In order: Newton on the bicubic's zero level, 5 steps (an anchor's from kp,
+below), each node's move capped at 3 ds; an open end slides along its body's tangent to the zero
+level, and dies (counted, consumed) when it does not reach it; the anchors go to their crests (below);
+a node behind a body goes to its nearest point on it; each span puts its inner nodes at u times its
+length along the polyline of its nodes; an inner node on a body where the propellant is gone stays on
+the body (inert), one within 3h of an anchor at its crest goes onto its side's line (below), the
+others take 2 more Newton steps; the anchors, the ends and the first node of a closed chain without
+anchors take their places from the first steps (an anchor at its crest from there).
 
 With the anchors managed, nodes pass between the two spans of an anchor: dA and dB, the sides that
 touch the anchor before and after it, change as the spans grow and shrink (every side of a span
@@ -723,35 +725,83 @@ The order is the chain's, anchor after anchor. Nothing here talks to another ran
 gather every rank moves the nodes to the same bits; each node is computed on its own within a step,
 so they do not depend on the threads.
 
-A Python emulation does every step node by node in the same order. Built with `-ffp-contract=off`,
-the Fortran gives its bits at every step of the regression of a slotted grain and of a stepped grain
-in a casing (190 to 197 steps at 0.3 h, without and with the passing: 233 nodes passed and 2 unions
-on the stepped grain, 107 passed on the slotted one) and of a 7-point star shrinking (284 steps, a
-closed chain with an anchor at each crest); without the passing, the nodes are within 1.6e-13 h of a
-reference written apart from it at every step (on the stepped grain up to step 134, where an end is
-consumed).
+The crests (h the grid's spacing, given at the start). The bicubic rounds a sharp edge of the solid,
+and Newton alone leaves an anchor inside the rounding, off the edge. At the start each anchor keeps,
+per side, the first vertex of the wall where it turns by more than 0.45 degrees (a bend; concave or
+convex for the solid, the chain running with the fluid on its left) and d0, the direction of that
+side (the principal direction of the anchor and the nodes within 8h of arc, up to the bend). In a
+step, at an anchor that reached the zero level (or was capped), each side takes its nodes on the
+level between 3h and 8h from the anchor's place K, before the bend (3h before a convex one) and away
+from the span's other anchor: where they extend at least 3h, their least-squares line (its
+direction, turned as the old one, becomes d0), else the line through their mean along d0. Where
+both sides have a line, the lines turn by at least 0.45 degrees and cross within 3h of K, the
+anchor goes to their crossing (counted, crossed; else uncrossed, the anchor at K; an empty window
+on either side: K, nothing counted), and its inner
+nodes within 3h, before the bend, go onto their side's line (the foot), unless the foot is farther
+from the node than the crossing. K, cut onto the bodies, is kept (kp): the anchor's next Newton
+starts there, not from the crossing beyond the rounded level. A passing gives the new anchor the old
+one's bends, d0 and kp; a union gives the anchors left the removed one's bends where they have
+none, and d0 and the bend of the side between them where that side is one node long.
 
-The test checks, on straight fronts with dyadic coordinates between two planes and on a circle: u and
-r0 at the start (sides of 1/16 and 1/8, a side of length zero); with the passing off, and with the
-ratio inside the band either way, nothing passes; one node passing each way, with the places, u, the
-anchor and r0 after it; three passing in one step until the giver has one side, and no union in that
-step; the union of a span of one side, either side of the anchor; two anchors on a chain (the second
-sees the span the first left); the front moved by less and by more than 3 ds (capped, the ends
-consumed); a closed chain whose anchor passes a node across the chain's start, the bits of its places,
-u and r0 after the step printed folded, so the 1- and 8-thread outputs compare them; each refusal of the start and of the step with its message, the nodes and the counts
-untouched. Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked:
-its 45 checks pass at 1 and 8 threads, with the same output.
+A Python emulation does every step node by node in the same order, the crests included. Built with
+`-ffp-contract=off`, the Fortran gives its bits at every step (the places, the counts, d0, kp and the
+bends) in 13 cases: the regression of a slotted grain and of a stepped grain in a casing (197 and 190
+steps at 0.3 h, without and with the passing: 108 nodes passed on the slotted grain, 277 passed and 2
+unions on the stepped one), a 7-point star shrinking (284 steps, a closed chain with an anchor at each
+crest), and 8 closed fronts round solids with crests, 27 steps of 0.3 h: two trapezoids whose two
+crests unite; a strip 8h wide whose crests unite as it is consumed (13 steps); a right-angled crest
+whose side bends by 25 degrees 6h away, convex and concave; an edge rounded with a radius of 8h, whose
+front runs out after 18 steps (the 9 steps after it refused, the nodes unchanged); straight crests of
+140 and 60 degrees; four of the 8 with a burning rate that varies linearly along the wall, so that
+their sides turn. In all 2936 crossings, none refused. The branches no case reaches (a side of length
+zero or a chain turning back at the start, d0 none, turned or zero, lines nearly parallel, a crossing
+beyond the gate, the near nodes stopped at a bend or taken by a nearer anchor, the foot refused) are
+the test's.
 
-Each of the 45 fails under at least one of 85 deliberate changes of the module. The test catches 76: 74
-with a failed check, 2 by a crash (the nodes not started and the casing empty, not refused: both then
-read what is not there; a change of each refusal's message fails its check). Among the 74, 1 of the 5
-that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads,
-caught in 15 to 17 runs of 20 in three rounds (the count of capped nodes). The 9 others: the 4 other sharing changes (the
-flags and the count of missed stencils: the test has no missed stencil, and the capped flag did not
-race in 20 runs); the cut onto a body and the inert nodes (the test's nodes never go behind a body:
-the emulation above checks both); the ban on turning back within a step (a passing never overshoots
-the band in the test); the last anchor of an open chain taken as an anchor (equivalent: its contact
-side after reads the first node's u, 0, and the anchor is skipped). No other test calls the module.
+The test checks, on straight fronts with dyadic coordinates between two planes, on products of lines
+(the bicubic exact: a corner of the solid moving along its bisector, a pillar, a step), on lines that
+turn by about 0.45 degrees and on a circle: u and r0 at the start (sides of 1/16 and 1/8, a side of
+length zero); the bends and d0 at the start (concave and convex, turns of 0.4 and 0.5 degrees, a side
+of length zero, a chain turning back, a curved side, places whose squares overflow); with the passing
+off, and with the ratio inside the band either way, nothing passes; one node passing each way, with
+the places, u, the anchor, r0, d0, kp and the bend after it; three passing in one step until the
+giver has one side, and no union in that step; the union of a span of one side, either side of the
+anchor, with the d0 and the bends it passes; two anchors on a chain (the second sees the span the
+first left; 6h apart, their windows empty); an inert anchor; the front moved by less and by more than
+3 ds (capped, the ends consumed); at the corner the crossing, kp, the feet, the gate, an empty window,
+the line along d0, d0 turned and zero, the least-squares line, a plane that cuts the crossing (the
+foot refused), a capped anchor; lines turning by 0.4476, 0.4500023 and 0.4547 degrees (refused,
+crossed, crossed); a window ending 3h before a convex bend, a node within 3h of two crossings, a
+window across a turn under the threshold, a node past a concave bend; a closed chain whose anchor
+passes a node across the chain's start, both anchors crossed, the bits of its places, u and r0 after
+the step printed folded, so the 1- and 8-thread outputs compare them; each refusal of the start and
+of the step with its message, the nodes and the counts untouched (among them h not finite and
+positive, a gather of another spacing). Measured with gfortran 13.3 on aarch64, with the release
+flags and with the bounds checked: its 107 checks pass at 1 and 8 threads, with the same output.
+
+Each of the 107 fails under at least one of 201 deliberate changes of the module (85 of them written
+before the crests). The test catches 190: 188 with a failed check, 2 by a crash (the casing empty, not
+refused: the nearest segment of a casing with none is then read, and a change of the refusal's message
+fails its check; the far end of a span across a closed chain's start taken without the chain's length:
+the span has -12 sides, and its resampling writes outside an empty array). Among the 188, 2 of the 5
+that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads:
+the capped flag shared, caught in 3, 8 and 3 runs of 20 in three rounds, and the first loop's counts not
+reduced (the capped one), in 15, 16 and 18. The 11 others pass the whole suite and the guards
+(`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
+among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
+missed nodes not reduced (no node of the test misses, in any of its 36 steps); the inert nodes (no node
+of the test is inert: where one lies on a body, phi there is never above 1e-3 h; the emulation above
+catches it on the stepped grain); the ban on turning back within a step (in the test the condition for
+turning back never holds, and the emulation's cases pass without the ban); the last anchor of an open
+chain taken as an anchor (equivalent: its contact side after reads the first node's u, 0, and the
+anchor is skipped); and four of the crests, equivalent: the guard against a side of length zero (that
+side's direction is then 0/0, a NaN, and so is the turn: no bend either, as none of this repository's
+builds traps invalid operations; dropped together with the threshold written as "not at most", a NaN
+turn is a bend, and its check fails), the window's lowest place started from 0 (the places are taken
+from their mean, so the lowest is at most 0; where rounding puts every one above 0, the extent stays
+under 3h either way), the return where a window has no principal direction (the direction is then
+(0, 0), every place 0, and the line stays refused), and the line along a d0 of zero (along (0, 0) its
+determinant with any line is 0, and the crossing refuses it: uncrossed either way).
 
 **The regression's start** (`regression/Morph_Regression.f90`, `test_morph_regression_init`) takes a 2-D wall
 given by the caller (`morph_wall2d_t`: vertices, segments with the fluid on the left, per segment BURNING or
