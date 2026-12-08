@@ -785,8 +785,8 @@ refused: the nearest segment of a casing with none is then read, and a change of
 fails its check; the far end of a span across a closed chain's start taken without the chain's length:
 the span has -12 sides, and its resampling writes outside an empty array). Among the 188, 2 of the 5
 that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads:
-the capped flag shared, caught in 3 and 8 runs of 20 in two rounds, and the first loop's counts not
-reduced (the capped one), in 15 and 16. The 11 others pass the whole suite and the guards
+the capped flag shared, caught in 3, 8 and 3 runs of 20 in three rounds, and the first loop's counts not
+reduced (the capped one), in 15, 16 and 18. The 11 others pass the whole suite and the guards
 (`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
 among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
 missed nodes not reduced (no node of the test misses, in any of its 36 steps); the inert nodes (no node
