@@ -819,7 +819,7 @@ about the axis in the meridian plane), summed in block order: the same bits on a
 threads. `Morph_LS_Checks_Swept` gives the volume the burning wall faces swept (the trapezoid of their areas
 at the start and the end of the sub-step), and `Morph_LS_Checks_Events` the events: FRONTS_MERGE for dchi < 0,
 PATCH_CONSUMED for dchi > 0 and for each sub-step in which ends of open chains lose their root. The two
-volumes are a balance for the caller and give no event. The test (63 checks) checks the index against a
+volumes are a balance for the caller and give no event. The test (66 checks) checks the index against a
 labelling of the nodes written in it and against each case's value: regions that join (across the east and the
 north side of a block), a ring that closes, an island that burns out, the two at once (they cancel), saddles
 joined and split both ways and at a centre of exactly 0, a node whose four cells have a centre above 0 and are
@@ -830,20 +830,23 @@ the edges into it would count), ghosts at the edge of the band that change sign 
 block inactive only diagonally (a corner cell that a read of it would change by a known area). It checks the
 volumes to the bit in the plane on dyadic fronts, on saddles symmetric or not and on single nodes (their areas
 from their triangles, by hand), and within the rounding in the meridian plane; and the swept volume (a slanted
-side at its mean radius too), the events, each refusal, 2 to 4 simulated ranks. Measured with gfortran 13.3 on
-aarch64, with the release flags and with the bounds checked, its checks pass at 1 and 8 threads with the same
-output (without OpenMP 60, the simulated ranks skipped). The Python emulation, in the same order of
-operations, gives the same bits with `-ffp-contract=off` on 1 and 3 simulated ranks: on two ports that merge
-(125 steps; the event at t = 0.146853, 0.325 h before the first contact of the exact solution) and on the two
-axisymmetric grains with their wall nodes (197 and 190 steps, the index unchanged, the end the stepped grain
-consumes); and a labelling of the nodes gives the same index as the formula on 4000 random fields.
+side at its mean radius too), the events, each refusal (an exchange that fails at each of its calls in turn
+too, and on two simulated ranks a refusal on one rank, taken by both), 2 to 4 simulated ranks. Measured with
+gfortran 13.3 on aarch64, with the release flags and with the bounds checked, its checks pass at 1 and 8
+threads with the same output (without OpenMP 61, the simulated ranks skipped). The Python emulation, in the
+same order of operations, gives the same bits with `-ffp-contract=off` on 1 and 3 simulated ranks: on two
+ports that merge (125 steps; the event at t = 0.146853, 0.325 h before the first contact of the exact
+solution) and on the two axisymmetric grains with their wall nodes (197 and 190 steps, the index unchanged,
+the end the stepped grain consumes); and a labelling of the nodes gives the same index as the formula on 4000
+random fields.
 
-Each of the 63 checks fails under at least one of 145 deliberate changes of the module, and the test catches
-144 of them, each with a failed check. The one left passes the whole suite and the guards, and is equivalent:
-the early return of a cell with no fluid corner (without it, such a cell takes the saddle's branch, whose two
-triangles then have zero area: its volume is 0 either way). The module has no OpenMP clause to change: its one
-parallel loop has its index as its only variable, private by OpenMP's rule, and each block writes its own
-partials.
+Each of the 66 checks fails under at least one of 152 deliberate changes of the module, and the test catches
+151 of them, each with a failed check (among them the verdict taken on one rank only, and each of the six
+returns after a collective call dropped). The one left passes the whole suite and the guards, and is
+equivalent: the early return of a cell with no fluid corner (without it, such a cell takes the saddle's
+branch, whose two triangles then have zero area: its volume is 0 either way). The module has no OpenMP clause
+to change: its one parallel loop has its index as its only variable, private by OpenMP's rule, and each block
+writes its own partials.
 
 **The regression's start** (`regression/Morph_Regression.f90`, `test_morph_regression_init`) takes a 2-D wall
 given by the caller (`morph_wall2d_t`: vertices, segments with the fluid on the left, per segment BURNING or

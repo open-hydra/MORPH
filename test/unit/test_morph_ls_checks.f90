@@ -18,11 +18,72 @@
 !>     the bit (the saddles' areas from their triangles, by hand); in the
 !>     meridian plane, from the axis, within the rounding of the products by
 !>     2 pi and of the sums.
+!>   * An exchange that fails at each call in turn: its status, the outputs
+!>     0; on 2 simulated ranks one rank refusing: both refuse.
 !>   * The swept volume of open and closed chains, in the plane and the
 !>     meridian plane; the events; every refusal, each with its code.
 !>   * 2 to 4 simulated ranks: the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
 !> so.
+module test_checks_failing_exchange
+  use iso_fortran_env, only: I4 => int32, R8 => real64
+  use Morph_Types_m
+  use Morph_Exchange,  only: morph_exchange_serial_t
+  implicit none
+  private
+
+  !> One rank; the call of a kind whose count reaches fail(kind) fails (kind
+  !> 1 allgather, 2 swap, 3 ordered sum; 0 for none). calls(kind): the calls
+  !> so far.
+  type, public, extends(morph_exchange_serial_t) :: failing_exchange_t
+    integer(I4) :: fail(3)  = 0
+    integer(I4) :: calls(3) = 0
+  contains
+    procedure :: allgather   => f_allgather
+    procedure :: swap        => f_swap
+    procedure :: ordered_sum => f_ordered_sum
+  end type failing_exchange_t
+
+contains
+
+  subroutine f_allgather ( self, mine, all, counts, status )
+    class(failing_exchange_t), intent(inout) :: self
+    real(R8),                  intent(in)    :: mine(:)
+    real(R8),                  intent(out)   :: all(:)
+    integer(I4),               intent(in)    :: counts(0:)
+    type(morph_status_t),      intent(out)   :: status
+    self%calls(1) = self%calls(1) + 1
+    call self%morph_exchange_serial_t%allgather ( mine, all, counts, status )
+    if ( self%calls(1) == self%fail(1) ) call status%fail ( MORPH_ERR_EXCHANGE, 'failing exchange: allgather' )
+  end subroutine f_allgather
+
+  subroutine f_swap ( self, scount, sbuf, rcount, rbuf, status )
+    class(failing_exchange_t), intent(inout) :: self
+    integer(I4),               intent(in)    :: scount(0:)
+    real(R8),                  intent(in)    :: sbuf(:)
+    integer(I4),               intent(in)    :: rcount(0:)
+    real(R8),                  intent(out)   :: rbuf(:)
+    type(morph_status_t),      intent(out)   :: status
+    self%calls(2) = self%calls(2) + 1
+    call self%morph_exchange_serial_t%swap ( scount, sbuf, rcount, rbuf, status )
+    if ( self%calls(2) == self%fail(2) ) call status%fail ( MORPH_ERR_EXCHANGE, 'failing exchange: swap' )
+  end subroutine f_swap
+
+  subroutine f_ordered_sum ( self, nblk, owner, partial, total, status )
+    class(failing_exchange_t), intent(inout) :: self
+    integer(I4),               intent(in)    :: nblk
+    integer(I4),               intent(in)    :: owner(:)
+    real(R8),                  intent(in)    :: partial(:)
+    real(R8),                  intent(out)   :: total
+    type(morph_status_t),      intent(out)   :: status
+    self%calls(3) = self%calls(3) + 1
+    call self%morph_exchange_serial_t%ordered_sum ( nblk, owner, partial, total, status )
+    if ( self%calls(3) == self%fail(3) ) call status%fail ( MORPH_ERR_EXCHANGE, 'failing exchange: ordered sum' )
+  end subroutine f_ordered_sum
+
+end module test_checks_failing_exchange
+
+
 program test_morph_ls_checks
   use iso_fortran_env, only: I4 => int32, I8 => int64, R8 => real64
   !$ use omp_lib, only: omp_get_thread_num
@@ -32,6 +93,7 @@ program test_morph_ls_checks
   use Morph_Exchange_Sim
   use Morph_LS_Grid
   use Morph_LS_Checks
+  use test_checks_failing_exchange
 
   implicit none
 
@@ -62,7 +124,9 @@ program test_morph_ls_checks
   call refusals_fluid ()
   call refusals_swept ()
   call refusals_events ()
+  call failing_exchange ()
   if ( omp ) then
+    call ranks_refuse ()
     call ranks ( 2 )
     call ranks ( 3 )
     call ranks ( 4 )
@@ -859,6 +923,114 @@ contains
     call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1, &
                  'events refused: an end alive again, a stroke NaN or infinite, the events untouched' )
   end subroutine refusals_events
+
+
+  !> One rank, two regions that join: the calls counted (2 allgathers, 2
+  !> swaps, 3 ordered sums), then each made to fail in turn: the exchange's
+  !> status, the outputs 0; one call past the last: the outputs of one rank.
+  subroutine failing_exchange ()
+    type(failing_exchange_t) :: ex
+    type(morph_ls_grid_t)    :: g
+    type(morph_status_t)     :: st
+    real(R8) :: f0(N1,N2), f1(N1,N2), dvol, dvr
+    real(R8), allocatable :: p0(:,:,:), p1(:,:,:)
+    integer(I4) :: b, k, kind, calls(3), dchi, nback, dcr, nbr
+    logical :: ok
+    character(len=12) :: what(3)
+
+    call merge_fields ( f0, f1 )
+    call Morph_LS_Grid_Init ( g, NBN, NBLK, H, [ (0, b = 1, NB) ], ex, st, x0=X0 )
+    p0 = slots ( g, f0 )
+    p1 = slots ( g, f1 )
+    ex%calls = 0
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dcr, dvr, nbr, st )
+    calls = ex%calls
+    ok = st%ok() .and. all( calls == [2, 2, 3] ) .and. dcr == -1
+    what = [ character(len=12) :: 'allgather', 'swap', 'ordered sum' ]
+    do kind = 1, 3
+      do k = 1, calls(kind)
+        ex%calls = 0
+        ex%fail  = 0
+        ex%fail(kind) = k
+        call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dchi, dvol, nback, st )
+        if ( .not. ( st%code == MORPH_ERR_EXCHANGE .and. says(st, trim(what(kind))) .and. &
+                     zero3(dchi, nback, dvol) ) ) ok = .false.
+      enddo
+    enddo
+    ex%calls = 0
+    ex%fail  = calls + 1
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%ok() .and. dchi == dcr .and. nback == nbr .and. same1(dvol, dvr), &
+                 'an exchange that fails at each of its 2 allgathers, 2 swaps and 3 ordered sums: its status, &
+                 &the outputs 0; one call past the last: the outputs of one rank' )
+  end subroutine failing_exchange
+
+
+  !> 2 simulated ranks, one of them refusing (rank 1 a NaN in psi, then rank 0
+  !> psi_prev one slot too few): both refuse, the refusing rank with its own
+  !> message, the other with its code and the rank that refused; the outputs
+  !> 0 on both.
+  subroutine ranks_refuse ()
+    type(morph_sim_world_t), target :: world
+    type(morph_status_t) :: st
+    real(R8) :: f0(N1,N2), f1(N1,N2)
+    integer(I4) :: own(NB), b, codes(0:1,2)
+    logical  :: msgs(0:1,2), zer(0:1,2)
+
+    call merge_fields ( f0, f1 )
+    do b = 1, NB
+      own(b) = mod(3*b, 2)
+    enddo
+    codes = -1
+    msgs  = .false.
+    zer   = .false.
+    call world%init ( 2, st )
+    !$omp parallel num_threads(2)
+    block
+      type(morph_exchange_sim_t) :: ex
+      type(morph_ls_grid_t) :: gr
+      type(morph_status_t)  :: s
+      real(R8), allocatable :: p0(:,:,:), p1(:,:,:)
+      integer(I4) :: tt, dchi, nback
+      real(R8)    :: dvol
+      tt = 0
+      !$ tt = omp_get_thread_num()
+      ex%me = tt
+      ex%world => world
+      call Morph_LS_Grid_Init ( gr, NBN, NBLK, H, own, ex, s, x0=X0 )
+      allocate( p0(NBN, NBN, size(gr%blk)), p1(NBN, NBN, size(gr%blk)) )
+      call Morph_LS_Grid_Scatter ( gr, f0, p0, s )
+      call Morph_LS_Grid_Scatter ( gr, f1, p1, s )
+      if ( tt == 1 ) p1(2,2,1) = QNAN
+      call Morph_LS_Checks_Fluid ( gr, ex, p0, p1, .false., dchi, dvol, nback, s )
+      codes(tt,1) = s%code
+      zer(tt,1)   = zero3(dchi, nback, dvol)
+      if ( tt == 1 ) then
+        msgs(tt,1) = says(s, 'psi that is not finite')
+      else
+        msgs(tt,1) = says(s, 'refused on rank 1')
+      endif
+      call Morph_LS_Grid_Scatter ( gr, f1, p1, s )
+      if ( tt == 0 ) then
+        call Morph_LS_Checks_Fluid ( gr, ex, p0(:,:,2:), p1, .false., dchi, dvol, nback, s )
+      else
+        call Morph_LS_Checks_Fluid ( gr, ex, p0, p1, .false., dchi, dvol, nback, s )
+      endif
+      codes(tt,2) = s%code
+      zer(tt,2)   = zero3(dchi, nback, dvol)
+      if ( tt == 0 ) then
+        msgs(tt,2) = says(s, 'psi_prev is')
+      else
+        msgs(tt,2) = says(s, 'refused on rank 0')
+      endif
+    end block
+    !$omp end parallel
+    call check ( st%ok() .and. all( codes(:,1) == MORPH_ERR_INPUT ) .and. all( msgs(:,1) ) .and. all( zer(:,1) ), &
+                 '2 simulated ranks, rank 1 gives a NaN in psi: both refuse (its message there, its code and rank &
+                 &here), the outputs 0' )
+    call check ( all( codes(:,2) == MORPH_ERR_SHAPE ) .and. all( msgs(:,2) ) .and. all( zer(:,2) ), &
+                 '2 simulated ranks, rank 0 gives psi_prev one slot too few: both refuse, the outputs 0' )
+  end subroutine ranks_refuse
 
 
   !> n simulated ranks, three blocks inactive, a join, an island burnt out
