@@ -1,0 +1,938 @@
+!> Unit test of the checks of a sub-step (Morph_LS_Checks). The fields are
+!> written on the whole grid; the expected values come from the geometry or
+!> from a labelling of the nodes done here, not from the kernels.
+!>   * The index of the fluid region against a labelling by flood fill (the
+!>     fluid nodes joined along their edges and across a joined saddle, the
+!>     solid ones with the other diagonal; regions minus the solid regions
+!>     that touch no edge of the grid) and against the value of each case:
+!>     two regions that join, a ring that closes, an island that burns out,
+!>     the last two at once (they cancel), saddles joined and split both ways
+!>     and at a centre of exactly 0, exact zeros and -0.0, a fluid node back
+!>     to solid (counted), a region that reaches the edge of the grid in two
+!>     places, nodes on the corner and the edges of the grid, a saddle in the
+!>     north-east cell of a block (its corner c in the diagonal block).
+!>   * The band: inactive blocks, a block just activated (a NaN in psi_prev)
+!>     whose terms do not enter, the edge of the band where the extrapolated
+!>     ghosts change sign (not read).
+!>   * The volumes: dyadic straight fronts and saddles in the plane, exact to
+!>     the bit (the saddles' areas from their triangles, by hand); in the
+!>     meridian plane, from the axis, within the rounding of the products by
+!>     2 pi and of the sums.
+!>   * The swept volume of open and closed chains, in the plane and the
+!>     meridian plane; the events; every refusal, each with its code.
+!>   * 2 to 4 simulated ranks: the bits of one rank.
+!> Built without OpenMP, the simulated ranks are skipped, and the output says
+!> so.
+program test_morph_ls_checks
+  use iso_fortran_env, only: I4 => int32, I8 => int64, R8 => real64
+  !$ use omp_lib, only: omp_get_thread_num
+  use Morph_Types_m
+  use Morph_Events
+  use Morph_Exchange
+  use Morph_Exchange_Sim
+  use Morph_LS_Grid
+  use Morph_LS_Checks
+
+  implicit none
+
+  real(R8),    parameter :: H       = 1.0_R8 / 32.0_R8
+  real(R8),    parameter :: X0(2)   = [ -0.75_R8, -0.625_R8 ]   ! with H dyadic, every node coordinate is exact
+  real(R8),    parameter :: X0M(2)  = [ -0.75_R8, 0.0_R8 ]      ! the meridian plane: the second axis from r = 0
+  real(R8),    parameter :: QNAN    = transfer( 9221120237041090560_I8, 0.0_R8 )
+  real(R8),    parameter :: PINF    = transfer( 9218868437227405312_I8, 0.0_R8 )
+  real(R8),    parameter :: TWOPI   = 6.283185307179586_R8
+  integer(I4), parameter :: NBN     = 8
+  integer(I4), parameter :: NBLK(2) = [ 5, 4 ]
+  integer(I4), parameter :: NB      = 20
+  integer(I4), parameter :: N1      = 40, N2 = 32
+
+  integer(I4) :: nfail
+  logical     :: omp
+
+  nfail = 0
+  omp = .false.
+  !$ omp = .true.
+  write(*,'(A)') '== Morph checks of a sub-step =='
+
+  call topology ()
+  call band ()
+  call volumes ()
+  call swept_volume ()
+  call events_of_step ()
+  call refusals_fluid ()
+  call refusals_swept ()
+  call refusals_events ()
+  if ( omp ) then
+    call ranks ( 2 )
+    call ranks ( 3 )
+    call ranks ( 4 )
+  else
+    write(*,'(A)') '   SKIP the simulated ranks: built without OpenMP'
+  endif
+
+  if ( nfail > 0 ) then
+    write(*,'(I0,A)') nfail, ' CHECKS CHECK(S) FAILED'
+    error stop 1
+  endif
+  write(*,'(A)') 'RESULT: all checks of the sub-step PASS'
+
+contains
+
+  subroutine check ( cond, what )
+    logical,          intent(in) :: cond
+    character(len=*), intent(in) :: what
+    if ( cond ) then
+      write(*,'(A,A,A)') '   ', what, ': PASS'
+    else
+      write(*,'(A,A)') '   FAIL ', what
+      nfail = nfail + 1
+    endif
+  end subroutine check
+
+
+  function itoa ( i ) result ( s )
+    integer(I4), intent(in) :: i
+    character(len=:), allocatable :: s
+    character(len=16) :: b
+    write(b,'(I0)') i
+    s = trim(b)
+  end function itoa
+
+
+  logical function says ( st, phrase )
+    type(morph_status_t), intent(in) :: st
+    character(len=*),     intent(in) :: phrase
+    says = index(st%message, phrase) > 0
+  end function says
+
+
+  logical function same1 ( a, b )
+    real(R8), intent(in) :: a, b
+    same1 = transfer(a, 0_I8) == transfer(b, 0_I8)
+  end function same1
+
+
+  !> The node i, j fluid (value v) in f, for the nodes of a box.
+  subroutine fill ( f, i1, i2, j1, j2, v )
+    real(R8),    intent(inout) :: f(:,:)
+    integer(I4), intent(in)    :: i1, i2, j1, j2
+    real(R8),    intent(in)    :: v
+    f(i1:i2, j1:j2) = v
+  end subroutine fill
+
+
+  !> A one-rank grid with the active blocks act and the first node x0.
+  subroutine one_grid ( grid, act, x0 )
+    type(morph_ls_grid_t), intent(out) :: grid
+    logical,               intent(in)  :: act(NB)
+    real(R8),              intent(in)  :: x0(2)
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t) :: st
+    integer(I4) :: b
+    call Morph_LS_Grid_Init ( grid, NBN, NBLK, H, [ (0, b = 1, NB) ], ex, st, active=act, x0=x0 )
+    if ( .not. st%ok() ) call check ( .false., 'the test grid: ' // trim(st%message) )
+  end subroutine one_grid
+
+
+  !> The slots of a whole field on grid.
+  function slots ( grid, full ) result ( p )
+    type(morph_ls_grid_t), intent(in) :: grid
+    real(R8),              intent(in) :: full(:,:)
+    real(R8), allocatable :: p(:,:,:)
+    type(morph_status_t) :: st
+    allocate( p(NBN, NBN, size(grid%blk)) )
+    p = 0.0_R8
+    call Morph_LS_Grid_Scatter ( grid, full, p, st )
+    if ( .not. st%ok() ) call check ( .false., 'scatter: ' // trim(st%message) )
+  end function slots
+
+
+  !> The checks of f0 -> f1 on one rank, active blocks act (all by default),
+  !> first node org (X0 by default); nanb, a block whose slot of psi_prev is
+  !> all NaN.
+  subroutine fluid ( f0, f1, axisym, dchi, dvol, nback, st, act, org, nanb )
+    real(R8),              intent(in)  :: f0(:,:), f1(:,:)
+    logical,               intent(in)  :: axisym
+    integer(I4),           intent(out) :: dchi, nback
+    real(R8),              intent(out) :: dvol
+    type(morph_status_t),  intent(out) :: st
+    logical,     optional, intent(in)  :: act(NB)
+    real(R8),    optional, intent(in)  :: org(2)
+    integer(I4), optional, intent(in)  :: nanb
+    type(morph_ls_grid_t) :: g
+    type(morph_exchange_serial_t) :: ex
+    real(R8), allocatable :: p0(:,:,:), p1(:,:,:)
+    logical  :: a(NB)
+    real(R8) :: xo(2)
+    a = .true.
+    if ( present(act) ) a = act
+    xo = X0
+    if ( present(org) ) xo = org
+    call one_grid ( g, a, xo )
+    p0 = slots ( g, f0 )
+    p1 = slots ( g, f1 )
+    if ( present(nanb) ) p0(:,:,g%slot(nanb)) = QNAN
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, axisym, dchi, dvol, nback, st )
+  end subroutine fluid
+
+
+  !> chi of the fluid of a whole field by flood fill (the module header's
+  !> rule, written apart): regions of fluid nodes (joined along an edge with
+  !> both ends fluid, and across a saddle's fluid diagonal where the centre is
+  !> > 0) minus the regions of solid nodes (joined along an edge with both
+  !> ends solid, and across a saddle's solid diagonal where the centre is
+  !> <= 0) that hold no node on the edge of the grid.
+  integer(I4) function chi_label ( f ) result ( chi )
+    real(R8), intent(in) :: f(:,:)
+    integer(I4) :: par(N1*N2), i, j, r, nf, nh
+    logical :: fl(N1, N2), sad, joined, rootf(N1*N2), roots(N1*N2), edge(N1*N2)
+    fl = f > 0.0_R8
+    do i = 1, N1*N2
+      par(i) = i
+    enddo
+    do j = 1, N2
+      do i = 1, N1
+        if ( i < N1 ) then
+          if ( fl(i,j) .eqv. fl(i+1,j) ) call unite ( par, id(i,j), id(i+1,j) )
+        endif
+        if ( j < N2 ) then
+          if ( fl(i,j) .eqv. fl(i,j+1) ) call unite ( par, id(i,j), id(i,j+1) )
+        endif
+      enddo
+    enddo
+    do j = 1, N2-1
+      do i = 1, N1-1
+        sad = ( fl(i,j) .eqv. fl(i+1,j+1) ) .and. ( fl(i+1,j) .eqv. fl(i,j+1) ) .and. ( fl(i,j) .neqv. fl(i+1,j) )
+        if ( .not. sad ) cycle
+        joined = (((f(i,j) + f(i+1,j)) + f(i+1,j+1)) + f(i,j+1)) / 4.0_R8 > 0.0_R8
+        if ( joined .eqv. fl(i,j) ) then            ! a and c the joined pair
+          call unite ( par, id(i,j), id(i+1,j+1) )
+        else
+          call unite ( par, id(i+1,j), id(i,j+1) )
+        endif
+      enddo
+    enddo
+    rootf = .false.
+    roots = .false.
+    edge  = .false.
+    do j = 1, N2
+      do i = 1, N1
+        r = find ( par, id(i,j) )
+        if ( fl(i,j) ) then
+          rootf(r) = .true.
+        else
+          roots(r) = .true.
+          if ( i == 1 .or. i == N1 .or. j == 1 .or. j == N2 ) edge(r) = .true.
+        endif
+      enddo
+    enddo
+    nf = count( rootf )
+    nh = count( roots .and. .not. edge )
+    chi = nf - nh
+  end function chi_label
+
+
+  integer(I4) function id ( a, b )
+    integer(I4), intent(in) :: a, b
+    id = a + (b-1)*N1
+  end function id
+
+
+  integer(I4) function find ( par, x ) result ( y )
+    integer(I4), intent(in) :: par(:), x
+    y = x
+    do while ( par(y) /= y )
+      y = par(y)
+    enddo
+  end function find
+
+
+  subroutine unite ( par, x, y )
+    integer(I4), intent(inout) :: par(:)
+    integer(I4), intent(in)    :: x, y
+    integer(I4) :: rx, ry
+    rx = find ( par, x )
+    ry = find ( par, y )
+    if ( rx /= ry ) par(max(rx, ry)) = min(rx, ry)
+  end subroutine unite
+
+
+  !> One topology case: dchi against the value expected and the labelling.
+  subroutine topo_case ( name, f0, f1, expect, expect_back )
+    character(len=*), intent(in) :: name
+    real(R8),         intent(in) :: f0(:,:), f1(:,:)
+    integer(I4),      intent(in) :: expect, expect_back
+    integer(I4) :: dchi, nback, lab
+    real(R8)    :: dvol
+    type(morph_status_t) :: st
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    lab = chi_label(f1) - chi_label(f0)
+    call check ( st%ok() .and. dchi == expect .and. dchi == lab .and. nback == expect_back, &
+                 name // ': dchi ' // itoa(expect) // ' and nback ' // itoa(expect_back) // ', as the labelling' )
+    if ( .not. ( st%ok() .and. dchi == expect .and. dchi == lab .and. nback == expect_back ) ) &
+      write(*,'(A,I0,A,I0,A,I0)') '        got dchi ', dchi, ', labelling ', lab, ', nback ', nback
+  end subroutine topo_case
+
+
+  subroutine merge_fields ( f0, f1 )
+    real(R8), intent(out) :: f0(N1, N2), f1(N1, N2)
+    f0 = -1.0_R8
+    call fill ( f0, 5, 8, 10, 14, 1.0_R8 )
+    call fill ( f0, 10, 13, 10, 14, 1.0_R8 )
+    f1 = f0
+    f1(9,12) = 1.0_R8                                 ! the bridge, on the first node of the next block
+  end subroutine merge_fields
+
+
+  subroutine island_fields ( f0, f1 )
+    real(R8), intent(out) :: f0(N1, N2), f1(N1, N2)
+    f0 = -1.0_R8
+    call fill ( f0, 30, 36, 20, 26, 1.0_R8 )
+    f0(33,23) = -1.0_R8
+    f1 = f0
+    f1(33,23) = 1.0_R8
+  end subroutine island_fields
+
+
+  !> A saddle in cell (i, j): a, c = va, b = vb, d = vd, every other node -1.
+  subroutine saddle_field ( f, i, j, va, vb, vc, vd )
+    real(R8),    intent(inout) :: f(:,:)
+    integer(I4), intent(in)    :: i, j
+    real(R8),    intent(in)    :: va, vb, vc, vd
+    f(i,j)     = va
+    f(i+1,j)   = vb
+    f(i+1,j+1) = vc
+    f(i,j+1)   = vd
+  end subroutine saddle_field
+
+
+  subroutine topology ()
+    real(R8) :: f0(N1,N2), f1(N1,N2), g0(N1,N2), g1(N1,N2)
+
+    call merge_fields ( f0, f1 )
+    call topo_case ( 'two regions that join (an edge across two blocks)', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    call fill ( f0, 20, 26, 4, 10, 1.0_R8 )
+    call fill ( f0, 21, 25, 5, 9, -1.0_R8 )
+    f0(23,4) = -1.0_R8                                ! a C
+    f1 = f0
+    f1(23,4) = 1.0_R8                                 ! a ring round an island
+    call topo_case ( 'a ring that closes round an island', f0, f1, -1, 0 )
+
+    call island_fields ( f0, f1 )
+    call topo_case ( 'an island that burns out', f0, f1, 1, 0 )
+
+    f0 = -1.0_R8
+    call fill ( f0, 30, 33, 3, 8, 1.0_R8 )
+    call fill ( f0, 30, 33, 10, 13, 1.0_R8 )
+    f1 = f0
+    f1(31,9) = 1.0_R8                                 ! the bridge, on the first row of the next block
+    call topo_case ( 'two regions that join across the north side of a block', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    f1 = f0
+    f1(20,12) = 7.0_R8                                ! centre 1 in each of its cells: none a saddle
+    call topo_case ( 'a node of 7 among nodes of -1: one region', f0, f1, 1, 0 )
+
+    call merge_fields ( f0, f1 )
+    call island_fields ( g0, g1 )
+    where ( g0 > 0.0_R8 ) f0 = g0
+    where ( g1 > 0.0_R8 ) f1 = g1
+    call topo_case ( 'a join and an island burnt out in one step (they cancel)', f0, f1, 0, 0 )
+
+    f0 = -1.0_R8
+    call saddle_field ( f0, 8, 8, 1.0_R8, -3.0_R8, 1.0_R8, -1.0_R8 )   ! centre -0.5: split
+    f1 = f0
+    f1(9,9) = 3.5_R8                                                    ! c, in the diagonal block: centre 0.125
+    call topo_case ( 'a saddle of a and c that joins, in the north-east cell of a block (its c changes)', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    call saddle_field ( f0, 20, 20, -1.0_R8, 1.0_R8, -3.0_R8, 1.0_R8 )  ! b, d fluid, centre -0.5: split
+    f1 = f0
+    f1(21,21) = -0.5_R8                                                 ! centre 0.125: joined
+    call topo_case ( 'a saddle of b and d that joins', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    call saddle_field ( f0, 12, 28, 1.0_R8, -1.0_R8, 1.0_R8, -1.0_R8 )  ! centre exactly 0: split
+    f1 = f0
+    f1(12,29) = -0.5_R8
+    call topo_case ( 'a saddle whose centre is exactly 0 is split; at 0.125 joined', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    f0(14,4) = 1.0_R8
+    f0(15,4) = 0.0_R8
+    f0(16,4) = 1.0_R8
+    f1 = f0
+    f1(15,4) = 2.0_R8**(-40)
+    call topo_case ( 'a node at +0.0 is solid; a positive one joins its two neighbours', f0, f1, -1, 0 )
+    f0(15,4) = -0.0_R8
+    call topo_case ( 'a node at -0.0 is solid', f0, f1, -1, 0 )
+
+    f0 = -1.0_R8
+    f0(30,4) = 1.0_R8
+    f1 = f0
+    f1(30,4) = 0.0_R8
+    call topo_case ( 'a fluid node back to 0 (solid): counted in nback', f0, f1, -1, 1 )
+
+    f0 = -1.0_R8
+    call fill ( f0, 3, 6, 3, 8, 1.0_R8 )
+    f1 = f0
+    call fill ( f1, 1, 2, 3, 3, 1.0_R8 )
+    call fill ( f1, 1, 2, 8, 8, 1.0_R8 )
+    call topo_case ( 'a region that reaches the edge of the grid in two places (the solid between them on the edge)', &
+                     f0, f1, 0, 0 )
+
+    f0 = -1.0_R8
+    f1 = f0
+    f1(1,1)   = 1.0_R8
+    f1(1,16)  = 1.0_R8
+    f1(N1,N2) = 1.0_R8
+    call topo_case ( 'a fluid node on two corners and an edge of the grid', f0, f1, 3, 0 )
+  end subroutine topology
+
+
+  subroutine band ()
+    real(R8) :: f0(N1,N2), f1(N1,N2), g0(N1,N2)
+    logical  :: act(NB)
+    integer(I4) :: dchi, nback, dchi2, nback2
+    real(R8)    :: dvol, dvol2
+    type(morph_status_t) :: st, st2
+
+    act = .true.
+    act(5)  = .false.
+    act(16) = .false.
+    act(20) = .false.
+    call merge_fields ( f0, f1 )
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st, act=act )
+    call check ( st%ok() .and. dchi == -1 .and. nback == 0, &
+                 'two regions that join with three blocks inactive: dchi -1' )
+
+    ! block 13 (i 17..24, j 17..24) just activated: psi_prev NaN there; psi has an island of fluid in it
+    f1(19:21, 19:21) = 1.0_R8
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st, nanb=13 )
+    g0 = f0
+    g0(17:24, 17:24) = f1(17:24, 17:24)
+    call fluid ( g0, f1, .false., dchi2, dvol2, nback2, st2 )
+    call check ( st%ok() .and. st2%ok() .and. dchi == -1 .and. nback == 0 .and. dchi2 == -1 .and. &
+                 same1(dvol, dvol2), 'a block just activated (psi_prev NaN): its terms do not enter' )
+    f0 = -1.0_R8
+    call fill ( f0, 9, 32, 9, 32, 1.0_R8 )            ! block 13 and its four neighbours fluid
+    call fluid ( f0, f0, .false., dchi, dvol, nback, st, nanb=13 )
+    call check ( st%ok() .and. dchi == 0 .and. nback == 0 .and. same1(dvol, 0.0_R8), &
+                 'a block just activated inside the fluid: the edges into it do not enter (dchi 0)' )
+
+    ! the edge of the band: block 4 (i 25..32, j 1..8) fluid next to block 5 inactive; the ghosts beyond i = 32
+    ! extrapolate 2 psi(32) - psi(31): -1 at the start, +1 at the end (rows 1..7), while no node changes sign
+    act = .true.
+    act(5) = .false.
+    act(9) = .false.
+    f0 = -1.0_R8
+    call fill ( f0, 25, 32, 1, 8, 1.0_R8 )
+    f0(31, 1:6)  = 3.0_R8                           ! every cell round these nodes fluid in both fields
+    f0(26:30, 7) = 3.0_R8
+    f1 = f0
+    f1(31, 1:6)  = 1.0_R8
+    f1(26:30, 7) = 1.0_R8
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st, act=act )
+    call check ( st%ok() .and. dchi == 0 .and. nback == 0 .and. same1(dvol, 0.0_R8), &
+                 'the edge of the band, east and north: ghosts that change sign are not read (dchi 0, dvol 0)' )
+
+    ! block 7 (i 9..16, j 9..16) inactive, its west and south neighbours active: the north-east cell of block 1,
+    ! corners (8,8) (8,9) (9,9) (9,8), is not read. A box of fluid round it, its node (8,8) solid, -1 then -3: on
+    ! the whole grid that cell's fluid goes from 7/8 h*h to 23/32 h*h (a triangle of legs h/2, then 3h/4, cut off)
+    act = .true.
+    act(7) = .false.
+    f0 = -1.0_R8
+    call fill ( f0, 5, 12, 5, 12, 1.0_R8 )
+    f0(8,8) = -1.0_R8
+    f1 = f0
+    f1(8,8) = -3.0_R8
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st, act=act )
+    call fluid ( f0, f1, .false., dchi2, dvol2, nback2, st2 )
+    call check ( st%ok() .and. st2%ok() .and. dchi == 0 .and. dchi2 == 0 .and. nback == 0 .and. &
+                 same1(dvol, dvol2 + 5.0_R8*(H*H)/32.0_R8), &
+                 'a block inactive only diagonally: the corner cell is not read (dvol = the whole grid''s + 5/32 h*h)' )
+  end subroutine band
+
+
+  subroutine volumes ()
+    real(R8) :: f0(N1,N2), f1(N1,N2), x, y, a0, a1, b0, b1, ex, tol, r
+    integer(I4) :: i, j, dchi, nback
+    real(R8)    :: dvol
+    type(morph_status_t) :: st
+
+    a0 = 5.0_R8/128.0_R8
+    a1 = -15.0_R8/128.0_R8
+    do j = 1, N2
+      do i = 1, N1
+        x = X0(1) + real(i-1, R8)*H
+        f0(i,j) = x - a0
+        f1(i,j) = x - a1
+      enddo
+    enddo
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    ex = (a0 - a1)*(real(N2-1, R8)*H)
+    call check ( st%ok() .and. dchi == 0 .and. nback == 0 .and. same1(dvol, ex), &
+                 'plane: a straight front from x = 5/128 to -15/128, the strip''s area to the bit' )
+
+    do j = 1, N2
+      do i = 1, N1
+        x = X0(1) + real(i-1, R8)*H
+        y = X0(2) + real(j-1, R8)*H
+        f0(i,j) = (x - a0) + y/2.0_R8
+        f1(i,j) = (x - a1) + y/2.0_R8
+      enddo
+    enddo
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    call check ( st%ok() .and. dchi == 0 .and. same1(dvol, ex), &
+                 'plane: an oblique front moved along x, the same area to the bit' )
+
+    ! saddles, by hand (module header: the triangles; h*h/32 per cut corner of legs h/4, ...)
+    call one_saddle ( 'joined (a = c = 3, b = d = -1)', 3.0_R8, -1.0_R8, 3.0_R8, -1.0_R8, 21.0_R8/8.0_R8, 1 )
+    call one_saddle ( 'split (a = c = 1, b = d = -3)', 1.0_R8, -3.0_R8, 1.0_R8, -3.0_R8, 9.0_R8/16.0_R8, 2 )
+    call one_saddle ( 'split at a centre of exactly 0 (a = c = 3, b = d = -3)', 3.0_R8, -3.0_R8, 3.0_R8, -3.0_R8, &
+                      25.0_R8/16.0_R8, 2 )
+    call one_saddle ( 'joined (b = d = 3, a = c = -1)', -1.0_R8, 3.0_R8, -1.0_R8, 3.0_R8, 21.0_R8/8.0_R8, 1 )
+    call one_saddle ( 'split (b = d = 1, a = c = -3)', -3.0_R8, 1.0_R8, -3.0_R8, 1.0_R8, 9.0_R8/16.0_R8, 2 )
+    call one_saddle ( 'split, not symmetric (a = c = 1, b = -3, d = -1)', 1.0_R8, -3.0_R8, 1.0_R8, -1.0_R8, &
+                      3.0_R8/4.0_R8, 2 )
+    call one_saddle ( 'split, not symmetric (b = d = 1, a = -3, c = -1)', -3.0_R8, 1.0_R8, -1.0_R8, 1.0_R8, &
+                      3.0_R8/4.0_R8, 2 )
+    call one_saddle ( 'joined, not symmetric (a = c = 3, b = -1, d = -3)', 3.0_R8, -1.0_R8, 3.0_R8, -3.0_R8, &
+                      75.0_R8/32.0_R8, 1 )
+    call one_saddle ( 'joined, not symmetric (b = d = 3, a = -1, c = -3)', -1.0_R8, 3.0_R8, -3.0_R8, 3.0_R8, &
+                      75.0_R8/32.0_R8, 1 )
+    call one_node ( 'a node of 7 among nodes of -1', -1.0_R8, 7.0_R8, 49.0_R8/32.0_R8, 1, 0 )
+    call one_node ( 'a node of 3 among nodes of -1', -1.0_R8, 3.0_R8, 9.0_R8/8.0_R8, 1, 0 )
+    call one_node ( 'a node of -7 among nodes of 1 (back to solid)', 1.0_R8, -7.0_R8, -49.0_R8/32.0_R8, -1, 1 )
+
+    ! a saddle whose centre has the sign of its sum in the contract's order: (((1 - 1) + 2**-53) - 2**-54) > 0,
+    ! joined, where ((1 + 2**-53) - 1) - 2**-54 < 0 (1 + 2**-53 rounds to 1). Joined, the fluid of its cell and
+    ! of a's three other cells is about 3/4 + 1/8 + 1/8 + 1/4 = 1.25 h*h, split about 0.75 h*h (the cells of c,
+    ! 2**-53, hold under 1e-15 h*h): the threshold h*h between them
+    f0 = -1.0_R8
+    f1 = f0
+    call saddle_field ( f1, 26, 20, 1.0_R8, -1.0_R8, 2.0_R8**(-53), -(2.0_R8**(-54)) )
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    call check ( st%ok() .and. dchi == 1 .and. chi_label(f1) == 1 .and. dvol > H*H, &
+                 'plane: a saddle joined by the order of the sum of its centre (one region, its fluid above h*h)' )
+
+    ! the meridian plane from the axis: a front across it, and one along it (the cells at r = 0)
+    do j = 1, N2
+      do i = 1, N1
+        x = X0M(1) + real(i-1, R8)*H
+        f0(i,j) = x - a0
+        f1(i,j) = x - a1
+      enddo
+    enddo
+    call fluid ( f0, f1, .true., dchi, dvol, nback, st, org=X0M )
+    r   = real(N2-1, R8)*H
+    ex  = TWOPI*((a0 - a1)*((r*r)/2.0_R8))
+    tol = real((N1-1)*(N2-1) + 2, R8)*epsilon(1.0_R8)*abs(ex)    ! 2 pi per cell and the sums: one rounding each
+    call check ( st%ok() .and. dchi == 0 .and. abs(dvol - ex) <= tol, &
+                 'meridian plane: a front across the axis (its cells at r = 0 too), 2 pi (a0 - a1) R*R/2 within the rounding' )
+    b0 = 13.0_R8/128.0_R8
+    b1 = 33.0_R8/128.0_R8
+    do j = 1, N2
+      do i = 1, N1
+        y = X0M(2) + real(j-1, R8)*H
+        f0(i,j) = b0 - y
+        f1(i,j) = b1 - y
+      enddo
+    enddo
+    call fluid ( f0, f1, .true., dchi, dvol, nback, st, org=X0M )
+    ex  = TWOPI*((real(N1-1, R8)*H)*((b1*b1 - b0*b0)/2.0_R8))
+    tol = real((N1-1)*(N2-1) + 2, R8)*epsilon(1.0_R8)*abs(ex)
+    call check ( st%ok() .and. dchi == 0 .and. nback == 0 .and. abs(dvol - ex) <= tol, &
+                 'meridian plane: a bore from r = 13/128 to 33/128, 2 pi L (b1*b1 - b0*b0)/2 within the rounding' )
+  end subroutine volumes
+
+
+  !> A saddle in cell (12, 12) of an otherwise solid field: its area (in h*h)
+  !> and chi from a solid field.
+  subroutine one_saddle ( name, va, vb, vc, vd, area, chi )
+    character(len=*), intent(in) :: name
+    real(R8),         intent(in) :: va, vb, vc, vd, area
+    integer(I4),      intent(in) :: chi
+    real(R8) :: f0(N1,N2), f1(N1,N2), dvol
+    integer(I4) :: dchi, nback
+    type(morph_status_t) :: st
+    f0 = -1.0_R8
+    f1 = f0
+    call saddle_field ( f1, 12, 12, va, vb, vc, vd )
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    call check ( st%ok() .and. same1(dvol, area*(H*H)) .and. dchi == chi .and. chi_label(f1) == chi, &
+                 'plane: a saddle ' // name // ', its fluid area to the bit, chi ' // itoa(chi) )
+  end subroutine one_saddle
+
+
+  !> One node of value v in a field of background value bg: the change of
+  !> the fluid area (in h*h, the four triangles of the cells round it) and
+  !> of chi from the background, and nback.
+  subroutine one_node ( name, bg, v, area, chi, back )
+    character(len=*), intent(in) :: name
+    real(R8),         intent(in) :: bg, v, area
+    integer(I4),      intent(in) :: chi, back
+    real(R8) :: f0(N1,N2), f1(N1,N2), dvol
+    integer(I4) :: dchi, nback
+    type(morph_status_t) :: st
+    f0 = bg
+    f1 = f0
+    f1(20,12) = v
+    call fluid ( f0, f1, .false., dchi, dvol, nback, st )
+    call check ( st%ok() .and. same1(dvol, area*(H*H)) .and. dchi == chi .and. nback == back .and. &
+                 chi_label(f1) - chi_label(f0) == chi, &
+                 'plane: ' // name // ', the change of the fluid area to the bit, of chi ' // itoa(chi) )
+  end subroutine one_node
+
+
+  subroutine swept_volume ()
+    real(R8) :: xp(2,3), x(2,3), q0(2,4), q1(2,4), xx(2,7), xxp(2,7), xs(2,2), sw, ex
+    integer(I4) :: k
+    type(morph_status_t) :: st
+
+    xp = reshape( [ 0.0_R8, 0.5_R8,  0.25_R8, 0.5_R8,  0.5_R8, 0.5_R8 ], [2,3] )
+    x  = xp
+    x(2,:) = 0.625_R8
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.125_R8, 0.125_R8], .false., sw, st )
+    call check ( st%ok() .and. same1(sw, 0.0625_R8), 'swept: an open chain of two sides moved by 1/8, plane' )
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.125_R8, 0.125_R8], .true., sw, st )
+    ex = 0.125_R8*((TWOPI*(0.5_R8*0.25_R8) + TWOPI*(0.625_R8*0.25_R8))/2.0_R8)
+    ex = ex + 0.125_R8*((TWOPI*(0.5_R8*0.25_R8) + TWOPI*(0.625_R8*0.25_R8))/2.0_R8)
+    call check ( st%ok() .and. same1(sw, ex), 'swept: the same chain in the meridian plane, 2 pi rbar L per side' )
+
+    q0 = reshape( [ 0.0_R8, 0.0_R8,  0.5_R8, 0.0_R8,  0.5_R8, 0.5_R8,  0.0_R8, 0.5_R8 ], [2,4] )
+    q1 = 1.5_R8*q0
+    call Morph_LS_Checks_Swept ( q0, q1, [1, 5], [.true.], [.true., .false., .true., .true.], &
+                                 [0.25_R8, 1.0_R8, 0.0625_R8, 0.125_R8], .false., sw, st )
+    call check ( st%ok() .and. same1(sw, 0.2734375_R8), &
+                 'swept: a closed square (its last side too), a side not burning skipped' )
+
+    ! two chains: an open one on the axis (r = 0: no volume) and the closed square above it
+    xxp(:,1:3) = reshape( [ 0.0_R8, 0.0_R8,  0.25_R8, 0.0_R8,  0.5_R8, 0.0_R8 ], [2,3] )
+    xxp(:,4:7) = q0 + 1.0_R8
+    xx = xxp
+    call Morph_LS_Checks_Swept ( xxp, xx, [1, 4, 8], [.false., .true.], [ (.true., k = 1, 6) ], &
+                                 [ (0.5_R8, k = 1, 6) ], .true., sw, st )
+    ex = 0.0_R8
+    ex = ex + 0.0_R8
+    ex = ex + 0.0_R8
+    ex = ex + 0.5_R8*((TWOPI*(1.0_R8*0.5_R8) + TWOPI*(1.0_R8*0.5_R8))/2.0_R8)
+    ex = ex + 0.5_R8*((TWOPI*(1.25_R8*0.5_R8) + TWOPI*(1.25_R8*0.5_R8))/2.0_R8)
+    ex = ex + 0.5_R8*((TWOPI*(1.5_R8*0.5_R8) + TWOPI*(1.5_R8*0.5_R8))/2.0_R8)
+    ex = ex + 0.5_R8*((TWOPI*(1.25_R8*0.5_R8) + TWOPI*(1.25_R8*0.5_R8))/2.0_R8)
+    call check ( st%ok() .and. same1(sw, ex), &
+                 'swept: two chains in order, the sides on the axis give 0 in the meridian plane' )
+
+    xs(:,1) = [ 0.0_R8, 1.0_R8 ]
+    xs(:,2) = [ 0.75_R8, 2.0_R8 ]                     ! a side of length 1.25, its mean radius 1.5
+    call Morph_LS_Checks_Swept ( xs, xs, [1, 3], [.false.], [.true.], [0.5_R8], .true., sw, st )
+    ex = 0.5_R8*((TWOPI*(1.5_R8*1.25_R8) + TWOPI*(1.5_R8*1.25_R8))/2.0_R8)
+    call check ( st%ok() .and. same1(sw, ex), 'swept: a slanted side in the meridian plane, at its mean radius' )
+  end subroutine swept_volume
+
+
+  subroutine events_of_step ()
+    type(morph_event_list_t) :: ev
+    type(morph_status_t) :: st
+    logical :: ap(2,2), al(2,2)
+    integer(I4) :: ef(2,2)
+
+    ef = reshape( [ 11, 12, 21, 22 ], [2,2] )
+    ap = .true.
+    al = .true.
+    call Morph_LS_Checks_Events ( -2, ap, al, ef, 0.375_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 1 .and. ev%ev(1)%code == MORPH_EV_FRONTS_MERGE .and. ev%ev(1)%count == 2 &
+                 .and. ev%ev(1)%stops .and. same1(ev%ev(1)%stroke, 0.375_R8) .and. ev%ev(1)%face == 0, &
+                 'events: dchi -2 gives one FRONTS_MERGE of count 2, with the stroke' )
+    call ev%clear()
+    call Morph_LS_Checks_Events ( 1, ap, al, ef, 0.5_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 1 .and. ev%ev(1)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(1)%count == 1 &
+                 .and. ev%ev(1)%face == 0 .and. same1(ev%ev(1)%stroke, 0.5_R8), &
+                 'events: dchi +1 gives PATCH_CONSUMED (an island burnt out)' )
+    call ev%clear()
+    al(2,1) = .false.
+    al(:,2) = .false.
+    call Morph_LS_Checks_Events ( 0, ap, al, ef, 0.25_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 1 .and. ev%ev(1)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(1)%count == 3 &
+                 .and. ev%ev(1)%face == 12 .and. same1(ev%ev(1)%stroke, 0.25_R8), &
+                 'events: three ends dead, one PATCH_CONSUMED of count 3 at the face of the first (chain 1, its end)' )
+    ap(1,1) = .false.
+    al(1,1) = .false.
+    call Morph_LS_Checks_Events ( -1, ap, al, ef, 0.125_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 3 .and. ev%ev(2)%code == MORPH_EV_FRONTS_MERGE .and. &
+                 ev%ev(3)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(3)%count == 3 .and. ev%ev(3)%face == 12, &
+                 'events: appended after those already there, the merge first; an end dead before the step not counted' )
+    call ev%clear()
+    ap = .true.
+    al = .true.
+    call Morph_LS_Checks_Events ( 0, ap, al, ef, 0.125_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 0, 'events: dchi 0 and no end dead give none' )
+    al(1,2) = .false.
+    call Morph_LS_Checks_Events ( 0, ap, al, ef, 0.125_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 1 .and. ev%ev(1)%face == 21 .and. ev%ev(1)%count == 1, &
+                 'events: the start of chain 2 dead, its face' )
+  end subroutine events_of_step
+
+
+  subroutine refusals_fluid ()
+    type(morph_exchange_serial_t) :: ex
+    type(morph_ls_grid_t) :: g, g0
+    type(morph_status_t)  :: st
+    real(R8), allocatable :: p0(:,:,:), p1(:,:,:), bad(:,:,:)
+    real(R8) :: f0(N1,N2), f1(N1,N2), dvol
+    integer(I4) :: dchi, nback, k, shp(3,3), b
+    logical :: ok, act(NB)
+
+    call merge_fields ( f0, f1 )
+    act = .true.
+    call one_grid ( g, act, X0 )
+    p0 = slots ( g, f0 )
+    p1 = slots ( g, f1 )
+
+    call Morph_LS_Grid_Init ( g0, 2, [3,3], H, [ (0, b = 1, 9) ], ex, st )
+    ok = .not. st%ok()
+    call Morph_LS_Checks_Fluid ( g0, ex, p0, p1, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, 'not initialised') .and. zero3(dchi, nback, dvol), &
+                 'refused: a grid whose Init was refused, the outputs 0' )
+
+    shp = reshape( [NBN-1,NBN,NB, NBN,NBN-1,NB, NBN,NBN,NB-1], [3,3] )
+    ok = .true.
+    do k = 1, 3
+      if ( allocated(bad) ) deallocate( bad )
+      allocate( bad(shp(1,k), shp(2,k), shp(3,k)) )
+      bad = 1.0_R8
+      call Morph_LS_Checks_Fluid ( g, ex, p0, bad, .false., dchi, dvol, nback, st )
+      if ( .not. ( st%code == MORPH_ERR_SHAPE .and. says(st, 'psi is') .and. zero3(dchi, nback, dvol) ) ) ok = .false.
+      call Morph_LS_Checks_Fluid ( g, ex, bad, p1, .false., dchi, dvol, nback, st )
+      if ( .not. ( st%code == MORPH_ERR_SHAPE .and. says(st, 'psi_prev is') .and. zero3(dchi, nback, dvol) ) ) ok = .false.
+    enddo
+    call check ( ok, 'refused: psi or psi_prev short of a node or a slot along each axis (MORPH_ERR_SHAPE)' )
+
+    g%nranks = 2
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dchi, dvol, nback, st )
+    ok = st%code == MORPH_ERR_EXCHANGE .and. says(st, 'the exchange is rank 0 of 1') .and. zero3(dchi, nback, dvol)
+    g%nranks = 1
+    g%me = 1
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%code == MORPH_ERR_EXCHANGE .and. zero3(dchi, nback, dvol), &
+                 'refused: an exchange of another number of ranks or another rank' )
+    g%me = 0
+
+    bad = p1
+    bad(3,4,5) = QNAN
+    call Morph_LS_Checks_Fluid ( g, ex, p0, bad, .false., dchi, dvol, nback, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'psi that is not finite') .and. zero3(dchi, nback, dvol)
+    bad(3,4,5) = -PINF
+    call Morph_LS_Checks_Fluid ( g, ex, p0, bad, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'psi that is not finite') .and. zero3(dchi, nback, dvol), &
+                 'refused: psi with a NaN or an infinity' )
+
+    bad = p0
+    bad(2,2,7) = PINF
+    call Morph_LS_Checks_Fluid ( g, ex, bad, p1, .false., dchi, dvol, nback, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'psi_prev infinite') .and. zero3(dchi, nback, dvol)
+    bad = p0
+    bad(:,:,7) = QNAN
+    bad(8,8,7) = 1.0_R8
+    call Morph_LS_Checks_Fluid ( g, ex, bad, p1, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'psi_prev infinite') .and. zero3(dchi, nback, dvol), &
+                 'refused: psi_prev with an infinity, or a slot of NaN with one finite value' )
+
+    call one_grid ( g, act, [ X0M(1), -H ] )
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .true., dchi, dvol, nback, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'below the axis') .and. zero3(dchi, nback, dvol)
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, .false., dchi, dvol, nback, st )
+    call check ( ok .and. st%ok() .and. dchi == -1, &
+                 'refused: in the meridian plane a grid from r = -h; in the plane the same grid is not' )
+  end subroutine refusals_fluid
+
+
+  logical function zero3 ( dchi, nback, dvol )
+    integer(I4), intent(in) :: dchi, nback
+    real(R8),    intent(in) :: dvol
+    zero3 = dchi == 0 .and. nback == 0 .and. same1(dvol, 0.0_R8)
+  end function zero3
+
+
+  subroutine refusals_swept ()
+    real(R8) :: xp(2,3), x(2,3), sw, x3(3,3)
+    type(morph_status_t) :: st
+    logical :: ok
+
+    xp = reshape( [ 0.0_R8, 0.5_R8,  0.25_R8, 0.5_R8,  0.5_R8, 0.5_R8 ], [2,3] )
+    x  = xp
+    x3 = 0.0_R8
+    call Morph_LS_Checks_Swept ( xp, x3, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. same1(sw, 0.0_R8)
+    call Morph_LS_Checks_Swept ( x3, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE
+    call Morph_LS_Checks_Swept ( xp(:,1:2), x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., &
+                                 sw, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE
+    call Morph_LS_Checks_Swept ( xp, x, [1, 2, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, 'chain starts'), &
+                 'swept refused: places of 3 rows, of other shapes, first not nch + 1 (MORPH_ERR_SHAPE)' )
+
+    call Morph_LS_Checks_Swept ( xp, x, [1], [ logical :: ], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'no chain')
+    call Morph_LS_Checks_Swept ( xp, x, [2, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'the chains start at 2')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 3], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'end before 3')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 2, 4], [.false., .false.], [.true.], [0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 1 nodes')
+    call Morph_LS_Checks_Swept ( xp(:,1:2), x(:,1:2), [1, 3], [.true.], [.true., .true.], [0.1_R8, 0.1_R8], &
+                                 .false., sw, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 2 nodes'), &
+                 'swept refused: no chain, chains from 2 or ending early, an open chain of 1 node, a closed one of 2' )
+
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. says(st, '1 burning flags')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8], .false., sw, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, '1 displacements'), &
+                 'swept refused: burning or disp not one per side' )
+
+    x(1,2) = QNAN
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'not finite')
+    x = xp
+    xp(2,3) = PINF
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'not finite')
+    xp = x
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, -0.1_R8], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'negative or not finite')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, PINF], .false., sw, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'negative or not finite')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [QNAN, 0.1_R8], .false., sw, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'negative or not finite'), &
+                 'swept refused: a place not finite (end, start), a displacement negative, infinite or NaN' )
+
+    x(2,2) = -0.25_R8
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .true., sw, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'below the axis')
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .false., sw, st )
+    ok = ok .and. st%ok()
+    x = xp
+    xp(2,1) = -0.25_R8
+    call Morph_LS_Checks_Swept ( xp, x, [1, 4], [.false.], [.true., .true.], [0.1_R8, 0.1_R8], .true., sw, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'below the axis') .and. same1(sw, 0.0_R8), &
+                 'swept refused: in the meridian plane a node below the axis (end, start); in the plane not' )
+  end subroutine refusals_swept
+
+
+  subroutine refusals_events ()
+    type(morph_event_list_t) :: ev
+    type(morph_status_t) :: st
+    logical :: ap(2,2), al(2,2), a3(3,2), a1(2,1)
+    integer(I4) :: ef(2,2), e3(3,2), e1(2,1)
+    logical :: ok
+
+    ap = .true.
+    al = .true.
+    ef = 1
+    a3 = .true.
+    e3 = 1
+    a1 = .true.
+    e1 = 1
+    call ev%add ( MORPH_EV_THIN, 'already there' )
+    call Morph_LS_Checks_Events ( -1, a3, al, ef, 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. ev%n == 1
+    call Morph_LS_Checks_Events ( -1, ap, a3, ef, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. ev%n == 1
+    call Morph_LS_Checks_Events ( -1, ap, a1, ef, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. ev%n == 1
+    call Morph_LS_Checks_Events ( -1, ap, al, e3, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. ev%n == 1
+    call Morph_LS_Checks_Events ( -1, ap, al, e1, 0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. ev%n == 1 .and. says(st, 'faces'), &
+                 'events refused: ends or faces of other shapes, the events untouched' )
+    ap(2,2) = .false.
+    call Morph_LS_Checks_Events ( -1, ap, al, ef, 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'is alive at its end') .and. ev%n == 1
+    ap = .true.
+    call Morph_LS_Checks_Events ( -1, ap, al, ef, QNAN, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1
+    call Morph_LS_Checks_Events ( -1, ap, al, ef, -PINF, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1, &
+                 'events refused: an end alive again, a stroke NaN or infinite, the events untouched' )
+  end subroutine refusals_events
+
+
+  !> n simulated ranks, three blocks inactive, a join, an island burnt out
+  !> and a saddle in a block's north-east cell at once, then a straight front
+  !> in the meridian plane: every rank has the bits of one rank.
+  subroutine ranks ( n )
+    integer(I4), intent(in) :: n
+    type(morph_sim_world_t), target :: world
+    type(morph_status_t) :: st, st1, st2
+    real(R8) :: f0(N1,N2), f1(N1,N2), g0(N1,N2), g1(N1,N2), m0(N1,N2), m1(N1,N2), x, dv1, dv2
+    logical  :: act(NB), oks(0:n-1)
+    integer(I4) :: own(NB), b, i, j, dc1, nb1, dc2, nb2
+
+    act = .true.
+    act(5)  = .false.
+    act(16) = .false.
+    act(20) = .false.
+    do b = 1, NB
+      own(b) = mod(3*b, n)
+    enddo
+    call merge_fields ( f0, f1 )
+    call island_fields ( g0, g1 )
+    where ( g0 > 0.0_R8 ) f0 = g0
+    where ( g1 > 0.0_R8 ) f1 = g1
+    call saddle_field ( f0, 8, 8, 1.0_R8, -3.0_R8, 1.0_R8, -1.0_R8 )
+    call saddle_field ( f1, 8, 8, 1.0_R8, -0.5_R8, 1.0_R8, -1.0_R8 )
+    do j = 1, N2
+      do i = 1, N1
+        x = X0M(1) + real(i-1, R8)*H
+        m0(i,j) = x - 5.0_R8/128.0_R8
+        m1(i,j) = x + 15.0_R8/128.0_R8
+      enddo
+    enddo
+    call fluid ( f0, f1, .false., dc1, dv1, nb1, st1, act=act )
+    call fluid ( m0, m1, .true., dc2, dv2, nb2, st2, act=act, org=X0M )
+    call world%init ( n, st )
+    oks = .false.
+    !$omp parallel num_threads(n)
+    block
+      type(morph_exchange_sim_t) :: ex
+      type(morph_ls_grid_t) :: gr, gm
+      type(morph_status_t)  :: s
+      real(R8), allocatable :: p0(:,:,:), p1(:,:,:)
+      integer(I4) :: tt, dchi, nback
+      real(R8)    :: dvol
+      logical     :: ok
+      tt = 0
+      !$ tt = omp_get_thread_num()
+      ex%me = tt
+      ex%world => world
+      call Morph_LS_Grid_Init ( gr, NBN, NBLK, H, own, ex, s, active=act, x0=X0 )
+      ok = s%ok()
+      if ( ok ) then
+        allocate( p0(NBN, NBN, size(gr%blk)), p1(NBN, NBN, size(gr%blk)) )
+        call Morph_LS_Grid_Scatter ( gr, f0, p0, s )
+        call Morph_LS_Grid_Scatter ( gr, f1, p1, s )
+        call Morph_LS_Checks_Fluid ( gr, ex, p0, p1, .false., dchi, dvol, nback, s )
+        ok = s%ok() .and. dchi == dc1 .and. nback == nb1 .and. same1(dvol, dv1)
+        deallocate( p0, p1 )
+      endif
+      call Morph_LS_Grid_Init ( gm, NBN, NBLK, H, own, ex, s, active=act, x0=X0M )
+      ok = ok .and. s%ok()
+      if ( s%ok() ) then
+        allocate( p0(NBN, NBN, size(gm%blk)), p1(NBN, NBN, size(gm%blk)) )
+        call Morph_LS_Grid_Scatter ( gm, m0, p0, s )
+        call Morph_LS_Grid_Scatter ( gm, m1, p1, s )
+        call Morph_LS_Checks_Fluid ( gm, ex, p0, p1, .true., dchi, dvol, nback, s )
+        ok = ok .and. s%ok() .and. dchi == dc2 .and. nback == nb2 .and. same1(dvol, dv2)
+      endif
+      oks(tt) = ok
+    end block
+    !$omp end parallel
+    call check ( st%ok() .and. st1%ok() .and. st2%ok() .and. dc1 == -1 .and. all( oks ), itoa(n) // &
+                 ' simulated ranks: dchi, dvol and nback with the bits of one rank (plane and meridian plane)' )
+  end subroutine ranks
+
+end program test_morph_ls_checks

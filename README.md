@@ -138,7 +138,7 @@ either way. The `guard_embed` test builds such a parent both ways.
 ## Test
 
 ```bash
-ctest --test-dir build -j 2              # 96 tests in an OpenMP build
+ctest --test-dir build -j 2              # 99 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ./test/run_morph_guards.sh --build build # the guards without ctest, plus the unit programs built
                                          # standalone with gfortran -O2, as FUSS's script does
@@ -147,14 +147,14 @@ ctest --test-dir build -L unit           # or -L guard, -L driver
 
 | label | tests | what they check |
 |---|---|---|
-| `unit` | 60 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) `test_morph_ls_startup` (the inert field and the start-up, below) `test_morph_ls_nodes` (the wall nodes, below) and `test_morph_regression_init` (the regression's start and its wall from a mesh, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
+| `unit` | 63 | `test_morph_block`, `test_morph_gcl` and `test_morph_nodeshift` (FUSS's), `test_morph_smooth` (the smoothed interior, below), `test_morph_events`, `test_morph_given`, `test_morph_run`, `test_morph_surface`, `test_morph_bc`, `test_morph_ls` (the level-set kernels, below), `test_morph_ls_blocks` (the level-set grid of blocks and its exchanges, below), `test_morph_ls_band` (its narrow band, below), `test_morph_ls_reinit_blocks` (the reinitialisation on blocks, below), `test_morph_ls_distance` (the front, its zero level on blocks and the distance from it, below), `test_morph_ls_velocity` (the speed in the band, below), `test_morph_ls_fill` (the fill of new blocks, below), `test_morph_ls_band_follow` (the band that follows the front, below) `test_morph_ls_startup` (the inert field and the start-up, below) `test_morph_ls_nodes` (the wall nodes, below), `test_morph_ls_checks` (the checks of a sub-step, below) and `test_morph_regression_init` (the regression's start and its wall from a mesh, below) at 1 and 8 threads, plus the 1-thread and 8-thread outputs compared byte for byte. `test_morph_surface` and `test_morph_bc` write MORPH boundary files and read them with the driver's reader (MORPHBC); each run works in a directory of its own |
 | `guard` | 8 | `no-fuss`: no source uses a `FUSS_` module. `no-stop`: no `stop` or `error stop` in `src/lib`. `no-io`: no `print`, no `write`/`read` on a unit, no `open`/`close`/`inquire`/`flush` in `src/lib`. `lib-isolated`: `src/lib` uses only `iso_fortran_env`, `omp_lib` and `Morph_*`. `wall-clean`: the library compiles standalone and `gfortran -Wall` prints nothing. `wall-clean-app`: the same for the driver against the tree's modules. `build-config`: the tree matches the preset. `embed`: MORPHL in another CMake project (`test/embed`). |
 | `driver` | 28 | `bin/MORPH` on a three-block warped mesh (`generate.py`: 4x6x4 + 6x2x4 + 6x4x4 cells, three conforming interfaces), one run per law at 1 and 8 threads, three more for the nodeshift variants (the uniform recession smoothed, a bumped recession smoothed, the same bump under the line law), then the two outputs of each compared, plus seven runs that must be refused. A nodeshift run must also show its interior in `run.log`, and a smoothed one the smoothing's settings and its report under the step lines |
 
 **On GitHub.** `.github/workflows/ctest.yml` runs the same build (`install.sh build --compilers=gnu
 --use-openmp`, against ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub) and all the tests above
 on Ubuntu 24.04: for every pull request to `main`, every push to `main`, the merge queue, and by hand.
-It fails when fewer than 96 tests are registered: without python3 >= 3.6, CMake drops the driver tests
+It fails when fewer than 99 tests are registered: without python3 >= 3.6, CMake drops the driver tests
 with only a warning. Raise that floor when tests are added.
 
 **The driver gate.** In every step of every run the discrete-GCL residual that MORPH logs must stay at
@@ -802,6 +802,48 @@ from their mean, so the lowest is at most 0; where rounding puts every one above
 under 3h either way), the return where a window has no principal direction (the direction is then
 (0, 0), every place 0, and the line stays refused), and the line along a d0 of zero (along (0, 0) its
 determinant with any line is 0, and the crossing refuses it: uncrossed either way).
+
+**The checks of a sub-step** (`levelset/Morph_LS_Checks.f90`, `test_morph_ls_checks`) compare the field psi at
+the start and at the end of a sub-step of the regression, psi > 0 the fluid inside the inert bodies (the
+caller gives min(phi, phi_I); psi at the start on the blocks of the end, a NaN in those just activated).
+`Morph_LS_Checks_Fluid`, a collective, gives dchi, the change of the Euler characteristic (regions minus
+holes) of the fluid of the nodes: fluid nodes, minus edges with both ends fluid, plus cells with four fluid
+corners, minus the saddles joined by their centre as the zero level joins them. The region the contour bounds
+retracts cell by cell onto these nodes, edges and cells, so the count holds at the edge of the grid too. Two
+regions that join or a ring that closes round an island give -1, an island burnt out +1. A node that goes back
+from fluid to solid is counted (nback); where none does, only a -1 and a +1 in the same sub-step cancel. Only
+the terms whose nodes lie in blocks active in both fields (the grid's flags, not the ghosts) enter: the blocks
+a sub-step activates or deactivates lie far from the front. It also gives dvol, the change of the fluid's
+volume, cell by cell from the polygon of the zero level (its area in the plane, 2 pi times its first moment
+about the axis in the meridian plane), summed in block order: the same bits on any number of ranks and
+threads. `Morph_LS_Checks_Swept` gives the volume the burning wall faces swept (the trapezoid of their areas
+at the start and the end of the sub-step), and `Morph_LS_Checks_Events` the events: FRONTS_MERGE for dchi < 0,
+PATCH_CONSUMED for dchi > 0 and for each sub-step in which ends of open chains lose their root. The two
+volumes are a balance for the caller and give no event. The test (63 checks) checks the index against a
+labelling of the nodes written in it and against each case's value: regions that join (across the east and the
+north side of a block), a ring that closes, an island that burns out, the two at once (they cancel), saddles
+joined and split both ways and at a centre of exactly 0, a node whose four cells have a centre above 0 and are
+no saddles, exact zeros and -0.0, a node back to solid, a region that reaches the edge of the grid in two
+places, nodes on its corners, a saddle whose corner lies in the diagonal block, a saddle joined by the order
+of the sum of its centre. It checks what the band hides: a block just activated (also inside the fluid, where
+the edges into it would count), ghosts at the edge of the band that change sign on its east and north sides, a
+block inactive only diagonally (a corner cell that a read of it would change by a known area). It checks the
+volumes to the bit in the plane on dyadic fronts, on saddles symmetric or not and on single nodes (their areas
+from their triangles, by hand), and within the rounding in the meridian plane; and the swept volume (a slanted
+side at its mean radius too), the events, each refusal, 2 to 4 simulated ranks. Measured with gfortran 13.3 on
+aarch64, with the release flags and with the bounds checked, its checks pass at 1 and 8 threads with the same
+output (without OpenMP 60, the simulated ranks skipped). The Python emulation, in the same order of
+operations, gives the same bits with `-ffp-contract=off` on 1 and 3 simulated ranks: on two ports that merge
+(125 steps; the event at t = 0.146853, 0.325 h before the first contact of the exact solution) and on the two
+axisymmetric grains with their wall nodes (197 and 190 steps, the index unchanged, the end the stepped grain
+consumes); and a labelling of the nodes gives the same index as the formula on 4000 random fields.
+
+Each of the 63 checks fails under at least one of 145 deliberate changes of the module, and the test catches
+144 of them, each with a failed check. The one left passes the whole suite and the guards, and is equivalent:
+the early return of a cell with no fluid corner (without it, such a cell takes the saddle's branch, whose two
+triangles then have zero area: its volume is 0 either way). The module has no OpenMP clause to change: its one
+parallel loop has its index as its only variable, private by OpenMP's rule, and each block writes its own
+partials.
 
 **The regression's start** (`regression/Morph_Regression.f90`, `test_morph_regression_init`) takes a 2-D wall
 given by the caller (`morph_wall2d_t`: vertices, segments with the fluid on the left, per segment BURNING or
