@@ -82,7 +82,12 @@
 !>     after it where it has none, likewise the anchor at the far end of B
 !>     its bend before it; where A has one side, the anchor at its far end
 !>     takes the removed anchor's d0 and bend after it, likewise where B
-!>     has one side (d0 and bend before it); the removed anchor keeps none;
+!>     has one side (d0 and bend before it); the removed anchor keeps none.
+!>     An anchor whose node has hold set (an optional flag per node: a
+!>     corner of the caller's mesh blocks) is skipped: no node passes across
+!>     it and it stays an anchor (no union there). Hold at a node that is not
+!>     an anchor is refused: a passing stays inside its span, so no anchor
+!>     reaches a held node;
 !>  8. THE CRESTS (step 2b; lengths in h). Each anchor keeps, per side
 !>     (before it, after it), a bend: the first vertex of the wall at the
 !>     start, walking from the anchor before the span's other end, where it
@@ -728,14 +733,16 @@ contains
   !> One step of the wall nodes (the header's rules). gath the gather of phi,
   !> front and tree its zero level and the tree built from it (the sign far
   !> from it), ds > 0 the stroke since the last step, merge the passing of
-  !> nodes across the anchors (rule 7); the inert bodies as in Morph_LS_Inert_Field. Refused, nodes
+  !> nodes across the anchors (rule 7); the inert bodies as in Morph_LS_Inert_Field; hold(nn) marks
+  !> the anchors no node passes across (rule 7). Refused, nodes
   !> and cnt untouched: nodes not initialised, plane points without normals
-  !> or the other way round, planes that are not (2, n) of the same size
-  !> (MORPH_ERR_SHAPE); ds not finite or not positive, a gather whose h is
+  !> or the other way round, planes that are not (2, n) of the same size,
+  !> hold not one flag per node (MORPH_ERR_SHAPE); ds not finite or not positive, a gather whose h is
   !> not the nodes' h, an empty front, a tree not built from a front of its
   !> size, an empty casing, a plane point or normal not finite, a normal of
-  !> length zero, an open chain without casing or planes (MORPH_ERR_INPUT).
-  subroutine Morph_LS_Nodes_Step ( nodes, gath, front, tree, ds, merge, cnt, status, casing, plane_p, plane_n )
+  !> length zero, an open chain without casing or planes, hold set at a node
+  !> that is not an anchor (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Nodes_Step ( nodes, gath, front, tree, ds, merge, cnt, status, casing, plane_p, plane_n, hold )
     type(morph_ls_nodes_t),       intent(inout)        :: nodes
     type(morph_ls_fill_gather_t), intent(in)           :: gath
     type(morph_ls_front_t),       intent(in)           :: front
@@ -746,6 +753,7 @@ contains
     type(morph_status_t),         intent(out)          :: status
     type(morph_ls_front_t),       intent(in), optional :: casing
     real(R8),                     intent(in), optional :: plane_p(:,:), plane_n(:,:)
+    logical,                      intent(in), optional :: hold(:)
     type(morph_ls_nodes_t) :: w
     type(morph_ls_nodes_count_t) :: cw
     real(R8),    allocatable :: pp(:,:), un(:,:), y(:,:), z(:,:), sl(:), yk(:,:), crv(:,:,:), neard2(:)
@@ -778,6 +786,20 @@ contains
         call status%fail ( MORPH_ERR_INPUT, 'wall nodes: a plane point or normal that is not finite' )
         return
       endif
+    endif
+    if ( present(hold) ) then
+      if ( size(hold) /= nodes%nn ) then
+        write(msg,'(A,I0,A,I0,A)') 'wall nodes: ', size(hold), ' hold flags for ', nodes%nn, ' nodes'
+        call status%fail ( MORPH_ERR_SHAPE, msg )
+        return
+      endif
+      do j = 1, nodes%nn
+        if ( hold(j) .and. .not. nodes%anchor(j) ) then
+          write(msg,'(A,I0,A)') 'wall nodes: node ', j, ' held, not an anchor'
+          call status%fail ( MORPH_ERR_INPUT, msg )
+          return
+        endif
+      enddo
     endif
     if ( .not. ( ds > 0.0_R8 .and. ds <= huge(1.0_R8) ) ) then
       call status%fail ( MORPH_ERR_INPUT, 'wall nodes: the stroke ds is not finite and positive' )
@@ -1246,6 +1268,9 @@ contains
         qb = modulo(q, ns) + 1
         k0 = ks(q)
         ka = ks(q+1)
+        if ( present(hold) ) then
+          if ( hold(at(w, c, ka)) ) cycle           ! no node passes across a held anchor
+        endif
         if ( q < ns ) then
           k1 = ks(q+2)
         else

@@ -721,9 +721,12 @@ to the next node in the chain, the nodes passed go to its place, both spans resa
 new number of sides (the old u interpolated at k n/n', so a span keeps its shape) and are spread
 again, and r0 becomes the new ratio. Where the span that would give a node has one side left, the
 anchor goes instead and the two spans become one, every node keeping its place (counted, merged).
-The order is the chain's, anchor after anchor. Nothing here talks to another rank: with the same
-gather every rank moves the nodes to the same bits; each node is computed on its own within a step,
-so they do not depend on the threads.
+The order is the chain's, anchor after anchor. An anchor the caller holds (hold, an optional flag per
+node, such as the corners of its mesh blocks) neither passes nor unites: no node crosses it, and it stays
+an anchor. Hold at a node that is not an anchor is refused: a passing stays inside its span, so no anchor
+reaches a held node. Nothing here talks to another rank: with the same gather (and the same hold) every
+rank moves the nodes to the same bits; each node is computed on its own within a step, so they do not
+depend on the threads.
 
 The crests (h the grid's spacing, given at the start). The bicubic rounds a sharp edge of the solid,
 and Newton alone leaves an anchor inside the rounding, off the edge. At the start each anchor keeps,
@@ -753,7 +756,11 @@ crests unite; a strip 8h wide whose crests unite as it is consumed (13 steps); a
 whose side bends by 25 degrees 6h away, convex and concave; an edge rounded with a radius of 8h, whose
 front runs out after 18 steps (the 9 steps after it refused, the nodes unchanged); straight crests of
 140 and 60 degrees; four of the 8 with a burning rate that varies linearly along the wall, so that
-their sides turn. In all 2936 crossings, none refused. The branches no case reaches (a side of length
+their sides turn. Three more hold anchors: the slotted grain with both its anchors held (no node passed;
+at every step the bits and counts of its run without the passing) and the stepped grain with one of its
+three anchors held, then another (207 and 315 nodes passed at the others, one union each); the held
+anchors stay anchors at every step. In all 4056 crossings of the 16 cases, none refused. The branches no
+case reaches (a side of length
 zero or a chain turning back at the start, d0 none, turned or zero, lines nearly parallel, a crossing
 beyond the gate, the near nodes stopped at a bend or taken by a nearer anchor, the foot refused) are
 the test's.
@@ -767,29 +774,35 @@ off, and with the ratio inside the band either way, nothing passes; one node pas
 the places, u, the anchor, r0, d0, kp and the bend after it; three passing in one step until the
 giver has one side, and no union in that step; the union of a span of one side, either side of the
 anchor, with the d0 and the bends it passes; two anchors on a chain (the second sees the span the
-first left; 6h apart, their windows empty); an inert anchor; the front moved by less and by more than
+first left; 6h apart, their windows empty); anchors held (one that would pass, and one that would unite,
+stays where it is: the bits and counts of the step with the passing off; of two anchors that both pass,
+the one held stays while the other passes); an inert anchor; the front moved by less and by more than
 3 ds (capped, the ends consumed); at the corner the crossing, kp, the feet, the gate, an empty window,
 the line along d0, d0 turned and zero, the least-squares line, a plane that cuts the crossing (the
 foot refused), a capped anchor; lines turning by 0.4476, 0.4500023 and 0.4547 degrees (refused,
 crossed, crossed); a window ending 3h before a convex bend, a node within 3h of two crossings, a
 window across a turn under the threshold, a node past a concave bend; a closed chain whose anchor
 passes a node across the chain's start, both anchors crossed, the bits of its places, u and r0 after
-the step printed folded, so the 1- and 8-thread outputs compare them; each refusal of the start and
-of the step with its message, the nodes and the counts untouched (among them h not finite and
-positive, a gather of another spacing). Measured with gfortran 13.3 on aarch64, with the release
-flags and with the bounds checked: its 107 checks pass at 1 and 8 threads, with the same output.
+the step printed folded, so the 1- and 8-thread outputs compare them, and held, that anchor passing
+nothing (the bits of the step with the passing off); each refusal of the start and of the step with its
+message, the nodes and the counts untouched (among them h not finite and positive, a gather of another
+spacing, one hold flag too many or too few, hold at a node that is not an anchor: the first, the last,
+the one after a held anchor). Measured with gfortran 13.3 on aarch64, with the release flags and with
+the bounds checked: its 121 checks pass at 1 and 8 threads, with the same output.
 
-Each of the 107 fails under at least one of 201 deliberate changes of the module (85 of them written
-before the crests). The test catches 190: 188 with a failed check, 2 by a crash (the casing empty, not
-refused: the nearest segment of a casing with none is then read, and a change of the refusal's message
-fails its check; the far end of a span across a closed chain's start taken without the chain's length:
-the span has -12 sides, and its resampling writes outside an empty array). Among the 188, 2 of the 5
-that drop a variable from a loop's private list or remove a reduction, each run 20 times at 8 threads:
-the capped flag shared, caught in 3, 8 and 3 runs of 20 in three rounds, and the first loop's counts not
-reduced (the capped one), in 15, 16 and 18. The 11 others pass the whole suite and the guards
+Each of the 121 fails under at least one of 222 deliberate changes of the module (85 of them written
+before the crests, 21 for hold). The test catches 211: 209 with a failed check, 2 by a crash (the casing
+empty, not refused: the nearest segment of a casing with none is then read, and a change of the refusal's
+message fails its check; hold read without asking whether the caller passed it: the step reads an absent
+argument). The far end of a span across a closed chain's start taken without the chain's length (the
+span has -12 sides, and its resampling writes outside an empty array) fails a check here; where that
+write lands depends on the build, and other builds crashed. Among the 209, 2 of the 5 that drop a
+variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: the capped
+flag shared, caught in 3 runs of 20, and the first loop's counts not reduced (the capped one), in 18.
+The 11 others pass the whole suite and the guards
 (`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
 among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
-missed nodes not reduced (no node of the test misses, in any of its 36 steps); the inert nodes (no node
+missed nodes not reduced (no node of the test misses, in any of its 45 steps); the inert nodes (no node
 of the test is inert: where one lies on a body, phi there is never above 1e-3 h; the emulation above
 catches it on the stepped grain); the ban on turning back within a step (in the test the condition for
 turning back never holds, and the emulation's cases pass without the ban); the last anchor of an open
