@@ -52,6 +52,22 @@
 !> the plane, 2 pi (rbar L) in the meridian plane (rbar = (r_k + r_k+1)/2):
 !> the trapezoid, second order in the stroke of the sub-step.
 !>
+!> THE SPANS NEXT TO THE HELD ANCHORS (Morph_LS_Checks_Spans): a caller
+!> holds the anchors at the corners of its mesh blocks (hold in
+!> Morph_LS_Nodes_Step: no node passes across them). The spans of a chain:
+!> an open chain's from its first node to its first anchor, from anchor to
+!> anchor and from its last anchor to its last node; a closed chain's from
+!> anchor to anchor, the last across the chain's start; none in a closed
+!> chain without anchors. A span with a held anchor at either end has
+!> collapsed when l < 0.25 lr: l the sum, in order from 0, of the lengths
+!> of its sides now (sqrt(dx dx + dy dy)), lr the same sum over the same
+!> sides (the same nodes) at x_ref, the places at the start or at the last
+!> remeshing. The collapsed spans give one SPAN_BLOCKEDGE (count the spans,
+!> face the first side of the first, in the order of the swept volume's
+!> sides; the stroke): the block's face there needs a new mesh. It is a
+!> state, not a change: each sub-step that ends with a span collapsed gives
+!> it, and it stops the call.
+!>
 !> THE EVENTS (Morph_LS_Checks_Events): dchi < 0 gives FRONTS_MERGE (count
 !> -dchi); dchi > 0 PATCH_CONSUMED (count dchi: the closed wall of an
 !> island gone); the ends of open chains alive at the start of the sub-step
@@ -69,7 +85,7 @@
 !> it, in the same order, outside any OpenMP region; the ranks share their
 !> verdicts, and the sums go in block order (ordered_sum): dchi, dvol and
 !> nback the same on every rank, with the same bits for any split of the
-!> blocks and any number of threads. The other two talk to no other rank.
+!> blocks and any number of threads. The other three talk to no other rank.
 !>
 !> Never stops, no I/O: refused arguments return MORPH_ERR_SHAPE,
 !> MORPH_ERR_INPUT or MORPH_ERR_EXCHANGE in the status, with the outputs
@@ -77,7 +93,8 @@
 module Morph_LS_Checks
   use iso_fortran_env,   only: I4 => int32, R8 => real64
   use Morph_Types_m
-  use Morph_Events,      only: morph_event_list_t, MORPH_EV_FRONTS_MERGE, MORPH_EV_PATCH_CONSUMED
+  use Morph_Events,      only: morph_event_list_t, MORPH_EV_FRONTS_MERGE, MORPH_EV_PATCH_CONSUMED, &
+                               MORPH_EV_SPAN_BLOCKEDGE
   use Morph_Exchange,    only: morph_exchange_t
   use Morph_LS_HJ,       only: MORPH_LS_NG
   use Morph_LS_Grid,     only: morph_ls_grid_t, Morph_LS_Halo_Fill
@@ -89,7 +106,7 @@ module Morph_LS_Checks
   integer(I4), parameter :: NG = MORPH_LS_NG
   real(R8),    parameter :: TWOPI = 6.283185307179586_R8
 
-  public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Events
+  public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, Morph_LS_Checks_Events
 
 contains
 
@@ -568,6 +585,136 @@ contains
       a = l
     endif
   end function side_area
+
+
+  !> The spans next to the held anchors at the end of a sub-step (module
+  !> header): x (2, nn) the wall nodes' places, x_ref (2, nn) their places
+  !> at the start or at the last remeshing, first (nch + 1) and closed (nch)
+  !> the chains as Morph_LS_Nodes_Init takes them, anchor and hold (nn) the
+  !> anchors and the held ones as Morph_LS_Nodes_Step takes them, stroke the
+  !> accumulated stroke. Appended to events. Refused, events untouched: x or
+  !> x_ref not (2, nn) both, first not nch + 1 values, anchor or hold not
+  !> one per node (MORPH_ERR_SHAPE); no chain, chains that do not cover
+  !> 1..nn in order, an open chain of fewer than 2 nodes or a closed one of
+  !> fewer than 3, an anchor at an open chain's end, hold at a node that is
+  !> not an anchor, a place not finite, a stroke not finite (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Spans ( x, x_ref, first, closed, anchor, hold, stroke, events, status )
+    real(R8),                 intent(in)    :: x(:,:), x_ref(:,:)
+    integer(I4),              intent(in)    :: first(:)
+    logical,                  intent(in)    :: closed(:), anchor(:), hold(:)
+    real(R8),                 intent(in)    :: stroke
+    type(morph_event_list_t), intent(inout) :: events
+    type(morph_status_t),     intent(out)   :: status
+    integer(I4) :: nn, nch, c, m, p, pa, pb, last, j0, j1, k, sd0, ncol, face
+    real(R8)    :: l, lr
+    character(len=MORPH_MSGLEN) :: msg
+
+    call status%clear()
+    nn  = size(x,2)
+    nch = size(closed)
+    if ( size(x,1) /= 2 .or. size(x_ref,1) /= 2 .or. size(x_ref,2) /= nn .or. size(first) /= nch + 1 &
+         .or. size(anchor) /= nn .or. size(hold) /= nn ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'block-edge spans: places ', size(x,1), ' x ', nn, &
+            ' and ', size(x_ref,1), ' x ', size(x_ref,2), ' at the reference, ', size(first), ' chain starts for ', &
+            nch, ' chains, ', size(anchor), ' anchor and ', size(hold), ' hold flags'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( nch < 1 ) then
+      call status%fail ( MORPH_ERR_INPUT, 'block-edge spans: no chain' )
+      return
+    endif
+    if ( first(1) /= 1 .or. first(nch+1) /= nn + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'block-edge spans: the chains start at ', first(1), ' and end before ', &
+            first(nch+1), ', not 1 and ', nn + 1, ''
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    do c = 1, nch
+      m = first(c+1) - first(c)
+      if ( m < 2 .or. ( closed(c) .and. m < 3 ) ) then
+        write(msg,'(A,I0,A,I0,A)') 'block-edge spans: chain ', c, ' has ', max(m, 0), ' nodes'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+    enddo
+    do c = 1, nch
+      if ( .not. closed(c) ) then
+        if ( anchor(first(c)) .or. anchor(first(c+1)-1) ) then
+          write(msg,'(A,I0,A)') 'block-edge spans: an anchor at an open end of chain ', c, ''
+          call status%fail ( MORPH_ERR_INPUT, msg )
+          return
+        endif
+      endif
+    enddo
+    do k = 1, nn
+      if ( hold(k) .and. .not. anchor(k) ) then
+        write(msg,'(A,I0,A)') 'block-edge spans: node ', k, ' held, not an anchor'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+    enddo
+    if ( .not. ( all( abs(x) <= huge(1.0_R8) ) .and. all( abs(x_ref) <= huge(1.0_R8) ) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'block-edge spans: a place that is not finite' )
+      return
+    endif
+    if ( .not. abs(stroke) <= huge(1.0_R8) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'block-edge spans: the stroke is not finite' )
+      return
+    endif
+
+    ncol = 0
+    face = 0
+    sd0  = 0
+    do c = 1, nch
+      m = first(c+1) - first(c)
+      if ( closed(c) ) then
+        pa = -1
+        do p = 0, m - 1
+          if ( anchor(first(c) + p) ) then
+            pa = p
+            exit
+          endif
+        enddo
+        if ( pa < 0 ) then                     ! a closed chain without anchors: no span
+          sd0 = sd0 + m
+          cycle
+        endif
+        last = pa + m
+      else
+        pa   = 0
+        last = m - 1
+      endif
+      do while ( pa < last )
+        pb = pa + 1
+        do while ( pb < last )
+          if ( anchor(first(c) + modulo(pb, m)) ) exit
+          pb = pb + 1
+        enddo
+        j0 = first(c) + modulo(pa, m)
+        j1 = first(c) + modulo(pb, m)
+        if ( hold(j0) .or. hold(j1) ) then
+          l  = 0.0_R8
+          lr = 0.0_R8
+          do k = pa, pb - 1
+            l  = l  + side_area ( x,     first(c) + modulo(k, m), first(c) + modulo(k+1, m), .false. )
+            lr = lr + side_area ( x_ref, first(c) + modulo(k, m), first(c) + modulo(k+1, m), .false. )
+          enddo
+          if ( l < 0.25_R8*lr ) then
+            ncol = ncol + 1
+            if ( ncol == 1 ) face = sd0 + modulo(pa, m) + 1
+          endif
+        endif
+        pa = pb
+      enddo
+      sd0 = sd0 + m - 1
+      if ( closed(c) ) sd0 = sd0 + 1
+    enddo
+    if ( ncol > 0 ) then
+      write(msg,'(A,I0,A)') 'block edge: ', ncol, ' span(s) next to a held anchor below a quarter of the reference length'
+      call events%add ( MORPH_EV_SPAN_BLOCKEDGE, msg, face = face, count = ncol, stroke = stroke )
+    endif
+  end subroutine Morph_LS_Checks_Spans
 
 
   !> The events of a sub-step (module header): dchi from
