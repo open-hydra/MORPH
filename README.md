@@ -810,9 +810,9 @@ union: the step reads an absent
 argument). The far end of a span across a closed chain's start taken without the chain's length (the
 span has -12 sides, and its resampling writes outside an empty array) fails a check here; where that
 write lands depends on the build, and other builds crashed. Among the 235, 2 of the 5 that drop a
-variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: in the six
-rounds up to this text, the capped flag shared is caught in 3, 8, 3, 3, 6 and 7 runs of 20, and the
-first loop's counts not reduced (the capped one) in 15, 16, 18, 18, 13 and 17. The 11 others pass
+variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: in the seven
+rounds up to this text, the capped flag shared is caught in 3, 8, 3, 3, 6, 7 and 3 runs of 20, and the
+first loop's counts not reduced (the capped one) in 15, 16, 18, 18, 13, 17 and 16. The 11 others pass
 the whole suite and the guards
 (`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
 among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
@@ -833,20 +833,25 @@ determinant with any line is 0, and the crossing refuses it: uncrossed either wa
 **The checks of a sub-step** (`levelset/Morph_LS_Checks.f90`, `test_morph_ls_checks`) compare the field psi at
 the start and at the end of a sub-step of the regression, psi > 0 the fluid inside the inert bodies (the
 caller gives min(phi, phi_I); psi at the start on the blocks of the end, a NaN in those just activated).
-`Morph_LS_Checks_Fluid`, a collective, gives dchi, the change of the Euler characteristic (regions minus
-holes) of the fluid of the nodes: fluid nodes, minus edges with both ends fluid, plus cells with four fluid
-corners, minus the saddles joined by their centre as the zero level joins them. The region the contour bounds
-retracts cell by cell onto these nodes, edges and cells, so the count holds at the edge of the grid too. Two
-regions that join or a ring that closes round an island give -1, an island burnt out +1. A node that goes back
-from fluid to solid is counted (nback); where none does, only a -1 and a +1 in the same sub-step cancel. Only
-the terms whose nodes lie in blocks active in both fields (the grid's flags, not the ghosts) enter: the blocks
-a sub-step activates or deactivates lie far from the front. It also gives dvol, the change of the fluid's
-volume, cell by cell from the polygon of the zero level (its area in the plane, 2 pi times its first moment
-about the axis in the meridian plane), summed in block order: the same bits on any number of ranks and
-threads. `Morph_LS_Checks_Swept` gives the volume the burning wall faces swept (the trapezoid of their areas
-at the start and the end of the sub-step), and `Morph_LS_Checks_Events` the events: FRONTS_MERGE for dchi < 0,
-PATCH_CONSUMED for dchi > 0 and for each sub-step in which ends of open chains lose their root. The two
-volumes are a balance for the caller and give no event. `Morph_LS_Checks_Spans` gives SPAN_BLOCKEDGE when a
+`Morph_LS_Checks_Fluid`, a collective, gives ntouch, the walls that touched (two fluid regions that join or a
+ring that closes round an island, 1 each), and ngone, the islands burnt out. Both are read from the Euler
+characteristic (regions minus holes) of the fluid of the nodes: fluid nodes, minus edges with both ends fluid,
+plus cells with four fluid corners, minus the saddles joined by their centre as the zero level joins them. The
+region the contour bounds retracts cell by cell onto these nodes, edges and cells, so the count holds at the
+edge of the grid too. Its change is read place by place. Each term that changed goes to one of its nodes whose
+sign changed, and these nodes form groups, joined where they are at most one apart along each axis (a saddle
+whose centre alone changed side is a group by itself). ntouch sums the groups that lower the characteristic,
+ngone those that raise it: a touch and an end in the same sub-step are both seen, and only in one group do they
+cancel. Every rank gathers the changed nodes of all and joins them by itself. A node that goes back from fluid
+to solid is counted (nback). Only the terms whose nodes lie in blocks active in both fields (the grid's flags,
+not the ghosts) enter: the blocks a sub-step activates or deactivates lie far from the front. It also gives
+dvol, the change of the fluid's volume, cell by cell from the polygon of the zero level (its area in the plane,
+2 pi times its first moment about the axis in the meridian plane), summed in block order: the same bits on any
+number of ranks and threads. `Morph_LS_Checks_Swept` gives the volume the burning wall faces swept (the
+trapezoid of their areas at the start and the end of the sub-step), and `Morph_LS_Checks_Events` the events:
+FRONTS_MERGE for the walls that touched, PATCH_CONSUMED with face 0 for the islands burnt out, and with a face
+above 0 for each sub-step in which ends of open chains lose their root. The two volumes are a balance for the
+caller and give no event. `Morph_LS_Checks_Spans` gives SPAN_BLOCKEDGE when a
 span next to a held anchor has collapsed. A caller holds the corners of its mesh blocks (hold of the wall
 nodes' step: an anchor on a held node stays on it). The spans run from anchor to anchor (an open chain's
 also from its first node and to its last, a closed chain's last one across its start). A held node that is
@@ -855,13 +860,19 @@ anchor at an end has
 collapsed when the sum of its sides' lengths falls below a quarter of the same sides' sum at the reference
 places (the start, or the last remeshing). One event counts them, its face the first side of the first, in
 the order of the swept volume's sides. It is a state: each sub-step that ends with a span collapsed gives
-it, an event that stops the call. The test (92 checks) checks the index against a
-labelling of the nodes written in it and against each case's value: regions that join (across the east and the
-north side of a block), a ring that closes, an island that burns out, the two at once (they cancel), saddles
+it, an event that stops the call. The test (112 checks) checks the two counts against a labelling of the
+nodes written in it (the regions that joined, the islands that are gone) and against each case's value: regions
+that join (across the east and the north side of a block), a ring that closes, an island that burns out, a join
+and an island burnt out in one step (both seen), saddles
 joined and split both ways and at a centre of exactly 0, a node whose four cells have a centre above 0 and are
 no saddles, exact zeros and -0.0, a node back to solid, a region that reaches the edge of the grid in two
 places, nodes on its corners, a saddle whose corner lies in the diagonal block, a saddle joined by the order
-of the sum of its centre. It checks what the band hides: a block just activated (also inside the fluid, where
+of the sum of its centre, walls that move over the sides and the corners of blocks with no event. It checks
+what makes one group (nodes side by side across a side or a corner of a block, or through a node whose own
+terms sum to 0: one touch) and what two (nodes at the two ends of a row; a touch and an end with one
+fluid node between them, on each side; two saddles side by side whose centres alone change), and the limit: a
+touch and an end in one group cancel. It checks what the band
+hides: a block just activated (also inside the fluid, where
 the edges into it would count), ghosts at the edge of the band that change sign on its east and north sides, a
 block inactive only diagonally (a corner cell that a read of it would change by a known area). It checks the
 volumes to the bit in the plane on dyadic fronts, on saddles symmetric or not and on single nodes (their areas
@@ -873,12 +884,21 @@ anchor, nor in a closed chain without anchors, every node held), each refusal (a
 fails at each of its calls in turn
 too, and on two simulated ranks a refusal on one rank, taken by both), 2 to 4 simulated ranks. Measured with
 gfortran 13.3 on aarch64, with the release flags and with the bounds checked, its checks pass at 1 and 8
-threads with the same output (without OpenMP 87, the simulated ranks skipped). The Python emulation, in the
+threads with the same output (without OpenMP 107, the simulated ranks skipped). The Python emulation, in the
 same order of operations, gives the same bits with `-ffp-contract=off` on 1 and 3 simulated ranks: on two
-ports that merge (125 steps; the event at t = 0.146853, 0.325 h before the first contact of the exact
-solution) and on the two axisymmetric grains with their wall nodes (197 and 190 steps, the index unchanged,
-the end the stepped grain consumes); and a labelling of the nodes gives the same index as the formula on 4000
-random fields. After each step of the wall nodes it gives the spans' events with the same bits: on the grains
+ports that merge (125 steps; one touch, at t = 0.146853, 0.325 h before the first contact of the exact
+solution), on the two axisymmetric grains with their wall nodes (197 and 190 steps, no touch and no island
+burnt out, the end the stepped grain consumes), on the 256 steps with an event among the 8567 of 32 drawn
+sections (round ports, ring ports that leave an island, straight walls; 71 steps with a touch and an end
+both, up to 6 touches and 5 ends in one), and on 240 pairs of random fields with blocks inactive or just
+activated. What the numbers mean is checked against labellings of the nodes before and after: the index on
+4000 random fields; the two counts on 6000 random pairs whose nodes only turn to fluid, group by group (a
+group with both a touch and an end, 331 of 23281, loses the same number of each, the others none); and on
+400 drawn sections burnt to their end (105384 steps, 3154 with an event): the index over the whole grid, one
+number, is 0 in 341 of these steps, the two counts are both 0 in one. They miss a touch or an end in 7
+(that one included; none is a section's first touch, two cavities that join, or an island that ever had a node
+2 h from the front) and give a lower number in 7 more. After each step of the wall nodes the emulation gives
+the spans' events with the same bits: on the grains
 with anchors held (open chains, the first event at steps 151, 100 and 140) and on four of the closed fronts
 round solids with every anchor held (the two trapezoids, the strip and the rounded edge: at steps 9, 12, 10
 and 15, the last two of two spans, one of them across the chain's start), each first event as the emulation
@@ -888,15 +908,19 @@ held node that is an anchor by then give events in 8 (first at steps 150, 167, 1
 grain, 109, 133 and 163 of the stepped one, 11 of the strip), as in the emulation alone, and none in the
 others. In the 13 cases without hold no span is held, and none gives an event.
 
-Each of the 92 checks fails under at least one of 234 deliberate changes of the module, and the test catches
-233 of them, each with a failed check (among them the verdict taken on one rank only, and each of the six
-returns after a collective call dropped). The one left passes the whole suite and the guards, and is
-equivalent: the early return of a cell with no fluid corner (without it, such a cell takes the saddle's
-branch, whose two triangles then have zero area: its volume is 0 either way). The module has no OpenMP clause
-to change: its one parallel loop has its index as its only variable, private by OpenMP's rule, and each block
-writes its own partials. Two parts of `Morph_LS_Checks_Spans` have no change in the list, being
-equivalent: the return after its refusal of no chain (the first failure is kept, and with no chain there is
-no span to give an event) and the face's 0 at the start (read only once a span has set it).
+Each of the 112 checks fails under at least one of 283 deliberate changes of the module, and the test catches
+282 of them: 280 with a failed check (among them the verdict taken on one rank only, and each of the
+seven returns after a collective call dropped), one by a crash (the return after its refusals dropped: the
+step goes on with what it refused), one by its time limit (the gather of the changed nodes skipped by a
+rank that has none: the ranks no longer make the same calls). The one left passes the whole suite and the
+guards, and is equivalent: the early return of a cell with no fluid corner (without it, such a cell takes the
+saddle's branch, whose two triangles then have zero area: its volume is 0 either way). The module has no OpenMP
+clause to change: its one parallel loop has its index as its only variable, private by OpenMP's rule, and each
+block writes its own partials and its own list of changed nodes. Some parts have no change in the list, being
+equivalent: which of the changed nodes of an edge or of a cell takes its term (they are neighbours, in one
+group either way); in `Morph_LS_Checks_Spans`, the return after its refusal of no chain (the first failure is
+kept, and with no chain there is no span to give an event) and the face's 0 at the start (read only once a
+span has set it).
 
 **The regression's start** (`regression/Morph_Regression.f90`, `test_morph_regression_init`) takes a 2-D wall
 given by the caller (`morph_wall2d_t`: vertices, segments with the fluid on the left, per segment BURNING or

@@ -16,7 +16,7 @@ module Morph_Events
 
   integer(I4), parameter, public :: MORPH_EV_FACE_INERT     = 1   !> faces became inert (case contact, end of burn)
   integer(I4), parameter, public :: MORPH_EV_SPAN_BLOCKEDGE = 2   !> a collapsed span is a block edge
-  integer(I4), parameter, public :: MORPH_EV_PATCH_CONSUMED = 3   !> contact node without a root
+  integer(I4), parameter, public :: MORPH_EV_PATCH_CONSUMED = 3   !> island burnt out (face 0), open end consumed (its face)
   integer(I4), parameter, public :: MORPH_EV_FRONTS_MERGE   = 4   !> two walls become one
   integer(I4), parameter, public :: MORPH_EV_LINE_CONSUMED  = 5   !> solid line below the minimum thickness
   integer(I4), parameter, public :: MORPH_EV_BREAKTHROUGH   = 6   !> wall reaches a fixed interface in front

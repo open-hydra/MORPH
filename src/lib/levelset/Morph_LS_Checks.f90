@@ -1,6 +1,6 @@
 !>@brief The checks of a sub-step of the regression in 2-D: the shape of the
-!> fluid region (two walls that join, a wall that burns out), the change of
-!> its volume, the volume the wall faces swept, and the events they give.
+!> fluid region (walls that touch, islands that burn out), the change of its
+!> volume, the volume the wall faces swept, and the events they give.
 !>
 !> THE FLUID REGION. The caller gives psi on its active blocks, the field
 !> whose positive side is the fluid inside the inert bodies (min(phi, phi_I));
@@ -27,11 +27,22 @@
 !> contour's rule, its fluid diagonal then one more edge. The region the
 !> contour bounds retracts cell by cell onto these nodes, edges and cells,
 !> so chi is its Euler characteristic, at the edge of the grid too.
-!> dchi = chi(psi) - chi(psi_prev) over the terms that enter. Where no node
-!> goes back from fluid to solid (nback, the nodes with psi_prev > 0 and
-!> psi <= 0, is 0), two fluid regions that join or a ring that closes round
-!> an island give -1, an island that burns out +1; a -1 and a +1 in one
-!> sub-step cancel.
+!>
+!> THE PLACES WHERE THE SHAPE CHANGES. The change of chi over the terms that
+!> enter is split among the nodes whose sign changed: a node's own term to
+!> it; an edge's to its lower node if that one changed, else to the other; a
+!> cell's to the first of its corners a, b, c, d that changed. Two such
+!> nodes are neighbours when they are at most one apart along each axis of
+!> the grid; a group is the nodes reached from neighbour to neighbour, its
+!> change the sum of its nodes' (no edge and no cell has nodes of two
+!> groups, so it is the change of chi where that group alone changes). A
+!> saddle whose centre alone changed side is a group by itself. ntouch is
+!> the sum of -change over the groups that lower chi, ngone the sum of the
+!> change over those that raise it. Where no node goes back from fluid to
+!> solid (nback, the nodes with psi_prev > 0 and psi <= 0, is 0), two fluid
+!> regions that join or a ring that closes round an island give 1 in ntouch,
+!> an island that burns out 1 in ngone, both seen in one sub-step; a touch
+!> and an end in one group cancel.
 !>
 !> THE VOLUME of the fluid in a cell: the polygon of its fluid corners and
 !> the points of its edges (Morph_LS_Edge_Cross from the lower node, in the
@@ -71,12 +82,12 @@
 !> state, not a change: each sub-step that ends with a span collapsed gives
 !> it, and it stops the call.
 !>
-!> THE EVENTS (Morph_LS_Checks_Events): dchi < 0 gives FRONTS_MERGE (count
-!> -dchi); dchi > 0 PATCH_CONSUMED (count dchi: the closed wall of an
-!> island gone); the ends of open chains alive at the start of the sub-step
-!> and dead at its end, PATCH_CONSUMED (count, the wall face of the first in
-!> chain order, its start before its end); each with the stroke. The volumes
-!> give no event.
+!> THE EVENTS (Morph_LS_Checks_Events): ntouch > 0 gives FRONTS_MERGE (count
+!> ntouch); ngone > 0 PATCH_CONSUMED with face 0 (count ngone: islands, their
+!> closed walls gone); the ends of open chains alive at the start of the
+!> sub-step and dead at its end, PATCH_CONSUMED with a face (count, the wall
+!> face of the first in chain order, its start before its end); in this
+!> order, each with the stroke. The volumes give no event.
 !>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: a build without fused multiply-adds gives the bits of any
@@ -86,9 +97,11 @@
 !>
 !> THE OTHER RANKS. Morph_LS_Checks_Fluid is a collective: every rank calls
 !> it, in the same order, outside any OpenMP region; the ranks share their
-!> verdicts, and the sums go in block order (ordered_sum): dchi, dvol and
-!> nback the same on every rank, with the same bits for any split of the
-!> blocks and any number of threads. The other three talk to no other rank.
+!> verdicts, the sums go in block order (ordered_sum), and every rank
+!> gathers the changed nodes of all (no gather where no rank has one) and
+!> joins them by itself: ntouch, ngone, dvol and nback the same on every
+!> rank, with the same bits for any split of the blocks and any number of
+!> threads. The other three talk to no other rank.
 !>
 !> Never stops, no I/O: refused arguments return MORPH_ERR_SHAPE,
 !> MORPH_ERR_INPUT or MORPH_ERR_EXCHANGE in the status, with the outputs
@@ -109,13 +122,18 @@ module Morph_LS_Checks
   integer(I4), parameter :: NG = MORPH_LS_NG
   real(R8),    parameter :: TWOPI = 6.283185307179586_R8
 
+  !> A block's changed nodes, three numbers each (sum_groups).
+  type :: changes_t
+    real(R8), allocatable :: r(:)
+  end type changes_t
+
   public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, Morph_LS_Checks_Events
 
 contains
 
-  !> dchi, dvol and nback of a sub-step (module header) from psi_prev and psi
-  !> on this rank's active blocks, (nbn, nbn, slot); axisym the meridian
-  !> plane. A collective. Refused on every rank (its own message on the
+  !> ntouch, ngone, dvol and nback of a sub-step (module header) from psi_prev
+  !> and psi on this rank's active blocks, (nbn, nbn, slot); axisym the
+  !> meridian plane. A collective. Refused on every rank (its own message on the
   !> refusing rank, the first refusing rank's code elsewhere), the outputs
   !> 0: a grid not initialised, psi_prev or psi not (nbn, nbn, slots)
   !> (MORPH_ERR_SHAPE); an exchange that is not the grid's
@@ -123,26 +141,27 @@ contains
   !> neither all NaN nor all finite, a grid below the axis (x0(2) < 0) in
   !> the meridian plane (MORPH_ERR_INPUT). An exchange that fails returns its
   !> status.
-  subroutine Morph_LS_Checks_Fluid ( grid, exch, psi_prev, psi, axisym, dchi, dvol, nback, status )
+  subroutine Morph_LS_Checks_Fluid ( grid, exch, psi_prev, psi, axisym, ntouch, ngone, dvol, nback, status )
     type(morph_ls_grid_t),   intent(in)    :: grid
     class(morph_exchange_t), intent(inout) :: exch
     real(R8),                intent(in)    :: psi_prev(:,:,:), psi(:,:,:)
     logical,                 intent(in)    :: axisym
-    integer(I4),             intent(out)   :: dchi, nback
+    integer(I4),             intent(out)   :: ntouch, ngone, nback
     real(R8),                intent(out)   :: dvol
     type(morph_status_t),    intent(out)   :: status
     real(R8), allocatable :: w0(:,:,:), w1(:,:,:), mine(:), cg(:), got(:), c0(:), c1(:)
-    real(R8), allocatable :: pchi(:), pvol(:), pback(:)
+    real(R8), allocatable :: pvol(:), pback(:), nrec(:), rec(:)
     integer(I4), allocatable :: counts(:), act(:)
-    integer(I4) :: n, ns, nb, nr, pr, code, s, k, b
-    real(R8)    :: tchi, tvol, tback
+    integer(I4) :: n, ns, nb, nr, pr, code, s, k, b, ktouch, kgone
+    real(R8)    :: tvol, tback
     logical     :: ok
     character(len=MORPH_MSGLEN) :: msg
 
     call status%clear()
-    dchi  = 0
-    nback = 0
-    dvol  = 0.0_R8
+    ntouch = 0
+    ngone  = 0
+    nback  = 0
+    dvol   = 0.0_R8
     code  = MORPH_OK
     msg   = ''
     if ( .not. allocated(grid%blk) ) then
@@ -210,22 +229,32 @@ contains
       c1(b) = cg(3*k)
     enddo
 
-    allocate( pchi(ns), pvol(ns), pback(ns) )
-    !$omp parallel do private(s)
-    do s = 1, ns
-      call block_terms ( grid, s, w0, w1, c0, c1, axisym, pchi(s), pvol(s), pback(s) )
-    enddo
-    !$omp end parallel do
-    act = pack( [ (b, b = 1, nb) ], grid%active )
-    call exch%ordered_sum ( size(act), grid%owner(act), pchi, tchi, status )
+    allocate( pvol(ns), pback(ns) )
+    call all_terms ( grid, w0, w1, c0, c1, axisym, mine, pvol, pback )
+    ! the changed nodes of every rank: how many numbers each has, then, where any has one, the numbers
+    allocate( nrec(nr) )
+    call exch%allgather ( [ real(size(mine), R8) ], nrec, [ (1, pr = 1, nr) ], status )
     if ( .not. status%ok() ) return
+    ktouch = 0
+    kgone  = 0
+    if ( sum(nrec) > 0.0_R8 ) then
+      do pr = 0, nr-1
+        counts(pr) = nint(nrec(pr+1), I4)
+      enddo
+      allocate( rec(sum(counts)) )
+      call exch%allgather ( mine, rec, counts, status )
+      if ( .not. status%ok() ) return
+      call sum_groups ( rec, n, grid%nblk, ktouch, kgone )
+    endif
+    act = pack( [ (b, b = 1, nb) ], grid%active )
     call exch%ordered_sum ( size(act), grid%owner(act), pvol, tvol, status )
     if ( .not. status%ok() ) return
     call exch%ordered_sum ( size(act), grid%owner(act), pback, tback, status )
     if ( .not. status%ok() ) return
-    dchi  = nint(tchi, I4)
-    dvol  = tvol
-    nback = nint(tback, I4)
+    ntouch = ktouch
+    ngone  = kgone
+    dvol   = tvol
+    nback  = nint(tback, I4)
   end subroutine Morph_LS_Checks_Fluid
 
 
@@ -243,19 +272,56 @@ contains
   end function bad_prev
 
 
-  !> The partials of slot s (module header): pchi the change of chi, pvol
-  !> that of the volume, pback the nodes back to solid; w0, w1 the two fields
-  !> with their ghosts, c0, c1 the first node of every active block.
-  subroutine block_terms ( grid, s, w0, w1, c0, c1, axisym, pchi, pvol, pback )
+  !> block_terms of every slot: rec the changed nodes of this rank's blocks,
+  !> one block after the other.
+  subroutine all_terms ( grid, w0, w1, c0, c1, axisym, rec, pvol, pback )
+    type(morph_ls_grid_t), intent(in)  :: grid
+    real(R8),              intent(in)  :: w0(1-NG:, 1-NG:, :), w1(1-NG:, 1-NG:, :)
+    real(R8),              intent(in)  :: c0(:), c1(:)
+    logical,               intent(in)  :: axisym
+    real(R8), allocatable, intent(out) :: rec(:)
+    real(R8),              intent(out) :: pvol(:), pback(:)
+    type(changes_t), allocatable :: chg(:)
+    integer(I4) :: s, k
+
+    allocate( chg(size(grid%blk)) )
+    !$omp parallel do private(s)
+    do s = 1, size(chg)
+      call block_terms ( grid, s, w0, w1, c0, c1, axisym, chg(s)%r, pvol(s), pback(s) )
+    enddo
+    !$omp end parallel do
+    k = 0
+    do s = 1, size(chg)
+      k = k + size(chg(s)%r)
+    enddo
+    allocate( rec(k) )
+    k = 0
+    do s = 1, size(chg)
+      rec(k+1:k+size(chg(s)%r)) = chg(s)%r
+      k = k + size(chg(s)%r)
+    enddo
+  end subroutine all_terms
+
+
+  !> The partials of slot s (module header): rec the nodes whose sign changed
+  !> with the change of chi given to them, three numbers each (sum_groups);
+  !> pvol the change of the volume, pback the nodes back to solid; w0, w1 the
+  !> two fields with their ghosts, c0, c1 the first node of every active
+  !> block.
+  subroutine block_terms ( grid, s, w0, w1, c0, c1, axisym, rec, pvol, pback )
     type(morph_ls_grid_t), intent(in)  :: grid
     integer(I4),           intent(in)  :: s
     real(R8),              intent(in)  :: w0(1-NG:, 1-NG:, :), w1(1-NG:, 1-NG:, :)
     real(R8),              intent(in)  :: c0(:), c1(:)
     logical,               intent(in)  :: axisym
-    real(R8),              intent(out) :: pchi, pvol, pback
+    real(R8), allocatable, intent(out) :: rec(:)
+    real(R8),              intent(out) :: pvol, pback
     real(R8)    :: f0(4), f1(4), h, ra
     logical     :: east, north, nest, have(4)
-    integer(I4) :: n, b, ib, jb, j0, li, lj, j, ne, kchi, kback
+    logical     :: turn(grid%nbn+1, grid%nbn+1)       ! the nodes with a record: the block's, the column east, the row north
+    integer(I4) :: give(grid%nbn+1, grid%nbn+1), alone(grid%nbn*grid%nbn)
+    integer(I4) :: n, b, ib, jb, j0, li, lj, j, ne, kback, d, k, nal, m
+    integer(I4), parameter :: CI(4) = [ 0, 1, 1, 0 ], CJ(4) = [ 0, 0, 1, 1 ]      ! the corners a, b, c, d
 
     n  = grid%nbn
     h  = grid%h
@@ -271,7 +337,9 @@ contains
       ne   = b + 1 + grid%nblk(1)
       nest = grid%active(ne)
     endif
-    kchi  = 0
+    turn  = .false.
+    give  = 0
+    nal   = 0
     kback = 0
     pvol  = 0.0_R8
     do lj = 1, n
@@ -279,21 +347,29 @@ contains
       do li = 1, n
         ! the node
         if ( fin2(w0(li,lj,s), w1(li,lj,s)) ) then
-          kchi = kchi + ( ind(w1(li,lj,s) > 0.0_R8) - ind(w0(li,lj,s) > 0.0_R8) )
-          if ( w0(li,lj,s) > 0.0_R8 .and. .not. w1(li,lj,s) > 0.0_R8 ) kback = kback + 1
+          d = ind(w1(li,lj,s) > 0.0_R8) - ind(w0(li,lj,s) > 0.0_R8)
+          if ( d /= 0 ) turn(li,lj) = .true.          ! with a record even where its terms sum to 0: it joins its neighbours
+          give(li,lj) = give(li,lj) + d
+          if ( d < 0 ) kback = kback + 1
         endif
         ! the east edge
         if ( li < n .or. east ) then
           if ( fin2(w0(li,lj,s), w1(li,lj,s)) .and. fin2(w0(li+1,lj,s), w1(li+1,lj,s)) ) then
-            kchi = kchi - ( ind(w1(li,lj,s) > 0.0_R8 .and. w1(li+1,lj,s) > 0.0_R8) &
-                          - ind(w0(li,lj,s) > 0.0_R8 .and. w0(li+1,lj,s) > 0.0_R8) )
+            d = ind(w0(li,lj,s) > 0.0_R8 .and. w0(li+1,lj,s) > 0.0_R8) &
+              - ind(w1(li,lj,s) > 0.0_R8 .and. w1(li+1,lj,s) > 0.0_R8)
+            k = 1
+            if ( turned(w0(li,lj,s), w1(li,lj,s)) ) k = 0
+            give(li+k,lj) = give(li+k,lj) + d
           endif
         endif
         ! the north edge
         if ( lj < n .or. north ) then
           if ( fin2(w0(li,lj,s), w1(li,lj,s)) .and. fin2(w0(li,lj+1,s), w1(li,lj+1,s)) ) then
-            kchi = kchi - ( ind(w1(li,lj,s) > 0.0_R8 .and. w1(li,lj+1,s) > 0.0_R8) &
-                          - ind(w0(li,lj,s) > 0.0_R8 .and. w0(li,lj+1,s) > 0.0_R8) )
+            d = ind(w0(li,lj,s) > 0.0_R8 .and. w0(li,lj+1,s) > 0.0_R8) &
+              - ind(w1(li,lj,s) > 0.0_R8 .and. w1(li,lj+1,s) > 0.0_R8)
+            k = 1
+            if ( turned(w0(li,lj,s), w1(li,lj,s)) ) k = 0
+            give(li,lj+k) = give(li,lj+k) + d
           endif
         endif
         ! the cell (none beyond the last node of the grid: east or north is then false)
@@ -329,14 +405,133 @@ contains
         endif
         if ( .not. all(have) ) cycle
         if ( .not. ( all( abs(f0) <= huge(1.0_R8) ) .and. all( abs(f1) <= huge(1.0_R8) ) ) ) cycle
-        kchi = kchi + ( cell_term(f1) - cell_term(f0) )
+        d = cell_term(f1) - cell_term(f0)
+        if ( d /= 0 ) then
+          do k = 1, 4
+            if ( turned(f0(k), f1(k)) ) exit
+          enddo
+          if ( k <= 4 ) then
+            give(li+CI(k),lj+CJ(k)) = give(li+CI(k),lj+CJ(k)) + d
+          else
+            nal = nal + 1
+            alone(nal) = d
+          endif
+        endif
         ra   = grid%x0(2) + real(j-1, R8)*h
         pvol = pvol + ( cell_volume(f1, h, ra, axisym) - cell_volume(f0, h, ra, axisym) )
       enddo
     enddo
-    pchi  = real(kchi, R8)
     pback = real(kback, R8)
+    ! a node of the column east or of the row north has its own record in its block: here only what this block gave it
+    turn(n+1,:) = give(n+1,:) /= 0
+    turn(:,n+1) = give(:,n+1) /= 0
+    allocate( rec(3*(count(turn) + nal)) )
+    m = 0
+    do lj = 1, n+1
+      do li = 1, n+1
+        if ( .not. turn(li,lj) ) cycle
+        rec(m+1) = real(b + (li-1)/n + ((lj-1)/n)*grid%nblk(1), R8)
+        rec(m+2) = real(modulo(li-1, n) + 1 + modulo(lj-1, n)*n, R8)
+        rec(m+3) = real(give(li,lj), R8)
+        m = m + 3
+      enddo
+    enddo
+    do k = 1, nal
+      rec(m+1) = real(b, R8)
+      rec(m+2) = 0.0_R8
+      rec(m+3) = real(alone(k), R8)
+      m = m + 3
+    enddo
   end subroutine block_terms
+
+
+  !> ntouch and ngone (module header) from the changed nodes of every rank,
+  !> three numbers each: the block; the node in it, li + (lj - 1) nbn, or 0
+  !> for a saddle whose centre alone changed side; the change given to it. A
+  !> node comes again where a block beside its own gave it an edge or a cell.
+  pure subroutine sum_groups ( rec, nbn, nblk, ntouch, ngone )
+    real(R8),    intent(in)  :: rec(:)
+    integer(I4), intent(in)  :: nbn, nblk(2)
+    integer(I4), intent(out) :: ntouch, ngone
+    integer(I4), allocatable :: tab(:), num(:,:), chg(:), blk(:), loc(:), todo(:)
+    logical,     allocatable :: seen(:)
+    integer(I4) :: nrec, nk, m, k, b, l, q, r, top, d, di, dj, ii, jj, ib, jb
+
+    ntouch = 0
+    ngone  = 0
+    nrec   = size(rec)/3
+    allocate( tab(nblk(1)*nblk(2)) )
+    tab = 0
+    nk  = 0
+    do k = 1, nrec                              ! the blocks with a changed node
+      b = nint(rec(3*k-2), I4)
+      if ( tab(b) > 0 .or. nint(rec(3*k-1), I4) == 0 ) cycle
+      nk = nk + 1
+      tab(b) = nk
+    enddo
+    allocate( num(nbn*nbn, nk), chg(nrec), blk(nrec), loc(nrec), todo(nrec), seen(nrec) )
+    num = 0
+    m   = 0
+    do k = 1, nrec                              ! the changed nodes, each once, with the sum of its changes
+      b = nint(rec(3*k-2), I4)
+      l = nint(rec(3*k-1), I4)
+      d = nint(rec(3*k), I4)
+      if ( l == 0 ) then
+        ntouch = ntouch + max(-d, 0)
+        ngone  = ngone + max(d, 0)
+        cycle
+      endif
+      if ( num(l,tab(b)) == 0 ) then
+        m = m + 1
+        num(l,tab(b)) = m
+        blk(m) = b
+        loc(m) = l
+        chg(m) = 0
+      endif
+      q = num(l,tab(b))
+      chg(q) = chg(q) + d
+    enddo
+    seen = .false.
+    do k = 1, m                                 ! the groups, each from its first node
+      if ( seen(k) ) cycle
+      seen(k) = .true.
+      todo(1) = k
+      top = 1
+      d   = 0
+      do while ( top > 0 )
+        q   = todo(top)
+        top = top - 1
+        d   = d + chg(q)
+        do dj = -1, 1
+          do di = -1, 1
+            ! the node of the whole grid, from 0; its block and its place in it
+            ii = modulo(blk(q)-1, nblk(1))*nbn + modulo(loc(q)-1, nbn) + di
+            jj = ((blk(q)-1)/nblk(1))*nbn + (loc(q)-1)/nbn + dj
+            if ( ii < 0 .or. ii >= nblk(1)*nbn .or. jj < 0 .or. jj >= nblk(2)*nbn ) cycle
+            ib = ii/nbn
+            jb = jj/nbn
+            b  = ib + jb*nblk(1) + 1
+            if ( tab(b) == 0 ) cycle
+            r = num( ii - ib*nbn + (jj - jb*nbn)*nbn + 1, tab(b) )
+            if ( r == 0 ) cycle
+            if ( seen(r) ) cycle
+            seen(r) = .true.
+            top = top + 1
+            todo(top) = r
+          enddo
+        enddo
+      enddo
+      ntouch = ntouch + max(-d, 0)
+      ngone  = ngone + max(d, 0)
+    enddo
+  end subroutine sum_groups
+
+
+  !> True where a node finite in both fields changed sign.
+  pure logical function turned ( a, b ) result ( t )
+    real(R8), intent(in) :: a, b
+    t = ( a > 0.0_R8 ) .neqv. ( b > 0.0_R8 )
+  end function turned
 
 
   pure logical function fin2 ( a, b ) result ( ok )
@@ -718,16 +913,16 @@ contains
   end subroutine Morph_LS_Checks_Spans
 
 
-  !> The events of a sub-step (module header): dchi from
+  !> The events of a sub-step (module header): ntouch and ngone from
   !> Morph_LS_Checks_Fluid; alive_prev and alive (2, nch) the two ends of
   !> each open chain at the start and the end of the sub-step (the nodes'
   !> alive); end_face (2, nch) the wall face at each end; stroke the
   !> accumulated stroke. Appended to events. Refused, events untouched:
   !> alive_prev not (2, nch), alive or end_face not of its shape
-  !> (MORPH_ERR_SHAPE); an end dead at the start and alive at the end, a
-  !> stroke not finite (MORPH_ERR_INPUT).
-  subroutine Morph_LS_Checks_Events ( dchi, alive_prev, alive, end_face, stroke, events, status )
-    integer(I4),              intent(in)    :: dchi
+  !> (MORPH_ERR_SHAPE); ntouch or ngone below 0, an end dead at the start and
+  !> alive at the end, a stroke not finite (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Events ( ntouch, ngone, alive_prev, alive, end_face, stroke, events, status )
+    integer(I4),              intent(in)    :: ntouch, ngone
     logical,                  intent(in)    :: alive_prev(:,:), alive(:,:)
     integer(I4),              intent(in)    :: end_face(:,:)
     real(R8),                 intent(in)    :: stroke
@@ -745,6 +940,11 @@ contains
       call status%fail ( MORPH_ERR_SHAPE, msg )
       return
     endif
+    if ( ntouch < 0 .or. ngone < 0 ) then
+      write(msg,'(A,I0,A,I0,A)') 'sub-step events: ', ntouch, ' walls that touched and ', ngone, ' islands gone (below 0)'
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
     if ( any( alive .and. .not. alive_prev ) ) then
       call status%fail ( MORPH_ERR_INPUT, 'sub-step events: an end dead at the start of the sub-step is alive at its end' )
       return
@@ -753,12 +953,13 @@ contains
       call status%fail ( MORPH_ERR_INPUT, 'sub-step events: the stroke is not finite' )
       return
     endif
-    if ( dchi < 0 ) then
-      write(msg,'(A,I0,A)') 'the fluid region joined: two walls became one (', -dchi, ' joined)'
-      call events%add ( MORPH_EV_FRONTS_MERGE, msg, count = -dchi, stroke = stroke )
-    else if ( dchi > 0 ) then
-      write(msg,'(A,I0,A)') 'the closed wall of an island of propellant burnt out (', dchi, ' gone)'
-      call events%add ( MORPH_EV_PATCH_CONSUMED, msg, count = dchi, stroke = stroke )
+    if ( ntouch > 0 ) then
+      write(msg,'(A,I0,A)') 'the fluid region joined: two walls became one (', ntouch, ' joined)'
+      call events%add ( MORPH_EV_FRONTS_MERGE, msg, count = ntouch, stroke = stroke )
+    endif
+    if ( ngone > 0 ) then
+      write(msg,'(A,I0,A)') 'the closed wall of an island of propellant burnt out (', ngone, ' gone)'
+      call events%add ( MORPH_EV_PATCH_CONSUMED, msg, face = 0, count = ngone, stroke = stroke )
     endif
     nd   = count( alive_prev .and. .not. alive )
     face = 0
