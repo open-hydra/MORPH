@@ -12,10 +12,18 @@
 !>     its span instead (both ways). Places, u, anchors, r0 and the counts
 !>     against the uniform spacings of the spans after the passing.
 !>     Two anchors on one chain: the second sees the span the first left.
-!>     Held anchors (hold): one neither passes nor unites where it would
-!>     without hold (the bits and counts of the step with merge off); of two
-!>     anchors that both pass without hold, no node crosses the held one and
-!>     the other passes as without hold.
+!>     Held nodes (hold): a held anchor neither passes nor unites where it
+!>     would without hold (the bits and counts of the step with merge off; a
+!>     reference of 0 kept); of two anchors that both pass without hold, no
+!>     node crosses the held one and the other passes as without hold. A held
+!>     node that is not an anchor: the passing that would go three nodes far
+!>     stops on it after one and after two, both ways (the bits of the step
+!>     whose reference passes one and two), and not again in the next step; one
+!>     that no passing reaches changes no bit. A union whose giver ends on a
+!>     held anchor, on a chain with sides of 1, 1/8 and 3 spacings: the last
+!>     node passes too, u and places by hand, both ways; with the giver's end
+!>     free it keeps its place. Two anchors that reach one held node from its
+!>     two sides: one stays there, the other unites with it.
 !>     The front moved by 1/64 (every node follows, the ends slide along
 !>     their planes) and by 1/32 (beyond 3 ds: the first Newton capped, the
 !>     inner nodes reach the front after the spread, in order, the ends
@@ -90,11 +98,15 @@
 !>     the suite compares byte for byte, compare them. Both anchors crossed
 !>     (windows of one node: every vertex turns by 22.5 degrees, a bend at the
 !>     first neighbour), d0 carried across the wrap. The anchor at position
-!>     0 held: no passing across the wrap (the bits of merge off).
+!>     0 held: no passing across the wrap (the bits of merge off); the node
+!>     after it held, and the last of the chain: a passing across the wrap
+!>     stops there (the bits of a reference that passes one). A union across
+!>     the wrap beside a held anchor: the last node passes too.
 !>   * The refusals of the start and of the step, each with its message, the
 !>     nodes and the counts untouched (h not finite and positive; a gather of
-!>     another spacing; one hold flag too many or too few; hold at a node that
-!>     is not an anchor: the first, the last, the one after a held anchor).
+!>     another spacing; one hold flag too many or too few; hold at an open
+!>     end: the first node, the last, both ends of a chain after a closed one
+!>     whose own first and last nodes are held).
 !> Tolerances: TOL = 1e-13 on the straight front, the rounding of the
 !> Catmull-Rom on linear data and of the spread's divisions (a few ulps of
 !> quantities near 1), and on the corner, the rounding of the bicubic of a
@@ -168,6 +180,9 @@ program test_morph_ls_nodes
   call hold_pass ()
   call hold_unite ()
   call hold_beside ()
+  call hold_reach ()
+  call hold_last ()
+  call hold_meet ()
   call crest_inert ()
   call step_refusals ()
   call build ( 3 )
@@ -342,12 +357,24 @@ contains
     integer(I4),            intent(in)  :: n, ka(:)
     type(morph_ls_nodes_t), intent(out) :: nodes
     real(R8),               intent(out) :: pp(2,2), pn(2,2)
-    real(R8)    :: x(2, n+1)
-    logical     :: anc(n+1)
     integer(I4) :: k
+    call chain_at ( [ (real(k, R8), k = 0, n) ], ka, nodes, pp, pn )
+  end subroutine line_at
+
+
+  !> line_at with the nodes at the distances s from XL, in units of 1/16.
+  subroutine chain_at ( s, ka, nodes, pp, pn )
+    real(R8),               intent(in)  :: s(0:)
+    integer(I4),            intent(in)  :: ka(:)
+    type(morph_ls_nodes_t), intent(out) :: nodes
+    real(R8),               intent(out) :: pp(2,2), pn(2,2)
+    real(R8)    :: x(2, size(s))
+    logical     :: anc(size(s))
+    integer(I4) :: k, n
     type(morph_status_t) :: st
+    n = size(s) - 1
     do k = 0, n
-      x(1,k+1) = XL + real(k, R8)*SP
+      x(1,k+1) = XL + s(k)*SP
       x(2,k+1) = YL
     enddo
     anc = .false.
@@ -356,9 +383,9 @@ contains
     if ( .not. st%ok() ) call check ( .false., 'a test chain: ' // trim(st%message) )
     pp(:,1) = [ XL, 0.0_R8 ]
     pn(:,1) = [ 1.0_R8, 0.0_R8 ]
-    pp(:,2) = [ XL + real(n, R8)*SP, 0.0_R8 ]
+    pp(:,2) = [ XL + s(n)*SP, 0.0_R8 ]
     pn(:,2) = [ -1.0_R8, 0.0_R8 ]
-  end subroutine line_at
+  end subroutine chain_at
 
 
   !> The places of an open chain on the straight front: the span before the
@@ -781,6 +808,165 @@ contains
                  .and. nodes%anchor(10) .and. nodes%r0(5) == 0.5_R8, &
                  'the first anchor held: it stays where it is, the second passes one node forward' )
   end subroutine hold_beside
+
+
+  !> 4 + 4 sides with a held node that is not an anchor. Where three nodes
+  !> would pass (r0 = 0.1 as in pass_several; r0 = 10 backward: R/r0 0.1,
+  !> 1/6, 0.3 against gB 3/5, 5/9, 3/7, then 0.7 > 7/16) the passing stops on
+  !> it, after one node or two: the bits and counts of the step without hold
+  !> whose r0 passes as many (1/2 and 1/5 forward; 2 and 5 backward). Held
+  !> nodes no passing reaches (positions 1 and 7, one node passes): the step
+  !> without hold. The next step: the anchor stays, r0 = 0.01 passes nothing.
+  !> A held anchor with r0 = 0 keeps it (quiet's, without hold, takes R).
+  subroutine hold_reach ()
+    integer(I4),       parameter :: KH(4) = [ 5, 6, 3, 2 ]
+    integer(I4),       parameter :: NP(4) = [ 1, 2, 1, 2 ]
+    real(R8),          parameter :: RH(4) = [ 0.1_R8, 0.1_R8, 10.0_R8, 10.0_R8 ]
+    real(R8),          parameter :: RF(4) = [ 0.5_R8, 0.2_R8, 2.0_R8, 5.0_R8 ]
+    character(len=30), parameter :: AT(4) = [ character(len=30) :: 'one node forward', 'two nodes forward', &
+                                              'one node backward', 'two nodes backward' ]
+    type(morph_ls_nodes_t) :: nodes, ref
+    type(morph_ls_nodes_count_t) :: cnt, cref
+    type(morph_status_t) :: st, sref
+    real(R8)    :: pp(2,2), pn(2,2)
+    logical     :: hold(9)
+    integer(I4) :: q
+    do q = 1, 4
+      call line ( 8, 4, ref, pp, pn )
+      nodes = ref
+      ref%r0(5)   = RF(q)
+      nodes%r0(5) = RH(q)
+      cref = morph_ls_nodes_count_t()
+      cnt  = morph_ls_nodes_count_t()
+      call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .true., cref, sref, plane_p=pp, plane_n=pn )
+      hold = .false.
+      hold(KH(q)+1) = .true.
+      call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+      call check ( st%ok() .and. sref%ok() .and. cnt%passed == NP(q) .and. one_anchor(nodes, KH(q)) &
+                   .and. same_nodes(nodes, ref) .and. same_counts(cnt, cref), &
+                   'a held node that is not an anchor: the passing stops on it, ' // trim(AT(q)) )
+    enddo
+    call line ( 8, 4, ref, pp, pn )
+    ref%r0(5) = 0.5_R8
+    nodes = ref
+    cref  = morph_ls_nodes_count_t()
+    cnt   = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .true., cref, sref, plane_p=pp, plane_n=pn )
+    hold = .false.
+    hold([ 2, 8 ]) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. sref%ok() .and. cnt%passed == 1 .and. same_nodes(nodes, ref) .and. same_counts(cnt, cref), &
+                 'held nodes that no passing reaches: the bits and counts of the step without hold' )
+    call line ( 8, 4, nodes, pp, pn )
+    nodes%r0(5) = 0.1_R8
+    hold = .false.
+    hold(6) = .true.
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    nodes%r0(6) = 0.01_R8
+    ref  = nodes
+    cref = cnt
+    call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .false., cref, sref, plane_p=pp, plane_n=pn )
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. sref%ok() .and. cnt%passed == 1 .and. one_anchor(nodes, 5) &
+                 .and. same_nodes(nodes, ref) .and. same_counts(cnt, cref), &
+                 'the step after: the anchor stays on the held node it reached (the bits of merge off)' )
+    call line ( 8, 4, nodes, pp, pn )
+    nodes%r0(5) = 0.0_R8
+    hold = .false.
+    hold(5) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. one_anchor(nodes, 4) .and. nodes%r0(5) == 0.0_R8, 'a held anchor keeps a reference of 0' )
+  end subroutine hold_reach
+
+
+  !> A union whose giver ends on a held anchor. Nodes at 0, 1, 2, 3, 3 + 1/8,
+  !> 4 + 1/8, 7 + 1/8 spacings, anchors at positions 3 (held) and 4, r0 = 1 at
+  !> 4: R = 1/8 < gB = 1/3, a giver of one side. The anchor at 4 goes and its
+  !> node passes too: u of the span after it, 1/4, taken on three sides is 1/6
+  !> and 1/2, of a length of 4 + 1/8 from the held node. The mirror chain,
+  !> anchors at 2 (goes: R = 8 > 1/gA = 3) and 3 (held): 1/2 and 5/6 of the
+  !> length from the first node. Without hold, and with hold at the other end
+  !> of the span that receives (an anchor at 6): the node stays 1/8 from the
+  !> anchor.
+  subroutine hold_last ()
+    type(morph_ls_nodes_t) :: start, nodes, ref
+    type(morph_ls_nodes_count_t) :: cnt, cref
+    type(morph_status_t) :: st, sref
+    real(R8) :: pp(2,2), pn(2,2)
+    logical  :: hold(7), hold8(8)
+    call chain_at ( [ 0.0_R8, 1.0_R8, 2.0_R8, 3.0_R8, 3.125_R8, 4.125_R8, 7.125_R8 ], [ 3, 4 ], start, pp, pn )
+    start%r0(5) = 1.0_R8
+    nodes = start
+    hold = .false.
+    hold(4) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 3) &
+                 .and. nodes%r0(4) == start%r0(4) .and. nodes%r0(5) == 0.0_R8, &
+                 'a union beside a held anchor: the other anchor goes, the held one stays with its r0' )
+    call check ( all(abs(nodes%u(5:6) - [ 1.0_R8/6.0_R8, 0.5_R8 ]) <= TOL) &
+                 .and. all(abs(nodes%x(1,5:6) - (XL + SP*(3.0_R8 + 4.125_R8*[ 1.0_R8/6.0_R8, 0.5_R8 ]))) <= TOL) &
+                 .and. all(abs(nodes%x(2,:) - YL) <= TOL) &
+                 .and. all(abs(nodes%x(1,[ 1, 2, 3, 4, 7 ]) - start%x(1,[ 1, 2, 3, 4, 7 ])) <= TOL), &
+                 'a union beside a held anchor: the last node passes too, the span after it on one side more' )
+    nodes = start
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
+    call check ( st%ok() .and. cnt%merged == 1 .and. one_anchor(nodes, 3) &
+                 .and. abs(nodes%u(5) - 0.125_R8/4.125_R8) <= TOL .and. all(abs(nodes%x - start%x) <= TOL), &
+                 'the same union without hold: every node keeps its place' )
+    call chain_at ( [ 0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8, 5.125_R8, 6.125_R8, 7.125_R8 ], [ 2, 3 ], start, pp, pn )
+    start%r0(3) = 1.0_R8
+    nodes = start
+    hold = .false.
+    hold(4) = .true.
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 3) &
+                 .and. all(abs(nodes%u(2:3) - [ 0.5_R8, 5.0_R8/6.0_R8 ]) <= TOL) &
+                 .and. all(abs(nodes%x(1,2:3) - (XL + SP*4.125_R8*[ 0.5_R8, 5.0_R8/6.0_R8 ])) <= TOL) &
+                 .and. all(abs(nodes%x(1,[ 1, 4, 5, 6, 7 ]) - start%x(1,[ 1, 4, 5, 6, 7 ])) <= TOL), &
+                 'a union beside a held anchor, the giver after the one that goes: the last node passes too' )
+    call chain_at ( [ 0.0_R8, 1.0_R8, 2.0_R8, 3.0_R8, 3.125_R8, 4.125_R8, 7.125_R8, 7.5_R8 ], [ 3, 4, 6 ], ref, pp, pn )
+    ref%r0(5) = 1.0_R8
+    nodes = ref
+    cnt   = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .true., cref, sref, plane_p=pp, plane_n=pn )
+    hold8 = .false.
+    hold8(7) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold8 )
+    call check ( st%ok() .and. sref%ok() .and. cnt%merged == 1 .and. same_nodes(nodes, ref) .and. same_counts(cnt, cref), &
+                 'a union with the other end of the receiving span held: the bits and counts of the step without hold' )
+  end subroutine hold_last
+
+
+  !> 10 sides, anchors at positions 3 (r0 = 0.1) and 7 (r0 = 10), the node at
+  !> 5 held. The first passes two nodes and stops on it; the second then has 2
+  !> and 3 sides, R/r0 = 0.2 < gB = 3/8, passes one and has one side left
+  !> (R/r0 = 8/15 > gB = 2/5). The next step, its r0 set to 20: R/r0 = 4/15, it
+  !> unites with the held one: 5 sides of 3/5 spacing and 5 of 7/5.
+  subroutine hold_meet ()
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    real(R8) :: pp(2,2), pn(2,2)
+    logical  :: hold(11)
+    call line_at ( 10, [ 3, 7 ], nodes, pp, pn )
+    nodes%r0(4) = 0.1_R8
+    nodes%r0(8) = 10.0_R8
+    hold = .false.
+    hold(6) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. cnt%passed == 3 .and. cnt%merged == 0 .and. count(nodes%anchor) == 2 &
+                 .and. nodes%anchor(6) .and. nodes%anchor(7) .and. abs(nodes%r0(6) - 0.3_R8) <= TOL &
+                 .and. abs(nodes%r0(7) - 16.0_R8/3.0_R8) <= TOL, &
+                 'two anchors about a held node: the first stops on it, the second stops one side before it' )
+    nodes%r0(7) = 20.0_R8
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
+    call check ( st%ok() .and. cnt%passed == 3 .and. cnt%merged == 1 .and. one_anchor(nodes, 5) &
+                 .and. places(nodes, 5, 3.0_R8*SP, 7.0_R8*SP), &
+                 'two anchors about a held node, the next step: the second unites with the first, the sides after it even' )
+  end subroutine hold_meet
 
 
   !> 8 sides, the anchor at position 4 inert (set by hand), kp set to a
@@ -1483,8 +1669,9 @@ contains
     type(morph_status_t) :: st
     type(morph_ls_front_t) :: empty, small
     type(morph_aabb_t)     :: notree, smalltree
-    real(R8) :: pp(2,2), pn(2,2), bad(2,2)
-    logical  :: hold8(8), hold9(9), hold10(10)
+    type(morph_ls_nodes_t) :: two, two0
+    real(R8) :: pp(2,2), pn(2,2), bad(2,2), x12(2,12)
+    logical  :: hold8(8), hold9(9), hold10(10), hold12(12), ok
     call line ( 8, 4, ref, pp, pn )
     cnt%passed = 7
     call blank ( nodes )
@@ -1511,22 +1698,30 @@ contains
     hold9 = .false.
     hold9(1) = .true.
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold9 )
-    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: node 1 held, not an anchor') &
+    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: hold at an open end of chain 1') &
                  .and. same_nodes(nodes, ref) .and. same_counts(cnt, morph_ls_nodes_count_t(passed=7)), &
-                 'step refused: the first node held, not an anchor' )
+                 'step refused: hold at the first node, an open end' )
     hold9 = .false.
-    hold9(9) = .true.
+    hold9([ 5, 9 ]) = .true.                       ! the anchor, held: accepted
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold9 )
-    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: node 9 held, not an anchor') &
+    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: hold at an open end of chain 1') &
                  .and. same_nodes(nodes, ref) .and. same_counts(cnt, morph_ls_nodes_count_t(passed=7)), &
-                 'step refused: the last node held, not an anchor' )
-    hold9 = .false.
-    hold9(5) = .true.                              ! the anchor, held: accepted
-    hold9(6) = .true.
-    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold9 )
-    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: node 6 held, not an anchor') &
-                 .and. same_nodes(nodes, ref) .and. same_counts(cnt, morph_ls_nodes_count_t(passed=7)), &
-                 'step refused: the node after a held anchor held, not an anchor' )
+                 'step refused: hold at the last node, an open end' )
+    x12(:,1:3)  = reshape( [ 0.0_R8, 0.0_R8, H, 0.0_R8, 0.0_R8, H ], [ 2, 3 ] )    ! a closed chain, then ref's
+    x12(:,4:12) = ref%x
+    call Morph_LS_Nodes_Init ( two, x12, [ 1, 4, 13 ], [ .true., .false. ], [ .false., .false., .false., ref%anchor ], H, st )
+    two0   = two
+    hold12 = .false.
+    hold12([ 1, 3, 4 ]) = .true.
+    call Morph_LS_Nodes_Step ( two, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold12 )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: hold at an open end of chain 2') &
+         .and. same_nodes(two, two0) .and. same_counts(cnt, morph_ls_nodes_count_t(passed=7))
+    hold12 = .false.
+    hold12([ 1, 3, 12 ]) = .true.
+    call Morph_LS_Nodes_Step ( two, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold12 )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'wall nodes: hold at an open end of chain 2') &
+                 .and. same_nodes(two, two0) .and. same_counts(cnt, morph_ls_nodes_count_t(passed=7)), &
+                 'step refused: hold at the first node of a second chain, at its last, after a closed chain held at its own' )
     bad = pp
     bad(1,2) = QNAN
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=bad, plane_n=pn )
@@ -1629,18 +1824,62 @@ contains
     type(morph_ls_nodes_t) :: nodes, ref
     type(morph_ls_nodes_count_t) :: cnt, cref
     type(morph_status_t) :: st, sref
-    logical :: hold(16)
+    logical     :: hold(17), anc(16)                  ! 17: an index not brought back into the chain reads .false.
+    real(R8)    :: x(2,16), a
+    integer(I4) :: k
     call closed_ring ( ref )
     nodes = ref
     call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .false., cref, sref )
     hold = .false.
     hold(1) = .true.
-    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, hold=hold )
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, hold=hold(1:16) )
     call check ( st%ok() .and. cnt%passed == 0 .and. cnt%merged == 0 .and. count(nodes%anchor) == 2 &
                  .and. nodes%anchor(1) .and. nodes%anchor(5) .and. nodes%r0(1) == 0.5_R8, &
                  'closed chain: the anchor at the wrap held, no passing' )
     call check ( sref%ok() .and. same_nodes(nodes, ref) .and. same_counts(cnt, cref), &
                  'closed chain, the anchor at the wrap held: the bits and counts of the step with merge off' )
+    ! the node after it held, r0 = 0.1 (three would pass): the step of r0 = 1/2, one node (closed_wrap)
+    call closed_ring ( ref )
+    nodes = ref
+    nodes%r0(1) = 0.1_R8
+    cref = morph_ls_nodes_count_t()
+    cnt  = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .true., cref, sref )
+    hold = .false.
+    hold(2) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, hold=hold(1:16) )
+    call check ( st%ok() .and. sref%ok() .and. cnt%passed == 1 .and. nodes%anchor(2) .and. same_nodes(nodes, ref) &
+                 .and. same_counts(cnt, cref), 'closed chain: a passing forward across the wrap stops on a held node' )
+    ! the chain's last node held, r0 = 10: the step of r0 = 3/2, one node backward (R/r0 2/3 < 11/15, then 10/11 > 25/33)
+    call closed_ring ( ref )
+    nodes = ref
+    ref%r0(1)   = 1.5_R8
+    nodes%r0(1) = 10.0_R8
+    cref = morph_ls_nodes_count_t()
+    cnt  = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( ref, gath, front, tree, DS, .true., cref, sref )
+    hold = .false.
+    hold(16) = .true.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, hold=hold(1:16) )
+    call check ( st%ok() .and. sref%ok() .and. cnt%passed == 1 .and. nodes%anchor(16) .and. same_nodes(nodes, ref) &
+                 .and. same_counts(cnt, cref), 'closed chain: a passing backward across the wrap stops on the held last node' )
+    ! anchors at 0 (held) and 15, 15 even sides on 15.9/16 of the circle and a last one 0.095 of each (r0 = 1 there,
+    ! 1/gA = 32/15): a giver of one side that ends on the held node across the wrap, the last node passes too
+    do k = 0, 15
+      a = 2.0_R8*PI*(15.9_R8/16.0_R8)*real(k, R8)/15.0_R8
+      x(:,k+1) = [ CX + RC*cos(a), CY + RC*sin(a) ]
+    enddo
+    anc = .false.
+    anc([ 1, 16 ]) = .true.
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 17 ], [ .true. ], anc, H, st )
+    nodes%r0(16) = 1.0_R8
+    hold = .false.
+    hold(1) = .true.
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, hold=hold(1:16) )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 0) &
+                 .and. all(abs(nodes%u - [ (real(k, R8)/16.0_R8, k = 0, 15) ]) <= TOLC), &
+                 'closed chain: a union across the wrap beside a held anchor, the last node passes too' )
   end subroutine hold_wrap
 
 

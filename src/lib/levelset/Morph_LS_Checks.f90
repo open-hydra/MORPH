@@ -53,8 +53,11 @@
 !> the trapezoid, second order in the stroke of the sub-step.
 !>
 !> THE SPANS NEXT TO THE HELD ANCHORS (Morph_LS_Checks_Spans): a caller
-!> holds the anchors at the corners of its mesh blocks (hold in
-!> Morph_LS_Nodes_Step: no node passes across them). The spans of a chain:
+!> holds the corners of its mesh blocks (hold in Morph_LS_Nodes_Step: an
+!> anchor on a held node stays on it). A held node that is not an anchor
+!> bounds no span: the passings keep the spacing of the span it lies in,
+!> until an anchor reaches it. The length of a span is read, not its single
+!> sides: the wall nodes keep their proportions. The spans of a chain:
 !> an open chain's from its first node to its first anchor, from anchor to
 !> anchor and from its last anchor to its last node; a closed chain's from
 !> anchor to anchor, the last across the chain's start; none in a closed
@@ -591,13 +594,13 @@ contains
   !> header): x (2, nn) the wall nodes' places, x_ref (2, nn) their places
   !> at the start or at the last remeshing, first (nch + 1) and closed (nch)
   !> the chains as Morph_LS_Nodes_Init takes them, anchor and hold (nn) the
-  !> anchors and the held ones as Morph_LS_Nodes_Step takes them, stroke the
+  !> anchors and the held nodes as Morph_LS_Nodes_Step takes them, stroke the
   !> accumulated stroke. Appended to events. Refused, events untouched: x or
   !> x_ref not (2, nn) both, first not nch + 1 values, anchor or hold not
   !> one per node (MORPH_ERR_SHAPE); no chain, chains that do not cover
   !> 1..nn in order, an open chain of fewer than 2 nodes or a closed one of
-  !> fewer than 3, an anchor at an open chain's end, hold at a node that is
-  !> not an anchor, a place not finite, a stroke not finite (MORPH_ERR_INPUT).
+  !> fewer than 3, an anchor or hold at an open chain's end, a place not
+  !> finite, a stroke not finite (MORPH_ERR_INPUT).
   subroutine Morph_LS_Checks_Spans ( x, x_ref, first, closed, anchor, hold, stroke, events, status )
     real(R8),                 intent(in)    :: x(:,:), x_ref(:,:)
     integer(I4),              intent(in)    :: first(:)
@@ -645,13 +648,11 @@ contains
           call status%fail ( MORPH_ERR_INPUT, msg )
           return
         endif
-      endif
-    enddo
-    do k = 1, nn
-      if ( hold(k) .and. .not. anchor(k) ) then
-        write(msg,'(A,I0,A)') 'block-edge spans: node ', k, ' held, not an anchor'
-        call status%fail ( MORPH_ERR_INPUT, msg )
-        return
+        if ( hold(first(c)) .or. hold(first(c+1)-1) ) then
+          write(msg,'(A,I0,A)') 'block-edge spans: hold at an open end of chain ', c, ''
+          call status%fail ( MORPH_ERR_INPUT, msg )
+          return
+        endif
       endif
     enddo
     if ( .not. ( all( abs(x) <= huge(1.0_R8) ) .and. all( abs(x_ref) <= huge(1.0_R8) ) ) ) then

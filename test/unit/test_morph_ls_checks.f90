@@ -27,7 +27,8 @@
 !>     quarter of its reference length gives no event, the double below
 !>     gives one; the span across a closed chain's start, its face; two
 !>     chains (the faces counted across them); a span collapsed with no held
-!>     end, a closed chain without anchors: none; every refusal.
+!>     end, a closed chain without anchors, its nodes held or not: none; a
+!>     held node that is not an anchor bounds no span; every refusal.
 !>   * 2 to 4 simulated ranks: the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
 !> so.
@@ -884,6 +885,13 @@ contains
     hq = .false.
     call Morph_LS_Checks_Spans ( q, qr, [1, 7], [.true.], aq, hq, 1.0_R8, ev, st )
     call check ( st%ok() .and. ev%n == 0, 'spans: a closed chain without anchors has no span' )
+    hq = .true.
+    q  = 0.125_R8*qr                                  ! round at 1/8 of its reference length, every node held
+    call Morph_LS_Checks_Spans ( q, qr, [1, 7], [.true.], aq, hq, 1.0_R8, ev, st )
+    call check ( st%ok() .and. ev%n == 0, 'spans: a closed chain without anchors, shrunk, every node held: no span' )
+    q  = qr
+    q(:,6) = [ 1.9375_R8, 1.0_R8 ]
+    q(:,1) = [ 1.9375_R8, 0.0_R8 ]
 
     ! two chains: the open one of 3 nodes (2 sides), then the closed one: its span from 5 is face 2 + 5
     wr(:,1:3) = reshape( [ 0.0_R8, 4.0_R8,  1.0_R8, 4.0_R8,  2.0_R8, 4.0_R8 ], [2,3] )
@@ -909,7 +917,7 @@ contains
     type(morph_event_list_t) :: ev
     type(morph_status_t) :: st
     real(R8) :: xr(2,5), x(2,5), qr(2,6), q(2,6), cr(2,4), tr(2,15), t(2,15)
-    logical  :: an(5), ho(5), aq(6), hq(6), at(15), ht(15)
+    logical  :: an(5), ho(5), aq(6), hq(6), at(15), ht(15), ok
 
     xr = reshape( [ 0.0_R8, 0.0_R8,  0.5_R8, 0.0_R8,  1.0_R8, 0.0_R8,  1.5_R8, 0.0_R8,  2.0_R8, 0.0_R8 ], [2,5] )
     qr = reshape( [ 0.0_R8, 0.0_R8,  2.0_R8, 0.0_R8,  4.0_R8, 0.0_R8,  4.0_R8, 1.0_R8,  2.0_R8, 1.0_R8, &
@@ -979,6 +987,20 @@ contains
     call Morph_LS_Checks_Spans ( q, qr, [1, 7], [.true.], aq, hq, 1.0_R8, ev, st )
     call check ( st%ok() .and. ev%n == 1 .and. ev%ev(1)%count == 1 .and. ev%ev(1)%face == 1, &
                  'spans: a closed chain whose first node is an anchor, its first span from there' )
+    call ev%clear()
+
+    ! the span 1..3 at 1/8 of its reference length, the node 2 inside it held and not an anchor: it bounds no span
+    x  = xr
+    x(1,1:3) = [ 0.0_R8, 0.0625_R8, 0.125_R8 ]
+    an = [ .false., .false., .true., .false., .false. ]
+    ho = [ .false., .true., .false., .false., .false. ]
+    call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 1.0_R8, ev, st )
+    ok = st%ok() .and. ev%n == 0
+    call ev%clear()
+    ho = [ .false., .true., .true., .true., .false. ]
+    call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 1.0_R8, ev, st )
+    call check ( ok .and. st%ok() .and. ev%n == 1 .and. ev%ev(1)%count == 1 .and. ev%ev(1)%face == 1, &
+                 'spans: a held node that is not an anchor bounds no span: no event of its own, the held anchor''s one' )
     call ev%clear()
   end subroutine spans_more
 
@@ -1056,8 +1078,8 @@ contains
   subroutine refusals_spans ()
     type(morph_event_list_t) :: ev
     type(morph_status_t) :: st
-    real(R8) :: xr(2,5), x(2,5), x0(2,5), x3(3,5)
-    logical  :: an(5), ho(5), ok
+    real(R8) :: xr(2,5), x(2,5), x0(2,5), x3(3,5), tr(2,8), t(2,8)
+    logical  :: an(5), ho(5), ht(8), ok
 
     xr = reshape( [ 0.0_R8, 0.0_R8,  0.5_R8, 0.0_R8,  1.0_R8, 0.0_R8,  1.5_R8, 0.0_R8,  2.0_R8, 0.0_R8 ], [2,5] )
     x0 = xr
@@ -1116,12 +1138,6 @@ contains
                  .and. ev%n == 1, 'spans refused: an anchor at an open chain''s first node, at its last' )
     an(5) = .false.
 
-    ho(2) = .true.
-    call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 0.0_R8, ev, st )
-    call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'node 2 held, not an anchor') .and. ev%n == 1, &
-                 'spans refused: hold at a node that is not an anchor' )
-    ho(2) = .false.
-
     x(2,4) = QNAN
     call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 0.0_R8, ev, st )
     ok = st%code == MORPH_ERR_INPUT .and. says(st, 'not finite') .and. ev%n == 1
@@ -1138,13 +1154,31 @@ contains
 
     ho(1) = .true.
     call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 0.0_R8, ev, st )
-    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'node 1 held, not an anchor') .and. ev%n == 1
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'hold at an open end of chain 1') .and. ev%n == 1
     ho(1) = .false.
     ho(5) = .true.
     call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, 0.0_R8, ev, st )
-    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'node 5 held, not an anchor') .and. ev%n == 1, &
-                 'spans refused: hold at the first node and at the last, neither an anchor' )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'hold at an open end of chain 1') .and. ev%n == 1, &
+                 'spans refused: hold at an open chain''s first node, at its last' )
     ho(5) = .false.
+    tr(:,1:3) = reshape( [ 5.0_R8, 0.0_R8,  6.0_R8, 0.0_R8,  5.0_R8, 1.0_R8 ], [2,3] )   ! a closed chain held at its
+    tr(:,4:8) = xr                                                                       ! ends, then the open one
+    t         = tr
+    t(:,4:8)  = x
+    ht = [ .true., .false., .true., ho ]
+    ht(4) = .true.
+    call Morph_LS_Checks_Spans ( t, tr, [1, 4, 9], [.true., .false.], [ .false., .false., .false., an ], ht, 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'hold at an open end of chain 2') .and. ev%n == 1
+    ht(4) = .false.
+    ht(8) = .true.
+    call Morph_LS_Checks_Spans ( t, tr, [1, 4, 9], [.true., .false.], [ .false., .false., .false., an ], ht, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'hold at an open end of chain 2') .and. ev%n == 1
+    ht(8) = .false.
+    call Morph_LS_Checks_Spans ( t, tr, [1, 4, 9], [.true., .false.], [ .false., .false., .false., an ], ht, 0.0_R8, ev, st )
+    call check ( ok .and. st%ok() .and. ev%n == 2, 'spans refused: hold at the ends of an open chain after a closed one, ' // &
+                 'the closed one''s first and last nodes held: not refused' )
+    call ev%clear()
+    call ev%add ( MORPH_EV_THIN, 'already there' )
     call Morph_LS_Checks_Spans ( x, xr, [1, 6], [.false.], an, ho, -PINF, ev, st )
     call check ( st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1, 'spans refused: a stroke of -Inf' )
     an = .false.                                      ! any anchor here would be an open end of chain 2 (4..2)

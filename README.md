@@ -720,11 +720,15 @@ in the band, in one direction in a step; the anchor stays where it is on the wal
 to the next node in the chain, the nodes passed go to its place, both spans resample their u on the
 new number of sides (the old u interpolated at k n/n', so a span keeps its shape) and are spread
 again, and r0 becomes the new ratio. Where the span that would give a node has one side left, the
-anchor goes instead and the two spans become one, every node keeping its place (counted, merged).
-The order is the chain's, anchor after anchor. An anchor the caller holds (hold, an optional flag per
-node, such as the corners of its mesh blocks) neither passes nor unites: no node crosses it, and it stays
-an anchor. Hold at a node that is not an anchor is refused: a passing stays inside its span, so no anchor
-reaches a held node. Nothing here talks to another rank: with the same gather (and the same hold) every
+anchor goes instead and the two spans become one, every node keeping its place (counted, merged; beside a
+held node its last node passes, below).
+The order is the chain's, anchor after anchor. The caller may hold nodes (hold, an optional flag per
+node, such as the corners of its mesh blocks; refused at an open end). An anchor on a held node stays on
+it: no node crosses it and no union removes it. A held node that is not an anchor moves with its span like
+the others, until a passing brings an anchor onto it: the passing stops there. Where the span of one side
+whose anchor goes ends on a held node, the last node passes too: the other span, resampled on one side
+more, is spread over both. Left at its place, that node would stay a sliver away from the held one, which
+no node crosses. Nothing here talks to another rank: with the same gather (and the same hold) every
 rank moves the nodes to the same bits; each node is computed on its own within a step, so they do not
 depend on the threads.
 
@@ -759,11 +763,13 @@ front runs out after 18 steps (the 9 steps after it refused, the nodes unchanged
 their sides turn. Three more hold anchors: the slotted grain with both its anchors held (no node passed;
 at every step the bits and counts of its run without the passing) and the stepped grain with one of its
 three anchors held, then another (207 and 315 nodes passed at the others, one union each); the held
-anchors stay anchors at every step. In all 4056 crossings of the 16 cases, none refused. The branches no
-case reaches (a side of length
-zero or a chain turning back at the start, d0 none, turned or zero, lines nearly parallel, a crossing
-beyond the gate, the near nodes stopped at a bend or taken by a nearer anchor, the foot refused) are
-the test's.
+anchors stay anchors at every step. Fourteen more hold other nodes, 25 in all, 2 of them anchors at the start:
+five cases of the slotted grain, three of the stepped one, four of the trapezoids, two of the strip. A
+passing stops on a held node 19 times, in 12 of the 14, and at 4 unions the last node passes too
+(one from the span before the anchor, three from the span after it). In all 7475 crossings of these 30
+cases, none refused. The branches no case reaches (a side of length zero or a chain turning back at the
+start, d0 none, turned or zero, lines nearly parallel, a crossing beyond the gate, the near nodes stopped
+at a bend or taken by a nearer anchor, the foot refused) are the test's.
 
 The test checks, on straight fronts with dyadic coordinates between two planes, on products of lines
 (the bicubic exact: a corner of the solid moving along its bisector, a pillar, a step), on lines that
@@ -776,7 +782,12 @@ giver has one side, and no union in that step; the union of a span of one side, 
 anchor, with the d0 and the bends it passes; two anchors on a chain (the second sees the span the
 first left; 6h apart, their windows empty); anchors held (one that would pass, and one that would unite,
 stays where it is: the bits and counts of the step with the passing off; of two anchors that both pass,
-the one held stays while the other passes); an inert anchor; the front moved by less and by more than
+the one held stays while the other passes); held nodes that are not anchors (a passing that stops on one
+after one node and after two, each way, with the bits of the step whose ratio asks for no more, and passes
+nothing in the next; held nodes it does not reach change no bit; two anchors about one, the first stops on
+it and the second unites with it a step later); a union beside a held node, each way (u and the places by
+hand; held at the far end of the span that receives, it changes no bit); an inert anchor; the front moved
+by less and by more than
 3 ds (capped, the ends consumed); at the corner the crossing, kp, the feet, the gate, an empty window,
 the line along d0, d0 turned and zero, the least-squares line, a plane that cuts the crossing (the
 foot refused), a capped anchor; lines turning by 0.4476, 0.4500023 and 0.4547 degrees (refused,
@@ -784,26 +795,28 @@ crossed, crossed); a window ending 3h before a convex bend, a node within 3h of 
 window across a turn under the threshold, a node past a concave bend; a closed chain whose anchor
 passes a node across the chain's start, both anchors crossed, the bits of its places, u and r0 after
 the step printed folded, so the 1- and 8-thread outputs compare them, and held, that anchor passing
-nothing (the bits of the step with the passing off); each refusal of the start and of the step with its
+nothing (the bits of the step with the passing off), and, across that start too, a passing that stops on a
+held node, each way, and a union beside one; each refusal of the start and of the step with its
 message, the nodes and the counts untouched (among them h not finite and positive, a gather of another
-spacing, one hold flag too many or too few, hold at a node that is not an anchor: the first, the last,
-the one after a held anchor). Measured with gfortran 13.3 on aarch64, with the release flags and with
-the bounds checked: its 121 checks pass at 1 and 8 threads, with the same output.
+spacing, one hold flag too many or too few, hold at an open end: the first node, the last, each end of an
+open chain after a closed one held at its own). Measured with gfortran 13.3 on aarch64, with the release
+flags and with the bounds checked: its 138 checks pass at 1 and 8 threads, with the same output.
 
-Each of the 121 fails under at least one of 222 deliberate changes of the module (85 of them written
-before the crests, 21 for hold). The test catches 211: 209 with a failed check, 2 by a crash (the casing
+Each of the 138 fails under at least one of 249 deliberate changes of the module (85 of them written
+before the crests, 48 for hold). The test catches 238: 235 with a failed check, 3 by a crash (the casing
 empty, not refused: the nearest segment of a casing with none is then read, and a change of the refusal's
-message fails its check; hold read without asking whether the caller passed it: the step reads an absent
+message fails its check; hold read without asking whether the caller passed it, in a passing and in a
+union: the step reads an absent
 argument). The far end of a span across a closed chain's start taken without the chain's length (the
 span has -12 sides, and its resampling writes outside an empty array) fails a check here; where that
-write lands depends on the build, and other builds crashed. Among the 209, 2 of the 5 that drop a
-variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: the capped
-flag shared, caught in 3 and 6 runs of 20 in two rounds (3, 8 and 3 in three rounds before hold), and
-the first loop's counts not reduced (the capped one), in 18 and 13 (15, 16 and 18). The 11 others pass
+write lands depends on the build, and other builds crashed. Among the 235, 2 of the 5 that drop a
+variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: in the six
+rounds up to this text, the capped flag shared is caught in 3, 8, 3, 3, 6 and 7 runs of 20, and the
+first loop's counts not reduced (the capped one) in 15, 16, 18, 18, 13 and 17. The 11 others pass
 the whole suite and the guards
 (`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
 among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
-missed nodes not reduced (no node of the test misses, in any of its 45 steps); the inert nodes (no node
+missed nodes not reduced (no node of the test misses, in any of its 71 steps); the inert nodes (no node
 of the test is inert: where one lies on a body, phi there is never above 1e-3 h; the emulation above
 catches it on the stepped grain); the ban on turning back within a step (in the test the condition for
 turning back never holds, and the emulation's cases pass without the ban); the last anchor of an open
@@ -834,13 +847,15 @@ threads. `Morph_LS_Checks_Swept` gives the volume the burning wall faces swept (
 at the start and the end of the sub-step), and `Morph_LS_Checks_Events` the events: FRONTS_MERGE for dchi < 0,
 PATCH_CONSUMED for dchi > 0 and for each sub-step in which ends of open chains lose their root. The two
 volumes are a balance for the caller and give no event. `Morph_LS_Checks_Spans` gives SPAN_BLOCKEDGE when a
-span next to a held anchor has collapsed. A caller holds the anchors at the corners of its mesh blocks (hold
-of the wall nodes' step: no node crosses them). The spans run from anchor to anchor (an open chain's also from
-its first node and to its last, a closed chain's last one across its start); one with a held end has
+span next to a held anchor has collapsed. A caller holds the corners of its mesh blocks (hold of the wall
+nodes' step: an anchor on a held node stays on it). The spans run from anchor to anchor (an open chain's
+also from its first node and to its last, a closed chain's last one across its start). A held node that is
+not an anchor bounds none: it lies inside a span, where the passings keep the spacing. A span with a held
+anchor at an end has
 collapsed when the sum of its sides' lengths falls below a quarter of the same sides' sum at the reference
 places (the start, or the last remeshing). One event counts them, its face the first side of the first, in
 the order of the swept volume's sides. It is a state: each sub-step that ends with a span collapsed gives
-it, an event that stops the call. The test (90 checks) checks the index against a
+it, an event that stops the call. The test (92 checks) checks the index against a
 labelling of the nodes written in it and against each case's value: regions that join (across the east and the
 north side of a block), a ring that closes, an island that burns out, the two at once (they cancel), saddles
 joined and split both ways and at a centre of exactly 0, a node whose four cells have a centre above 0 and are
@@ -853,11 +868,12 @@ volumes to the bit in the plane on dyadic fronts, on saddles symmetric or not an
 from their triangles, by hand), and within the rounding in the meridian plane; and the swept volume (a slanted
 side at its mean radius too), the events, the spans (a quarter exactly gives no event and the double below it
 one; held at either end, across a closed chain's start, after chains of both kinds, both of a closed chain,
-the last of an open chain, of one side, each against its own reference), each refusal (an exchange that
+the last of an open chain, of one side, each against its own reference; none from a held node that is not an
+anchor, nor in a closed chain without anchors, every node held), each refusal (an exchange that
 fails at each of its calls in turn
 too, and on two simulated ranks a refusal on one rank, taken by both), 2 to 4 simulated ranks. Measured with
 gfortran 13.3 on aarch64, with the release flags and with the bounds checked, its checks pass at 1 and 8
-threads with the same output (without OpenMP 85, the simulated ranks skipped). The Python emulation, in the
+threads with the same output (without OpenMP 87, the simulated ranks skipped). The Python emulation, in the
 same order of operations, gives the same bits with `-ffp-contract=off` on 1 and 3 simulated ranks: on two
 ports that merge (125 steps; the event at t = 0.146853, 0.325 h before the first contact of the exact
 solution) and on the two axisymmetric grains with their wall nodes (197 and 190 steps, the index unchanged,
@@ -867,20 +883,20 @@ with anchors held (open chains, the first event at steps 151, 100 and 140) and o
 round solids with every anchor held (the two trapezoids, the strip and the rounded edge: at steps 9, 12, 10
 and 15, the last two of two spans, one of them across the chain's start), each first event as the emulation
 alone had found it before the Fortran ran the case; on these four the nodes too give their bits at every
-step, and the held anchors stay anchors. In the 13 cases without a held anchor no span is held, and none
-gives an event.
+step, and the held anchors stay anchors. In the fourteen cases that hold other nodes, the spans beside a
+held node that is an anchor by then give events in 8 (first at steps 150, 167, 167 and 189 of the slotted
+grain, 109, 133 and 163 of the stepped one, 11 of the strip), as in the emulation alone, and none in the
+others. In the 13 cases without hold no span is held, and none gives an event.
 
-Each of the 90 checks fails under at least one of 226 deliberate changes of the module, and the test catches
-225 of them, each with a failed check (among them the verdict taken on one rank only, and each of the six
+Each of the 92 checks fails under at least one of 234 deliberate changes of the module, and the test catches
+233 of them, each with a failed check (among them the verdict taken on one rank only, and each of the six
 returns after a collective call dropped). The one left passes the whole suite and the guards, and is
 equivalent: the early return of a cell with no fluid corner (without it, such a cell takes the saddle's
 branch, whose two triangles then have zero area: its volume is 0 either way). The module has no OpenMP clause
 to change: its one parallel loop has its index as its only variable, private by OpenMP's rule, and each block
-writes its own partials. Three parts of `Morph_LS_Checks_Spans` have no change in the list, being
+writes its own partials. Two parts of `Morph_LS_Checks_Spans` have no change in the list, being
 equivalent: the return after its refusal of no chain (the first failure is kept, and with no chain there is
-no span to give an event), the skip of a closed chain without anchors (hold being refused off the anchors,
-none of its nodes is held; its sides are counted either way) and the face's 0 at the start (read only once a
-span has set it).
+no span to give an event) and the face's 0 at the start (read only once a span has set it).
 
 **The regression's start** (`regression/Morph_Regression.f90`, `test_morph_regression_init`) takes a 2-D wall
 given by the caller (`morph_wall2d_t`: vertices, segments with the fluid on the left, per segment BURNING or
