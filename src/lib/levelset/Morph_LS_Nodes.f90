@@ -82,7 +82,16 @@
 !>     after it where it has none, likewise the anchor at the far end of B
 !>     its bend before it; where A has one side, the anchor at its far end
 !>     takes the removed anchor's d0 and bend after it, likewise where B
-!>     has one side (d0 and bend before it); the removed anchor keeps none;
+!>     has one side (d0 and bend before it); the removed anchor keeps none.
+!>     Hold is an optional flag per node (a corner of the caller's mesh
+!>     blocks), refused at an open end. An anchor on a held node stays on it:
+!>     no node passes across it, and it does not go (no union there). A held
+!>     node that is not an anchor moves with its span like the others, until
+!>     a passing brings an anchor onto it: the passing stops there. A union
+!>     whose giver ends on a held node passes the last node too (kept at its
+!>     place it would stay a sliver beside the held node, which passes none):
+!>     the other span's u resampled on one side more, the merged span spread
+!>     again from Y;
 !>  8. THE CRESTS (step 2b; lengths in h). Each anchor keeps, per side
 !>     (before it, after it), a bend: the first vertex of the wall at the
 !>     start, walking from the anchor before the span's other end, where it
@@ -728,14 +737,16 @@ contains
   !> One step of the wall nodes (the header's rules). gath the gather of phi,
   !> front and tree its zero level and the tree built from it (the sign far
   !> from it), ds > 0 the stroke since the last step, merge the passing of
-  !> nodes across the anchors (rule 7); the inert bodies as in Morph_LS_Inert_Field. Refused, nodes
+  !> nodes across the anchors (rule 7); the inert bodies as in Morph_LS_Inert_Field; hold(nn) marks
+  !> the nodes an anchor stays on once there (rule 7). Refused, nodes
   !> and cnt untouched: nodes not initialised, plane points without normals
-  !> or the other way round, planes that are not (2, n) of the same size
-  !> (MORPH_ERR_SHAPE); ds not finite or not positive, a gather whose h is
+  !> or the other way round, planes that are not (2, n) of the same size,
+  !> hold not one flag per node (MORPH_ERR_SHAPE); ds not finite or not positive, a gather whose h is
   !> not the nodes' h, an empty front, a tree not built from a front of its
   !> size, an empty casing, a plane point or normal not finite, a normal of
-  !> length zero, an open chain without casing or planes (MORPH_ERR_INPUT).
-  subroutine Morph_LS_Nodes_Step ( nodes, gath, front, tree, ds, merge, cnt, status, casing, plane_p, plane_n )
+  !> length zero, an open chain without casing or planes, hold set at an
+  !> open end (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Nodes_Step ( nodes, gath, front, tree, ds, merge, cnt, status, casing, plane_p, plane_n, hold )
     type(morph_ls_nodes_t),       intent(inout)        :: nodes
     type(morph_ls_fill_gather_t), intent(in)           :: gath
     type(morph_ls_front_t),       intent(in)           :: front
@@ -746,6 +757,7 @@ contains
     type(morph_status_t),         intent(out)          :: status
     type(morph_ls_front_t),       intent(in), optional :: casing
     real(R8),                     intent(in), optional :: plane_p(:,:), plane_n(:,:)
+    logical,                      intent(in), optional :: hold(:)
     type(morph_ls_nodes_t) :: w
     type(morph_ls_nodes_count_t) :: cw
     real(R8),    allocatable :: pp(:,:), un(:,:), y(:,:), z(:,:), sl(:), yk(:,:), crv(:,:,:), neard2(:)
@@ -778,6 +790,21 @@ contains
         call status%fail ( MORPH_ERR_INPUT, 'wall nodes: a plane point or normal that is not finite' )
         return
       endif
+    endif
+    if ( present(hold) ) then
+      if ( size(hold) /= nodes%nn ) then
+        write(msg,'(A,I0,A,I0,A)') 'wall nodes: ', size(hold), ' hold flags for ', nodes%nn, ' nodes'
+        call status%fail ( MORPH_ERR_SHAPE, msg )
+        return
+      endif
+      do c = 1, nodes%nch
+        if ( nodes%closed(c) ) cycle
+        if ( hold(nodes%first(c)) .or. hold(nodes%first(c+1)-1) ) then
+          write(msg,'(A,I0,A)') 'wall nodes: hold at an open end of chain ', c, ''
+          call status%fail ( MORPH_ERR_INPUT, msg )
+          return
+        endif
+      enddo
     endif
     if ( .not. ( ds > 0.0_R8 .and. ds <= huge(1.0_R8) ) ) then
       call status%fail ( MORPH_ERR_INPUT, 'wall nodes: the stroke ds is not finite and positive' )
@@ -1268,6 +1295,9 @@ contains
           if ( .not. ( da > 0.0_R8 .and. db > 0.0_R8 ) ) exit
           r  = da/db
           rl = r
+          if ( present(hold) ) then
+            if ( hold(at(w, c, ka)) ) exit          ! the anchor stays on a held node
+          endif
           if ( .not. ( r0 > 0.0_R8 ) ) then
             w%r0(jold) = r
             exit
@@ -1277,7 +1307,7 @@ contains
           if ( dir >= 0 .and. r/r0 > 1.0_R8/ga ) then
             if ( nb == 1 ) then
               if ( ka == ka0 ) then
-                call unite ( c, k0, ka, k1, la, lb )
+                call unite ( c, k0, ka, k1, la, lb, k1 )
                 return
               endif
               exit
@@ -1292,7 +1322,7 @@ contains
           if ( dir <= 0 .and. r/r0 < gb ) then
             if ( na == 1 ) then
               if ( ka == ka0 ) then
-                call unite ( c, k0, ka, k1, la, lb )
+                call unite ( c, k0, ka, k1, la, lb, k0 )
                 return
               endif
               exit
@@ -1357,19 +1387,30 @@ contains
     end subroutine resample
 
     !> The anchor at position ka of chain c goes; the u of the two spans
-    !> keep their places (counted, merged); its bends and d0 pass as rule 7
-    !> says.
-    subroutine unite ( c, k0, ka, k1, la, lb )
-      integer(I4), intent(in) :: c, k0, ka, k1
+    !> keep their places, or the last node passes too where the giver's
+    !> other end (position kf) is held (counted, merged); its bends and d0
+    !> pass as rule 7 says.
+    subroutine unite ( c, k0, ka, k1, la, lb, kf )
+      integer(I4), intent(in) :: c, k0, ka, k1, kf
       real(R8),    intent(in) :: la, lb
       integer(I4) :: k, ja, j0, j1
-      do k = 1, ka - k0 - 1
-        w%u(at(w, c, k0+k)) = (w%u(at(w, c, k0+k))*la)/(la + lb)
-      enddo
-      w%u(at(w, c, ka)) = la/(la + lb)
-      do k = 1, k1 - ka - 1
-        w%u(at(w, c, ka+k)) = (la + w%u(at(w, c, ka+k))*lb)/(la + lb)
-      enddo
+      real(R8)    :: sm
+      logical     :: last
+      last = .false.
+      if ( present(hold) ) last = hold(at(w, c, kf))
+      if ( .not. last ) then
+        do k = 1, ka - k0 - 1
+          w%u(at(w, c, k0+k)) = (w%u(at(w, c, k0+k))*la)/(la + lb)
+        enddo
+        w%u(at(w, c, ka)) = la/(la + lb)
+        do k = 1, k1 - ka - 1
+          w%u(at(w, c, ka+k)) = (la + w%u(at(w, c, ka+k))*lb)/(la + lb)
+        enddo
+      else if ( kf == k0 ) then
+        call resample ( c, ka, k1-ka, k0, k1-k0 )
+      else
+        call resample ( c, k0, ka-k0, k0, k1-k0 )
+      endif
       w%anchor(at(w, c, ka)) = .false.
       w%r0(at(w, c, ka))     = 0.0_R8
       cw%merged = cw%merged + 1
@@ -1389,6 +1430,10 @@ contains
       w%d0(:,ja) = 0.0_R8
       call no_bend ( ja, 1 )
       call no_bend ( ja, 2 )
+      if ( last ) then
+        fixed(ja) = .false.                           ! it moves with the merged span in this step
+        call Morph_LS_Nodes_Spread ( w, c, k0, k1, y, z, sm )
+      endif
     end subroutine unite
 
     !> The node j2 takes the bend of side e of the node j1 as its own bend of
