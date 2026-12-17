@@ -88,10 +88,12 @@
 !>     no node passes across it, and it does not go (no union there). A held
 !>     node that is not an anchor moves with its span like the others, until
 !>     a passing brings an anchor onto it: the passing stops there. A union
-!>     whose giver ends on a held node passes the last node too (kept at its
-!>     place it would stay a sliver beside the held node, which passes none):
-!>     the other span's u resampled on one side more, the merged span spread
-!>     again from Y;
+!>     whose giver ends on a held node, or at an open end of the chain still
+!>     alive after step 2, passes the last node too: the other span's u
+!>     resampled on one side more, the merged span spread again from Y. Kept
+!>     at its place it would stay a sliver beside that node or end, across
+!>     which no node passes, and beside a plane it can land on it on the gas
+!>     side, where it is taken as inert, and fold the chain;
 !>  8. THE CRESTS (step 2b; lengths in h). Each anchor keeps, per side
 !>     (before it, after it), a bend: the first vertex of the wall at the
 !>     start, walking from the anchor before the span's other end, where it
@@ -1388,8 +1390,8 @@ contains
 
     !> The anchor at position ka of chain c goes; the u of the two spans
     !> keep their places, or the last node passes too where the giver's
-    !> other end (position kf) is held (counted, merged); its bends and d0
-    !> pass as rule 7 says.
+    !> other end (position kf) is held or an open end alive (counted,
+    !> merged); its bends and d0 pass as rule 7 says.
     subroutine unite ( c, k0, ka, k1, la, lb, kf )
       integer(I4), intent(in) :: c, k0, ka, k1, kf
       real(R8),    intent(in) :: la, lb
@@ -1398,6 +1400,10 @@ contains
       logical     :: last
       last = .false.
       if ( present(hold) ) last = hold(at(w, c, kf))
+      if ( .not. w%closed(c) ) then                                      ! an open end: no hold there
+        if ( kf == 0 ) last = w%alive(1,c)
+        if ( kf == w%first(c+1) - w%first(c) - 1 ) last = w%alive(2,c)
+      endif
       if ( .not. last ) then
         do k = 1, ka - k0 - 1
           w%u(at(w, c, k0+k)) = (w%u(at(w, c, k0+k))*la)/(la + lb)

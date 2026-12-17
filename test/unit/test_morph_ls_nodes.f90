@@ -24,10 +24,16 @@
 !>     node passes too, u and places by hand, both ways; with the giver's end
 !>     free it keeps its place. Two anchors that reach one held node from its
 !>     two sides: one stays there, the other unites with it.
+!>     A union whose giver ends at an open end of its chain: five chains laid
+!>     on one another, with sides of 1/8, 1 and 3 spacings. The end alive,
+!>     the first of its chain or the last: the last node passes too; dead
+!>     (set by hand, the chain's other end alive): the node keeps its place;
+!>     two sides in all: the node goes halfway.
 !>     The front moved by 1/64 (every node follows, the ends slide along
 !>     their planes) and by 1/32 (beyond 3 ds: the first Newton capped, the
 !>     inner nodes reach the front after the spread, in order, the ends
-!>     consumed).
+!>     consumed; a union beside an end that dies in this step: the node
+!>     keeps its place).
 !>     The crests (rule 8) there: d0 = (1, 0) and no bend at the start; the
 !>     windows (one or two nodes) give lines along d0, det = 0: no crossing
 !>     (uncrossed), kp = K; every window empty when every node is capped. A
@@ -101,7 +107,17 @@
 !>     0 held: no passing across the wrap (the bits of merge off); the node
 !>     after it held, and the last of the chain: a passing across the wrap
 !>     stops there (the bits of a reference that passes one). A union across
-!>     the wrap beside a held anchor: the last node passes too.
+!>     the wrap beside a held anchor: the last node passes too; beside free
+!>     anchors at its list's first node and at its last: the node keeps its
+!>     place (a closed chain has no end).
+!>   * Half a tooth beside a symmetry plane, burnt at a uniform rate in 16
+!>     steps: its flat top 97h/64 wide, its flank's normal (4/5, 3/5), phi
+!>     the larger of the distances from the two lines plus the stroke, the
+!>     plane h/4 past a grid line, the bodies the plane and a base. The top's
+!>     last node passes to the flank at step 9, as the edge nears the plane:
+!>     from there the chain stays in order, no node inert (one left beside
+!>     the plane would land on it on the gas side and fold the chain), the
+!>     side beside the plane as long as the next.
 !>   * The refusals of the start and of the step, each with its message, the
 !>     nodes and the counts untouched (h not finite and positive; a gather of
 !>     another spacing; one hold flag too many or too few; hold at an open
@@ -150,6 +166,8 @@ program test_morph_ls_nodes
   real(R8),    parameter :: SK      = 1.0_R8 / 144.0_R8                ! a top edge turning by 0.398 degrees
   real(R8),    parameter :: XK      = -0.10156250_R8                   ! there, XC + 4.5h
   real(R8),    parameter :: WS      = 5.0_R8 / 64.0_R8                 ! a step's top, 2.5h
+  real(R8),    parameter :: XT = -0.4921875_R8, YT = 0.234375_R8       ! half a tooth: its plane, 8.25h from X0, and its top
+  real(R8),    parameter :: WT      = 97.0_R8 / 2048.0_R8              ! its top's width, 97h/64
   real(R8),    parameter :: TOLX    = 1.0e-5_R8
   real(R8),    parameter :: PI      = 3.14159265358979323846_R8
   integer(I4), parameter :: NBN     = 8
@@ -183,12 +201,14 @@ program test_morph_ls_nodes
   call hold_reach ()
   call hold_last ()
   call hold_meet ()
+  call unite_end ()
   call crest_inert ()
   call step_refusals ()
   call build ( 3 )
   call moved ()
   call build ( 4 )
   call moved_far ()
+  call unite_dying ()
   call build ( 5 )
   call crest_corner ()
   call crest_kpcut ()
@@ -217,6 +237,8 @@ program test_morph_ls_nodes
   call build ( 2 )
   call closed_wrap ()
   call hold_wrap ()
+  call unite_ring ()
+  call tooth ()
 
   if ( nfail > 0 ) then
     write(*,'(I0,A)') nfail, ' WALL NODE CHECK(S) FAILED'
@@ -282,10 +304,12 @@ contains
   !> the line y = YC turning at x = XC by the slope SL7, SL8 and SL9, 11: the
   !> pillar of width WP, the product of its three edges, 12: the corner's top
   !> edge turning by the slope SK at XK, 13: a step, the corner's top WS long,
-  !> then a face rising to the right by 1 in 10, the product of the three),
-  !> its zero level, the tree and the gather; every block active, one rank.
-  subroutine build ( kind )
-    integer(I4), intent(in) :: kind
+  !> then a face rising to the right by 1 in 10, the product of the three, 14:
+  !> half a tooth after the stroke t), its zero level, the tree and the gather;
+  !> every block active, one rank.
+  subroutine build ( kind, t )
+    integer(I4), intent(in)           :: kind
+    real(R8),    intent(in), optional :: t
     type(morph_ls_grid_t)         :: grid
     type(morph_exchange_serial_t) :: ex
     type(morph_status_t)          :: st
@@ -323,6 +347,8 @@ contains
           full(i,j) = (yy - YC - SK*max(xx - XK, 0.0_R8))*(xx - XC)
         else if ( kind == 13 ) then
           full(i,j) = (yy - YC)*(xx - XC)*((xx - (XC + WS)) - 0.1_R8*(yy - YC))
+        else if ( kind == 14 ) then
+          full(i,j) = max(yy - YT, 0.8_R8*(abs(xx - XT) - WT) + 0.6_R8*(yy - YT)) + t
         else
           full(i,j) = sqrt((xx - CX)**2 + (yy - CY)**2) - RC
         endif
@@ -987,6 +1013,68 @@ contains
   end subroutine crest_inert
 
 
+  !> Unions whose giver ends at an open end. Five chains laid on one another
+  !> on the straight front, between the same two planes. In units of 1/16 from
+  !> the left one: nodes at 0, 1/8, 9/8, 33/8, the anchor at position 1, r0 =
+  !> 1: R = 1/8 < gB = 1/3, a giver of one side at the chain's first end; the
+  !> mirror, 0, 3, 4, 33/8, the anchor at position 2: R = 8 > 1/gA = 3, the
+  !> giver at the last end. That end alive, the other one dead: the last node
+  !> passes too, the receiving span's u, 1/4 (the mirror: 3/4), taken on three
+  !> sides: 1/6 and 1/2 (1/2 and 5/6). That end dead, the other one alive:
+  !> every node keeps its place. The shortest chain, 0, 4, 33/8, R = 32 > 1/gA
+  !> = 4: the node halfway.
+  subroutine unite_end ()
+    real(R8),    parameter :: S(19) = [ 0.0_R8, 0.125_R8, 1.125_R8, 4.125_R8, 0.0_R8, 0.125_R8, 1.125_R8, 4.125_R8, &
+                                        0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8, 0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8, &
+                                        0.0_R8, 4.0_R8, 4.125_R8 ]
+    integer(I4), parameter :: JA(5) = [ 2, 6, 11, 15, 18 ]
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    real(R8)    :: x(2,19), pp(2,2), pn(2,2)
+    logical     :: anc(19)
+    x(1,:) = XL + S*SP
+    x(2,:) = YL
+    anc = .false.
+    anc(JA) = .true.
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 5, 9, 13, 17, 20 ], [ .false., .false., .false., .false., .false. ], anc, H, st )
+    if ( .not. st%ok() ) call check ( .false., 'five chains: ' // trim(st%message) )
+    nodes%r0(JA) = 1.0_R8
+    nodes%alive(:,1) = [ .false., .true. ]            ! at its first end, dead
+    nodes%alive(:,2) = [ .true., .false. ]            ! at its first end, alive
+    nodes%alive(:,3) = [ .true., .false. ]            ! at its last end, dead
+    nodes%alive(:,4) = [ .false., .true. ]            ! at its last end, alive
+    pp(:,1) = [ XL, 0.0_R8 ]
+    pn(:,1) = [ 1.0_R8, 0.0_R8 ]
+    pp(:,2) = [ XL + 4.125_R8*SP, 0.0_R8 ]
+    pn(:,2) = [ -1.0_R8, 0.0_R8 ]
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
+    call check ( st%ok() .and. cnt%merged == 5 .and. cnt%passed == 0 .and. .not. any(nodes%anchor) &
+                 .and. all(abs(nodes%x(2,:) - YL) <= TOL) .and. all(abs(nodes%x(1,[ 1, 4, 5, 8, 9, 12, 13, 16, 17, 19 ]) &
+                 - (XL + SP*S([ 1, 4, 5, 8, 9, 12, 13, 16, 17, 19 ]))) <= TOL), &
+                 'unions beside the open ends of five chains: every anchor goes, the ends stay' )
+    call check ( at_u(nodes, [ 6, 7 ], [ 1.0_R8/6.0_R8, 0.5_R8 ]), &
+                 'a union beside the chain''s first end, alive: the last node passes too' )
+    call check ( at_u(nodes, [ 14, 15 ], [ 0.5_R8, 5.0_R8/6.0_R8 ]), &
+                 'a union beside the chain''s last end, alive: the last node passes too' )
+    call check ( at_u(nodes, [ 2, 3 ], [ 1.0_R8/33.0_R8, 3.0_R8/11.0_R8 ]), &
+                 'a union beside the chain''s first end, dead: every node keeps its place' )
+    call check ( at_u(nodes, [ 10, 11 ], [ 8.0_R8/11.0_R8, 32.0_R8/33.0_R8 ]), &
+                 'a union beside the chain''s last end, dead: every node keeps its place' )
+    call check ( at_u(nodes, [ 18 ], [ 0.5_R8 ]), 'a union in a chain of two sides, its ends alive: the node goes halfway' )
+  end subroutine unite_end
+
+
+  !> The nodes j of unite_end's chains, after a union, have the arc
+  !> coordinates u and lie there, on a length of 33/8 spacings from XL.
+  logical function at_u ( nodes, j, u )
+    type(morph_ls_nodes_t), intent(in) :: nodes
+    integer(I4),            intent(in) :: j(:)
+    real(R8),               intent(in) :: u(:)
+    at_u = all(abs(nodes%u(j) - u) <= TOL) .and. all(abs(nodes%x(1,j) - (XL + 4.125_R8*SP*u)) <= TOL)
+  end function at_u
+
+
   !> The front moved up by 1/64 < 3 ds: every node on it, the ends slid along
   !> their planes and alive, nothing capped.
   subroutine moved ()
@@ -1034,6 +1122,41 @@ contains
     call check ( cnt%crossed == 0 .and. cnt%uncrossed == 0 .and. bits_eq(nodes%kp(:,5), nodes%x(:,5)), &
                  'front moved by 1/32: no node on the level, the windows empty, nothing counted, kp = K' )
   end subroutine moved_far
+
+
+  !> On moved_far's front, two of unite_end's chains: the anchor beside the
+  !> first end (r0 = 4) and beside the last (r0 = 1/4). Both ends are alive
+  !> before the step and die in it, at their places; the inner nodes are
+  !> capped at 3 ds: the spans measure LA = |(1/128, 3 ds)| and LB = 1/16 +
+  !> |(3/16, 3 ds)|, R = 4 LA/LB = 0.46 (the mirror LB/(4 LA) = 2.16), R/r0 <
+  !> gB = 1/3 (> 1/gA = 3). The node keeps its place there: u = LA/(LA + LB)
+  !> and (LA + LB/4)/(LA + LB), the mirror one less each.
+  subroutine unite_dying ()
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    real(R8) :: x(2,8), pp(2,2), pn(2,2), la, lb, ue(4)
+    x(1,:) = XL + SP*[ 0.0_R8, 0.125_R8, 1.125_R8, 4.125_R8, 0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8 ]
+    x(2,:) = YL
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 5, 9 ], [ .false., .false. ], &
+                               [ .false., .true., .false., .false., .false., .false., .true., .false. ], H, st )
+    if ( .not. st%ok() ) call check ( .false., 'two chains: ' // trim(st%message) )
+    nodes%r0([ 2, 7 ]) = [ 4.0_R8, 0.25_R8 ]
+    pp(:,1) = [ XL, 0.0_R8 ]
+    pn(:,1) = [ 1.0_R8, 0.0_R8 ]
+    pp(:,2) = [ XL + 4.125_R8*SP, 0.0_R8 ]
+    pn(:,2) = [ -1.0_R8, 0.0_R8 ]
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
+    la = sqrt((0.125_R8*SP)**2 + (3.0_R8*DS)**2)
+    lb = SP + sqrt((3.0_R8*SP)**2 + (3.0_R8*DS)**2)
+    ue(1) = la/(la + lb)
+    ue(2) = (la + 0.25_R8*lb)/(la + lb)
+    ue(3) = 1.0_R8 - ue(2)
+    ue(4) = 1.0_R8 - ue(1)
+    call check ( st%ok() .and. cnt%consumed == 4 .and. cnt%merged == 2 .and. cnt%passed == 0 .and. .not. any(nodes%alive) &
+                 .and. all(abs(nodes%u([ 2, 3, 6, 7 ]) - ue) <= TOL), &
+                 'a union beside an end that dies in this step, the first and the last: the node keeps its place' )
+  end subroutine unite_dying
 
 
   !> An open chain round the corner (XC, YC) of builds 5 and 6: up the left
@@ -1881,6 +2004,118 @@ contains
                  .and. all(abs(nodes%u - [ (real(k, R8)/16.0_R8, k = 0, 15) ]) <= TOLC), &
                  'closed chain: a union across the wrap beside a held anchor, the last node passes too' )
   end subroutine hold_wrap
+
+
+  !> Closed chains of 16 nodes on the circle, one side 1/10 of a sixteenth of
+  !> the circle and 15 even ones, no hold. Anchors at positions 0 and 1 about
+  !> the short side: the one at 1 goes (R/r0 < gB = 15/32), its giver ends at
+  !> position 0. Anchors at 0, 14 and 15, the short side between the last two:
+  !> the one at 14 goes (R/r0 > 1/gA = 15/7), its giver ends at position 15.
+  !> A closed chain has no end: the node keeps its place, u = LA/(LA + LB)
+  !> from the chords (within 1e-4: the places are within TOLX of the circle,
+  !> LA + LB is 1.56, or 1.46).
+  subroutine unite_ring ()
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    real(R8)    :: x(2,16), a, small, side
+    logical     :: anc(16)
+    integer(I4) :: k
+    small = 2.0_R8*RC*sin(PI*0.1_R8/16.0_R8)
+    side  = 2.0_R8*RC*sin(PI*(15.9_R8/15.0_R8)/16.0_R8)
+    do k = 0, 15
+      a = 0.0_R8
+      if ( k > 0 ) a = 2.0_R8*PI*(0.1_R8 + (15.9_R8/15.0_R8)*real(k - 1, R8))/16.0_R8
+      x(:,k+1) = [ CX + RC*cos(a), CY + RC*sin(a) ]
+    enddo
+    anc = .false.
+    anc([ 1, 2 ]) = .true.
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 17 ], [ .true. ], anc, H, st )
+    nodes%r0(2) = 1.0_R8
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 0) &
+                 .and. abs(nodes%u(2) - small/(small + 15.0_R8*side)) <= 1.0e-4_R8, &
+                 'closed chain: a union beside a free anchor at the first node of its list, the node keeps its place' )
+    do k = 0, 15
+      a = 2.0_R8*PI*(15.9_R8/15.0_R8)*real(k, R8)/16.0_R8
+      if ( k == 15 ) a = 2.0_R8*PI*((15.9_R8/15.0_R8)*14.0_R8 + 0.1_R8)/16.0_R8
+      x(:,k+1) = [ CX + RC*cos(a), CY + RC*sin(a) ]
+    enddo
+    anc = .false.
+    anc([ 1, 15, 16 ]) = .true.
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 17 ], [ .true. ], anc, H, st )
+    nodes%r0(15) = 1.0_R8
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. count(nodes%anchor) == 2 .and. nodes%anchor(1) &
+                 .and. nodes%anchor(16) .and. abs(nodes%u(15) - 14.0_R8*side/(14.0_R8*side + small)) <= 1.0e-4_R8, &
+                 'closed chain: a union beside a free anchor at the last node of its list, the node keeps its place' )
+  end subroutine unite_ring
+
+
+  !> Half a tooth of propellant beside the symmetry plane x = XT, burnt at a
+  !> uniform rate in steps of DS: the top y = YT from the plane to the edge at
+  !> XT + WT, then the flank, its normal (4/5, 3/5), down to a base 12h below.
+  !> 2 sides on the top, 12 of 5h/4 on the flank. The edge runs along the top
+  !> by half the stroke: on the plane at 2 WT = 3.03h, between steps 10 and
+  !> 11; from there the end runs down the plane by 5/3 of the stroke. One node
+  !> passes (by step 8), then the giver has one side and at step 9, 0.03h
+  !> long, the anchor goes with it. In steps 9 to 16: the last node passed
+  !> too, so the sides next to the end are even (the rule's Python emulation:
+  !> within 1.0051 of each other), every node of the chain below the one
+  !> before it, none inert, on the front within 0.21h (the emulation: 0.2063h
+  !> at the end, where the bicubic rounds the tip on the plane). Left at its
+  !> place, the node would land on the plane on the gas side (inert) at the
+  !> next step, above the end.
+  subroutine tooth ()
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    type(morph_ls_front_t) :: bodies
+    real(R8)    :: x(2,15), s1, s2, t, worst, far
+    logical     :: anc(15), ok, order, free
+    integer(I4) :: k, it
+    do k = 0, 1
+      x(:,k+1) = [ XT + WT*real(k, R8)/2.0_R8, YT ]
+    enddo
+    do k = 0, 12
+      x(:,k+3) = [ XT + WT + 0.75_R8*H*real(k, R8), YT - H*real(k, R8) ]
+    enddo
+    anc = .false.
+    anc(3) = .true.
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, 16 ], [ .false. ], anc, H, st )
+    if ( .not. st%ok() ) call check ( .false., 'a tooth: ' // trim(st%message) )
+    call Morph_LS_Front_Init ( reshape([ XT, YT + 20.0_R8*H, XT, YT - 12.0_R8*H, XT + 60.0_R8*H, YT - 12.0_R8*H ], [2,3]), &
+                               reshape([ 1, 2, 2, 3 ], [2,2]), bodies, st )
+    if ( .not. st%ok() ) call check ( .false., 'the tooth''s bodies: ' // trim(st%message) )
+    ok    = .true.
+    order = .true.
+    free  = .true.
+    worst = 1.0_R8
+    far   = 0.0_R8
+    do it = 1, 16
+      t = real(it, R8)*DS
+      call build ( 14, t )
+      call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, casing=bodies )
+      ok = ok .and. st%ok() .and. all(nodes%alive)
+      if ( it == 8 ) call check ( ok .and. cnt%passed == 1 .and. cnt%merged == 0 .and. one_anchor(nodes, 1), &
+                                  'tooth: the top gives one node to the flank and has one side left' )
+      if ( it < 9 ) cycle
+      ok    = ok .and. cnt%merged == 1 .and. .not. any(nodes%anchor)
+      order = order .and. all(nodes%x(2,2:15) < nodes%x(2,1:14))
+      free  = free .and. .not. any(nodes%inert)
+      s1    = sqrt(sum((nodes%x(:,2) - nodes%x(:,1))**2))
+      s2    = sqrt(sum((nodes%x(:,3) - nodes%x(:,2))**2))
+      worst = max(worst, s1/s2, s2/s1)
+      do k = 1, 15
+        far = max(far, abs(max(nodes%x(2,k) - YT, 0.8_R8*(nodes%x(1,k) - XT - WT) + 0.6_R8*(nodes%x(2,k) - YT)) + t))
+      enddo
+    enddo
+    call check ( ok .and. cnt%passed == 1, 'tooth: the top unites with the flank at step 9, the ends alive to the last step' )
+    call check ( order .and. free, 'tooth: from the union on every node below the one before it, none inert' )
+    call check ( worst <= 1.1_R8, 'tooth: from the union on the side beside the plane as long as the next, within a tenth' )
+    call check ( far <= 0.21_R8*H, 'tooth: from the union on every node within 0.21h of the front' )
+  end subroutine tooth
 
 
   !> The 64-bit words of a folded by shift and xor (a fingerprint of its bits).
