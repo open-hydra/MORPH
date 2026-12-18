@@ -89,6 +89,11 @@ The start runs in eight steps, in this order.
 
 Then $\phi = \phi_0$, the accumulated displacement `D` of every wall segment is 0, and the regression is ready.
 
+<figure>
+  --8<-- "docs/theory/regression/images/start-extension.svg"
+  <figcaption>The start on a grain in its casing (M = 4, m_off = 6 h, h = 1/32 m; every segment burning, as the start refuses a chain with an INHIBITED segment for now). Left: the wall, one open chain of 49 segments from the casing to the head-end plane, and the extensions of its end segments, each (|p − c| + R) + (m_off + t0) long, which end beyond the grid's box (c its centre, R its half diagonal). Right: φ0, the signed distance from that extended front, on the 25 active blocks, with arrows along the wall (the fluid on its left), the 50 wall nodes and the 3 anchors, where the wall turns by 68 and 90 degrees at a convex edge of the solid.</figcaption>
+</figure>
+
 !!! warning "Inhibited faces"
     A chain with an `INHIBITED` segment is refused (`MORPH_ERR_INPUT`, "no rule yet for its nodes"): the rule for
     the nodes of inhibited faces is still to come. The refusal comes at step 8, after the band, the fields and the

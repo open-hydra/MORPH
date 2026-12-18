@@ -47,6 +47,11 @@ along each side of each block:
 A block has at least three nodes per side, so the block beyond a side holds all the ghosts of that
 side. The corners of `w` are neither filled nor read.
 
+<figure>
+  --8<-- "docs/theory/regression/images/blocks-ranks.svg"
+  <figcaption>The grid of the regression's start on a grain in its casing, 11 × 5 blocks of 8 × 8 nodes split by columns over 3 simulated ranks, a colour each: the active blocks are the darker ones, numbered by their slot on their rank (11, 11 and 3 of them), the magenta line is the zero level of φ0, and a circle marks each side across which a strip travels each way between two ranks (12 strips). Right: block 54 of rank 2 and its three ghost layers as Morph_LS_Halo_Fill fills them, received from rank 1 through the exchange, copied from block 43 of its own rank, built from the speed toward the inactive block 55 (linear without it) and extrapolated at the edge of the grid; the corners are not filled.</figcaption>
+</figure>
+
 With every block active, no side faces an inactive block, and every value a stencil reads is the one
 it reads on the whole grid: inside the grid the ghosts are the nodes themselves, and at its edge they
 are extrapolated from the same two nodes. So `Morph_LS_HJ_Step` gives the bits of

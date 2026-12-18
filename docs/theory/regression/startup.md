@@ -68,6 +68,11 @@ $$
 $\psi_P$ is the propellant not reached yet (its side $\psi_P \le 0$: solid at the start and not burnt since), and
 $\psi > 0$ the fluid inside the inert bodies.
 
+<figure>
+  --8<-- "docs/theory/regression/images/startup-inert.svg"
+  <figcaption>The inert field and the fluid at the start on a grain in its casing, computed on every block (M = 64, h = 1/32 m). Left: φI, the least of the signed distances from the casing r = 1 m and from the head-end plane x = 0, in units of h with its levels every 8 h; the dashed line is where the body that gives it changes. Right: ψ > 0, the fluid, bounded by the zero level of φ inside the inert bodies and by the casing and the plane where that level goes on beyond them (at the start, max(φP0, φ) has the sign of φ at every node).</figcaption>
+</figure>
+
 ## The start-up
 
 `Morph_LS_Startup_Field` sets $\phi$ at the start of the regression from $\phi_0$, the signed distance from the

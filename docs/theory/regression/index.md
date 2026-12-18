@@ -31,6 +31,11 @@ The front is the zero level of $\phi$, a set of oriented segments with the fluid
 ([Front and Distance](front.md)). The wall nodes are chains of nodes on it, split into spans by anchors at the sharp
 edges of the solid ([Wall Nodes](wall-nodes.md)).
 
+<figure>
+  --8<-- "docs/theory/regression/images/index-fields.svg"
+  <figcaption>The fields at the start on a grain in its casing (x along the axis, r the radius; M = 4, h = 1/32 m), held on the 25 active blocks only, in units of h, each with its zero level: φ0 follows the burning front and its extensions through the casing r = 1 m and the head-end plane x = 0, φP0 the wall alone (past its ends, the distance from the end, its sign jumping across the end segment's line), φI is negative beyond the casing and the plane, and ψ (Morph_LS_Psi) is positive in the fluid inside them. On φ, the 50 wall nodes and their 3 anchors.</figcaption>
+</figure>
+
 ## The pieces
 
 | Piece | Module | What it does | Pages |

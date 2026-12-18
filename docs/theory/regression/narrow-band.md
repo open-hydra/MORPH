@@ -15,6 +15,11 @@ The **band** is the set of active blocks; the **margin** is how far from the fro
 blocks stay. The active set is the same on every rank: all the blocks, or the set given to
 `Morph_LS_Grid_Init` (`active`, one flag per block), then the set of each `Morph_LS_Grid_Update`.
 
+<figure>
+  --8<-- "docs/theory/regression/images/narrow-band-start.svg"
+  <figcaption>The band of the regression's start on a grain in its casing (M = 4, h = 1/32 m): the 25 active blocks of 55, shaded, are those with a node within M h of the extended front (dashed line); the number in each block is the least distance of its nodes from that front, in units of h. The inactive blocks hold nothing and stay at least 4.3 h from the front: the margin of this band.</figcaption>
+</figure>
+
 `Morph_LS_Grid_Update(grid, exch, want, from, status)` is a collective in which a block is active when
 at least one rank asks for it (`want(b)` true there), and inactive when none does. The rank whose block
 the front approaches asks for the blocks beyond it, whoever owns them. The update then rebuilds the
