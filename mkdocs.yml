@@ -8,6 +8,7 @@ repo_url: https://github.com/open-hydra/MORPH
 docs_dir: docs
 exclude_docs: |
   *.py
+  *.f90
 
 # Strict mode turns these warnings into errors: a link to a missing page or anchor, an absolute link (it would
 # leave https://open-hydra.github.io/MORPH/ on the published site) and a link to a directory
