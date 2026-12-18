@@ -35,7 +35,7 @@ MORPH later took the three `cmake/` flag files, also verbatim, and adapted:
 | Date | Work |
 |------|------|
 | 2026-10-24 | The library `MORPHL` and the driver `bin/MORPH`, `morph_domain_t`, the test suite and the guards |
-| 2026-10-27 | The smoothed interior of `nodeshift` (`interior = line \| smooth`) |
+| 2026-10-27 | The smoothed interior of `nodeshift` (`interior = line` or `smooth`) |
 | 2026-11-23 | `Morph_Run`, the whole run in one call; the events and the `given` law; the wall as one surface across the blocks; the CI |
 | 2026-11-24 to 2026-11-28 | The level-set step and reinitialisation on a 2-D grid; the grid of blocks on ranks; the narrow band |
 | 2026-11-29 to 2026-12-03 | The front and the distance; the speed in the band; the fill of new blocks; the band that follows the front; the inert field and the start-up; the wall nodes |
