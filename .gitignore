@@ -10,3 +10,6 @@
 /test/driver/*/input.ini
 # Python's byte code, should a script be imported by hand
 __pycache__/
+# Documentation site (zensical build) and Zensical's cache
+/site/
+/.cache/
