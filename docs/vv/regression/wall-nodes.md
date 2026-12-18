@@ -63,6 +63,11 @@ What the test checks:
 | the closed chain | an anchor that passes a node across the chain's start, both anchors crossed, the bits of its places, $u$ and $r_0$ after the step printed folded (so that the comparison of the 1- and 8-thread outputs compares them); the anchor held, passing nothing (the bits of the step with the passing off); across that start too, a passing that stops on a held node, each way, and a union beside one |
 | the refusals | each refusal of the start and of the step with its message, the nodes and the counts untouched: among them $h$ not finite and positive, a gather of another spacing, one hold flag too many or too few, hold at an open end (the first node, the last, each end of an open chain after a closed one held at its own) |
 
+<figure>
+  --8<-- "docs/vv/regression/images/wall-nodes-tooth-checks.svg"
+  <figcaption>The test's half tooth, rerun step by step: the longer of the two sides beside the plane over the shorter (left) and the largest distance of a node from the burnt tooth (right). The test bounds both from the union at step 9 on (dashed); there the sides stay within 1.0051 of each other and the nodes within 0.2063h of the front, the farthest being the end on the plane, where the bicubic rounds the tip. Before the union the top's last side shrinks against the flank's first.</figcaption>
+</figure>
+
 The cross-check against an emulation: a Python emulation does every step node by node in the same order, the crests
 included, and the Fortran built with `-ffp-contract=off` must give its bits at every step: the places, the counts,
 $d_0$, $k_p$ and the bends. It is not part of the ctest suite.

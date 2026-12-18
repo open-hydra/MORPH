@@ -39,6 +39,11 @@ What the test checks, 112 checks in all:
 | the refusals | each refusal of the four routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
 | the ranks | 2 to 4 simulated ranks (block $b$ on rank $3b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
 
+<figure>
+  --8<-- "docs/vv/regression/images/checks-limit.svg"
+  <figcaption>The test's limit of the counts, node by node: in one sub-step the last node of an island turns to fluid (lower ring), and so does the corner of the solid between two fluid regions (upper ring), which joins them across a saddle. The zero levels show an island gone and a touch, but the two nodes are diagonal neighbours, one group whose χ does not change, and Morph_LS_Checks_Fluid gives ntouch = 0 and ngone = 0.</figcaption>
+</figure>
+
 The cross-check against an emulation: a Python emulation in the same order of operations, against which the Fortran
 built with `-ffp-contract=off` must give the same bits, on 1 and on 3 simulated ranks; and labellings of the nodes
 before and after, which check what the numbers mean. Neither is part of the ctest suite.
