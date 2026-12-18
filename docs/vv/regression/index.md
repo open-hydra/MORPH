@@ -1,0 +1,57 @@
+# Surface Regression
+
+Each piece of the surface regression ([Surface Regression](../../theory/regression/index.md) in the theory) is verified
+on its own by a unit program of the `unit` label, at 1 and 8 threads, and most of them on 1 to 4 simulated ranks. This
+page says how they verify, and sums up what each one establishes; the pages that follow give the cases and the
+numbers.
+
+```bash
+ctest --test-dir build -R 'test_morph_(ls|regression)'
+```
+
+## How the pieces are verified
+
+| Means | What it gives |
+|-------|---------------|
+| **Exact data** | Grids of spacing $h = 1/32$ (or other powers of 2) with power-of-two origins and slopes, dyadic coordinates and values: every operation of a check is exact, so the check is exact in any build, with or without fused multiply-adds |
+| **Closed forms** | A plane front moves by $\Delta t$; a cubic profile by $p(x + \Delta t)$, which only a third-order step gives; the bicubic reproduces the monomials $x^p y^q$, $p, q \le 2$; areas of triangles by hand |
+| **Oracles in the tests** | The whole grid against its blocks; an oracle written in the test on the whole grid, which gives each block the ghosts it reads and calls the public kernels, against the band; the brute force against the tree of boxes; a labelling of the nodes against the topological counts |
+| **Python emulations** | An emulation of the same formulas in the same order of operations: the Fortran, built without fused multiply-adds (`-ffp-contract=off`), gives the emulation's bits, on grids of 240 × 240 nodes, on the burn-back of grains and stars, on random fields. The emulations are not part of the repository: their results are recorded on these pages |
+| **Ranks and threads** | 1 to 4 ranks simulated in one process (`morph_exchange_sim_t`), split as a checkerboard, in halves, scattered, with a rank that has no block: the bits of one rank; 1 and 8 threads: the same output, byte for byte |
+| **Refusals** | Each refusal with an input that no later refusal rejects, its code and message, the outputs untouched; an exchange that fails at each of its calls in turn; a refusal on one rank taken by all |
+| **Deliberate changes** | The code is changed on purpose, one change at a time ("mutants"), and the test run on each: every check must fail under at least one change, and every change must be caught, or explained |
+
+Where a release build may fuse a multiply and an add, a test cannot pin the last bits: it compares the kernels with
+themselves, or with a tolerance, and the bitwise comparison is the emulation's, in a build with `-ffp-contract=off`.
+The measurements of these pages were made with gfortran 13.3 on aarch64, with the release flags, with
+`-ffp-contract=off` and, for the later pieces, with the bounds checked.
+
+## Summary
+
+| Program | Checks | Deliberate changes | Caught by the test | The others | Page |
+|---------|--------|--------------------|--------------------|------------|------|
+| `test_morph_ls` | 40 | 67 | 66 | 1 cannot change any result | [Level-Set Kernels](level-set.md) |
+| `test_morph_ls_blocks` | 50 | 120 | 119 | 1 cannot change any result | [Grid of Blocks](blocks.md) |
+| `test_morph_ls_band` | 62 | 72 | 72 (69 by a failed check, 2 by a crash, 1 by the time limit) | none | [Narrow Band](narrow-band.md) |
+| `test_morph_ls_reinit_blocks` | 50 (37 without OpenMP) | 128 | 84 (77, 4 by a crash, 3 by the time limit); 124 with `test_morph_ls` | 4 cannot change any result | [Reinitialisation on Blocks](reinitialisation.md) |
+| `test_morph_ls_distance` | 101 (88) | 140 | 131 (123, 8 by a crash) | 9 in the tree of boxes: which boxes are opened, and the margins of the pruning | [Front and Distance](front.md) |
+| `test_morph_ls_velocity` | 47 (39) | 86 | 84 (83, 1 by a crash) | 2 change only the order of operations; the emulation catches them | [Speed in the Band](velocity.md) |
+| `test_morph_ls_fill` | 62 (53) | 209 | 203 (197, 6 by a crash) | 6 within the test's tolerances; the emulation catches them | [Fill of New Blocks](fill.md) |
+| `test_morph_ls_band_follow` | 38 (28) | 72 | 69 (68, 1 by a crash) | 3 change no result | [Band That Follows the Front](band-follow.md) |
+| `test_morph_ls_startup` | 53 (50) | 72 | 67, 67 and 66 in three rounds | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
+| `test_morph_ls_nodes` | 138 | 249 | 238 (235, 3 by a crash) | 11 that pass the whole suite: equivalent, or of nodes no case reaches | [Wall Nodes](wall-nodes.md) |
+| `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
+| `test_morph_regression_init` | 79 (counted in the run of these pages) | not recorded | | the start and its wall, bit for bit against an emulation | [Regression Start](start.md) |
+
+The numbers in brackets in the second column are the checks of a build without OpenMP, which skips the simulated
+ranks. A change caught "by the time limit" is one after which the ranks no longer make the same calls and wait for
+each other: ctest stops such a test after 300 s.
+
+## Assessment
+
+Every piece of the regression is pinned to the bit where its arithmetic allows it, against references that do not
+share its code: closed forms, oracles, brute force and independent emulations. Every piece gives the same bits for
+any split of its blocks among ranks and any number of threads. The deliberate changes show that the tests see what
+they claim to see: of the 1498 changes counted above, those the tests miss are explained one by one, as equivalent,
+as an order of operations that only the emulations can pin, or as a race the test seldom shows. What these programs do not verify
+is the regression as a whole: no loop chains the pieces yet.

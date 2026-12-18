@@ -170,7 +170,7 @@ contains
   !> characteristics leave, what the ghosts carry moves out of the block,
   !> and the quadratic follows the curvature of the level sets; where they
   !> enter, it moves in, and with a quadratic there a narrow band drifted
-  !> away from the whole grid (the README's narrow band gives the numbers).
+  !> away from the whole grid (docs/theory/regression/narrow-band.md gives the numbers).
   !> Lines across the interior only; the corner ghosts are left as they are.
   !> Needs at least three interior nodes along the axis.
   subroutine Morph_LS_Ghosts_Upwind ( u, v, axis, side )
