@@ -77,7 +77,7 @@ After each step of the wall nodes, the emulation gives the spans' events with th
 | the grains with anchors held (open chains) | steps 151, 100 and 140 |
 | four of the closed fronts round solids with every anchor held: the two trapezoids, the strip and the rounded edge | steps 9, 12, 10 and 15; the last two of two spans, one of them across the chain's start |
 | the fourteen cases that hold other nodes | events in 8, from the spans beside a held node that is an anchor by then: first at steps 150, 167, 167 and 189 of the slotted grain, 109, 133 and 163 of the stepped one, 11 of the strip; none in the others |
-| the 13 cases without hold | no span is held, and none gives an event |
+| the 19 cases without hold: the 13 of the wall nodes' emulation that hold no node, and the six burnt onto a symmetry plane | no span is held, and none gives an event |
 
 Each first event of the held anchors is the one the emulation alone had found before the Fortran ran the case; on the
 four closed fronts the nodes too give their bits at every step, and the held anchors stay anchors. The events of the
