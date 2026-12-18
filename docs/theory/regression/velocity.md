@@ -89,6 +89,11 @@ rank: the bits of $V$ do not depend on the split of the blocks among ranks or th
 The tree must be built from the front given (`Morph_AABB_Build`): a tree of another number of segments is refused,
 but one built from another front of the same size is not seen.
 
+<figure>
+  --8<-- "docs/theory/regression/images/velocity-extension.svg"
+  <figcaption>A front of two materials, the fluid inside: a straight base of 4 segments and a dome of 12, with break vertices at the two corners where they meet (dots). Left: the value of each segment and the speed along it, linear with the slope from its neighbours: one straight line along the base, joined pieces along the dome, a jump at each break. Right: −V at the 1536 nodes of the 24 blocks within 7h of the front, the speed at each node's nearest point on the front: constant along the normals, and split along the bisector of each corner by the vertex rule.</figcaption>
+</figure>
+
 ## Contract
 
 The contract that the level-set modules share is on [Surface Regression](index.md). What is specific here:

@@ -40,6 +40,14 @@ strictly: at $E$ equal to the threshold it does nothing. It returns $E$ and `don
 run, $\phi$ is untouched and `done` is false. The band width, the threshold, the number of iterations
 and the weight $\beta$ of the correction are the caller's.
 
+The step alone lets $\phi$ drift from a distance where the front changes shape: in the burn-back of
+[The Level-Set Step](level-set.md), where the tips of a bore round off.
+
+<figure>
+  --8<-- "docs/theory/regression/images/reinitialisation-tip.svg"
+  <figcaption>The burn-back of the star-shaped bore of The Level-Set Step, the trigger called after each step: E first exceeds the threshold 0.03 after step 15 (t = 0.0625), at 0.0302, as the tips of the bore round off and the step leaves |∇φ| as low as 0.48 in the band, on their fluid side. Colour: |∇φ| at the nodes that E sums over, near the tip at the top, before and after the 4 iterations (β = 0.5), which bring E to 0.0107 and move the zero level by 0.024 h at most. The step and the trigger are chained for this figure in the order their contracts fix; MORPH has no regression loop yet.</figcaption>
+</figure>
+
 ## The reinitialisation equation
 
 The reinitialisation takes `iters` pseudo-time steps of length $\Delta\tau = 0.45\,h$ of

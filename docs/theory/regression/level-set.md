@@ -25,6 +25,11 @@ $$
 The nodes form a uniform grid of $n_x \times n_y$ nodes and spacing $h$. The step reads no node
 position, only $h$.
 
+<figure>
+  --8<-- "docs/theory/regression/images/level-set-burnback.svg"
+  <figcaption>The zero level of φ every 0.05 in time, from blue (t = 0) to amber (t = 0.30), as Morph_LS_HJ_Step_Full moves the wall of a tube of propellant (grey) with a star-shaped bore, burning on the bore and on its outer surface at a uniform rate: V = −1 at every node of the whole grid, 160 × 160 nodes, h = 1/64, the outer radius 1. The tips of the bore round off, the notches between them stay sharp, and between t = 0.20 and 0.25 the two walls meet at the tips and leave five islands of propellant, which burn out (at t = 0.30 two of them also leave a speck round a single node at a cusp); every vertex lies within 0.53 h of the exact front, the wall moved by t along its normal, the farthest on the rounded tips.</figcaption>
+</figure>
+
 ## The arrays and their ghosts
 
 The kernels work on one array of interior nodes $1 \dots n_x$, $1 \dots n_y$ with

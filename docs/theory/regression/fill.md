@@ -156,6 +156,11 @@ boxes (`Morph_AABB_Nearest`), $\text{sd}$ (`Morph_LS_Signed_Value`) and the valu
 loop over the rows of a block is an OpenMP loop, the count of fallbacks a reduction. The routine returns
 `nfall`, the fallbacks of all the ranks.
 
+<figure>
+  --8<-- "docs/theory/regression/images/fill-update.svg"
+  <figcaption>One update of the band in the burn-back of Band That Follows the Front, after step 2 (t = 0.0083): it switches on 7 blocks (amber; 209 active blocks before, 216 after), and the fill gives each of their 448 nodes its signed distance from the zero level of the bicubic of φ as gathered before the update, at the 6286 nodes within 3 nodes of a cut cell (dots, right). The 106 nodes marked × fell back to their distance from the piecewise-linear front: 6.2 h to 14.3 h from it, their nearest point at a tip of the bore that had just begun to round off, their iterations left the gather. The step and the band's update are chained for this figure in the order their contracts fix; MORPH has no regression loop yet.</figcaption>
+</figure>
+
 ## Contract
 
 The contract that the level-set modules share is on [Surface Regression](index.md). What is specific here:
