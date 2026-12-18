@@ -1,0 +1,231 @@
+# Checks of a Sub-Step
+
+`Morph_LS_Checks`
+([`src/lib/levelset/Morph_LS_Checks.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/levelset/Morph_LS_Checks.f90))
+compares the fluid region at the start and at the end of a sub-step of the regression: the walls that touched and the
+islands of propellant that burnt out, the change of the fluid's volume and the volume the burning faces swept, and the
+spans next to held anchors that collapsed. It turns what it finds into the events the regression reports; the two
+volumes are a balance for the caller.
+
+## The fluid region
+
+The caller gives $\psi$ on its active blocks: the field whose positive side is the fluid inside the inert bodies,
+$\min(\phi, \phi_I)$ ([Inert Bodies and Start-Up](startup.md)). A node with $\psi > 0$ is fluid, one with
+$\psi \le 0$ is solid ($-0.0$ too), as `Morph_LS_Contour` reads $\phi$ ([Front and Distance](front.md)). A sub-step
+compares $\psi_\text{prev}$, $\psi$ at its start moved to the slots of its end by `Morph_LS_Grid_Remap` (with a NaN
+at every node of the blocks the sub-step activated), with $\psi$ at its end.
+
+### The terms
+
+The fluid of the nodes is read on the items of the grid:
+
+- a node of an active block;
+- the east edge $(i, j) \to (i+1, j)$ and the north edge $(i, j) \to (i, j+1)$ of the whole grid, each of the block
+  of node $(i, j)$;
+- the cell $(i, j)$, of the block of its corner $a$, with the corners $a = (i, j)$, $b = (i+1, j)$,
+  $c = (i+1, j+1)$, $d = (i, j+1)$.
+
+An item (a term) enters when all its nodes lie in active blocks, by the grid's flags as the contour reads them, and
+are finite in $\psi_\text{prev}$ and in $\psi$. The ghosts toward an inactive block are extrapolated, finite, and not
+read; a block just activated has a NaN in $\psi_\text{prev}$ and does not enter. Outside the terms that enter no node
+changes sign within a sub-step: the blocks activated or deactivated in it lie at least the band's margin less the
+stroke from the front, and the contour refuses a front at the edge of the band ([Narrow Band](narrow-band.md),
+[Band That Follows the Front](band-follow.md)). The corner $c$ of a block's north-east cell lies in the diagonal
+block, which the ghost layers do not hold: the first node of every active block is gathered from all the ranks for
+it.
+
+### The index
+
+The shape of the fluid is read from its Euler characteristic, the number of fluid regions minus the number of their
+holes:
+
+$$
+\chi = n_\text{nodes} - n_\text{edges} + n_\text{cells} - n_\text{saddles},
+$$
+
+with $n_\text{nodes}$ the fluid nodes, $n_\text{edges}$ the edges with both ends fluid, $n_\text{cells}$ the cells with
+four fluid corners, and $n_\text{saddles}$ the cells whose saddle is joined. A cell is a saddle when $a$ and $c$ have
+one sign and $b$ and $d$ the other; it is joined when its centre
+
+$$
+\frac{((\psi_a + \psi_b) + \psi_c) + \psi_d}{4} > 0,
+$$
+
+the contour's rule: its fluid diagonal is then one more edge. The region the contour bounds retracts cell by cell
+onto these nodes, edges and cells, so $\chi$ is its Euler characteristic, at the edge of the grid too.
+
+| What happens in the fluid | Regions | Holes | $\Delta\chi$ |
+|---|---|---|---|
+| two fluid regions join | $-1$ | 0 | $-1$ |
+| a ring of fluid closes round an island | 0 | $+1$ | $-1$ |
+| an island of propellant burns out | 0 | $-1$ | $+1$ |
+
+### Where the shape changes
+
+The change of $\chi$ is read place by place, so that a touch in one place and an island gone in another are both
+seen. The change of each term that enters goes to one of its nodes whose sign changed:
+
+- a node's own term to the node;
+- an edge's to its lower node if that one changed, else to the other;
+- a cell's to the first of its corners $a$, $b$, $c$, $d$ that changed.
+
+Two changed nodes are neighbours when they are at most one apart along each axis of the grid. A group is the set of
+nodes reached from neighbour to neighbour, and its change $\Delta\chi_G$ is the sum of its nodes' (a changed node
+whose own terms sum to 0 still joins its neighbours). No edge and no cell has nodes of two groups, so $\Delta\chi_G$
+is the change of $\chi$ where that group alone changes. A saddle whose centre alone changed side, none of its corners
+changing, is a group by itself. Then
+
+$$
+n_\text{touch} = \sum_{G:\ \Delta\chi_G < 0} \bigl(-\Delta\chi_G\bigr), \qquad
+n_\text{gone} = \sum_{G:\ \Delta\chi_G > 0} \Delta\chi_G .
+$$
+
+Where no node goes back from fluid to solid, two fluid regions that join or a ring that closes round an island give 1
+in $n_\text{touch}$ (the walls that touched), and an island that burns out gives 1 in $n_\text{gone}$. A touch and an
+end in the same sub-step are both seen; only within one group do they cancel. A node that goes back from fluid to
+solid ($\psi_\text{prev} > 0$, $\psi \le 0$) is counted in $n_\text{back}$. Every rank gathers the changed nodes of
+all the ranks and joins them into groups by itself.
+
+### The volume
+
+$\Delta V$ (`dvol`) is the change of the volume of the fluid, cell by cell, from the polygon of the zero level. The
+fluid of a cell is the polygon of its fluid corners and of the points of its edges where $\psi$ changes sign, taken
+counter-clockwise from $a$ in the cell's own coordinates (0 to $h$ from $a$). An edge from node $p$ to node $q$ holds
+its point at $h\,\psi_p / (\psi_p - \psi_q)$ from $p$ (`Morph_LS_Edge_Cross`, from the lower node: $p$ itself where
+$\psi_p = 0$, $q$ where $\psi_q = 0$). A saddle that is not joined holds two triangles: the triangle of $a$, then that
+of $c$ (of $b$, then of $d$, where $b$ and $d$ are the fluid ones). Over the vertices $(x_k, y_k)$ in order, the last
+followed by the first, the shoelace sums
+
+$$
+c_k = x_k\,y_{k+1} - x_{k+1}\,y_k, \qquad S = \sum_k c_k, \qquad M = \sum_k c_k\,(y_k + y_{k+1}),
+$$
+
+run from 0 (both triangles of a saddle in one sum) and give the area $A = S/2$ and the first moment $M/6$ about the
+cell's lower side. The volume of the fluid of the cell is $A$ in the plane, and in the meridian plane
+
+$$
+V = 2\pi\,\bigl((r_a\,A) + M/6\bigr), \qquad r_a = x_{0,2} + (j - 1)\,h,
+$$
+
+$2\pi$ times the first moment about the axis: the grid's second axis is the radius, $x_{0,2}$ its first node, and
+$r_a$ the radius of $a$, on row $j$. $\Delta V$ is the sum, over the cells that enter, of the volume in $\psi$ less
+the volume in $\psi_\text{prev}$. The sums go in
+block order (`ordered_sum`, [Ranks and Threads](../../development/parallel.md)): the same bits on any number of ranks
+and threads.
+
+### The swept volume
+
+`Morph_LS_Checks_Swept` gives the volume the burning wall faces swept in the sub-step, from the places of the wall
+nodes at its start and at its end ([Wall Nodes](wall-nodes.md)). The sides of the chains are taken in order (an open
+chain's node $k$ to $k+1$, a closed chain's also its last to its first), one per wall face; over the burning ones, in
+order,
+
+$$
+V_\text{swept} = \sum_{\text{burning sides}} \delta_s\,\frac{A_s^\text{prev} + A_s}{2},
+$$
+
+with $\delta_s$ the displacement of the face in the sub-step and $A_s$ the side's area: its length
+$L = \sqrt{\Delta x\,\Delta x + \Delta y\,\Delta y}$ in the plane, $2\pi\,(\bar r\,L)$ in the meridian plane with
+$\bar r = (r_k + r_{k+1})/2$. It is the trapezoid of the areas at the start and the end of the sub-step, second order
+in its stroke. The two volumes, $\Delta V$ and $V_\text{swept}$, are a balance for the caller and give no event.
+
+### The spans next to the held anchors
+
+A caller holds the corners of its mesh blocks (`hold` of the wall nodes' step: an anchor on a held node stays on
+it). `Morph_LS_Checks_Spans` gives `SPAN_BLOCKEDGE` when a span next to a held anchor has collapsed: the mesh block's
+face there needs a new mesh. It reads the spans of the chains:
+
+- an open chain's from its first node to its first anchor, from anchor to anchor, and from its last anchor to its
+  last node;
+- a closed chain's from anchor to anchor, the last one across the chain's start; none in a closed chain without
+  anchors.
+
+A held node that is not an anchor bounds no span: it lies inside a span, where the passings keep the spacing, until
+an anchor reaches it. The length of a span is read, not its single sides, since the wall nodes keep their
+proportions. A span with a held anchor at either end has collapsed when the sum of its sides' lengths falls below a
+quarter of the same sum at the reference places:
+
+$$
+\ell < \tfrac14\,\ell_\text{ref},
+$$
+
+with $\ell$ the sum, in order from its first side, of the lengths of its sides now, and $\ell_\text{ref}$ the same sum
+over the same sides (the same nodes) at the reference places `x_ref`: the places at the start, or at the last
+remeshing. The collapsed spans give one `SPAN_BLOCKEDGE` event: its count the number of spans, its face the first
+side of the first span, numbered as the swept volume's sides, with the stroke. It is a state, not a change: each
+sub-step that ends with a span collapsed gives it.
+
+### The events
+
+`Morph_LS_Checks_Events` turns the counts of `Morph_LS_Checks_Fluid` and the ends of the open chains into events,
+appended in this order, each with the accumulated stroke:
+
+| Event | Code | Given by | When | Count | Face |
+|---|---|---|---|---|---|
+| `FRONTS_MERGE` | 4 | `Morph_LS_Checks_Events` | $n_\text{touch} > 0$: two walls became one | $n_\text{touch}$ | 0 (none) |
+| `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | $n_\text{gone} > 0$: islands burnt out, their closed walls gone | $n_\text{gone}$ | 0 |
+| `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | ends of open chains alive at the start of the sub-step and dead at its end: they lost their root | the ends | the wall face of the first, in chain order, a chain's start before its end |
+| `SPAN_BLOCKEDGE` | 2 | `Morph_LS_Checks_Spans` | spans next to a held anchor collapsed | the spans | the first side of the first |
+
+!!! note "The events emitted today"
+    `Morph_Events` ([`src/lib/base/Morph_Events.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/base/Morph_Events.f90))
+    defines eleven event codes. Only these three, `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`, are
+    emitted today, all by this module. An event is not an error: the status stays `MORPH_OK`. Codes below
+    `MORPH_EV_STOP_LIMIT` (100) stop the call, and these three all do. See
+    [Status Codes and Events](../../user/reference/status-codes.md).
+
+## The contract
+
+The contract that all the level-set modules share is on the [Surface Regression](index.md) page. For this module:
+
+- **Order of operations.** The parentheses of the formulas are part of the contract, as in `Morph_LS_HJ`: a build
+  without fused multiply-adds gives the bits of any implementation of the same formulas in the same order. A block's
+  sums go cell by cell ($i$ fastest), each term in the order node, east edge, north edge, cell.
+- **A collective.** `Morph_LS_Checks_Fluid` is a collective: every rank calls it, in the same order, outside any
+  OpenMP region. In order, the ranks share their verdicts (an allgather), fill the ghosts of both fields
+  (`Morph_LS_Halo_Fill`), gather the first node of every active block (an allgather), gather how many changed nodes
+  each rank has (an allgather) and, where any rank has one, the changed nodes themselves (an allgather), and sum the
+  volume and $n_\text{back}$ in block order (two ordered sums). $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and
+  $n_\text{back}$ are then the same on every rank, with the same bits for any split of the blocks and any number of
+  threads. The other three routines talk to no other rank.
+- **Threads.** The one parallel loop runs over the blocks of the rank, its index its only variable: each block writes
+  its own partial sums and its own list of changed nodes.
+- **Refusals.** The routines never stop and write nothing. A refused call returns its status with the outputs 0 and
+  the events untouched. `Morph_LS_Checks_Fluid` refuses on every rank together: its own message on the refusing rank,
+  the code of the first refusing rank elsewhere. The refusals, in the order they are tried:
+
+| Routine | Refused | Status |
+|---|---|---|
+| `Morph_LS_Checks_Fluid` | a grid not initialised | `MORPH_ERR_SHAPE` |
+| | $\psi$ or $\psi_\text{prev}$ not `(nbn, nbn, slots)` | `MORPH_ERR_SHAPE` |
+| | an exchange that is not the grid's (its rank or its number of ranks) | `MORPH_ERR_EXCHANGE` |
+| | a value of $\psi$ that is not finite | `MORPH_ERR_INPUT` |
+| | $\psi_\text{prev}$ infinite, or a slot of it neither all NaN nor all finite | `MORPH_ERR_INPUT` |
+| | in the meridian plane, a grid below the axis ($x_{0,2} < 0$) | `MORPH_ERR_INPUT` |
+| | an exchange that fails | its status |
+| `Morph_LS_Checks_Swept` | places at the start and the end not both `(2, nn)`, chain starts not `nch + 1` | `MORPH_ERR_SHAPE` |
+| | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | burning flags or displacements not one per side | `MORPH_ERR_SHAPE` |
+| | a place that is not finite; a displacement negative or not finite | `MORPH_ERR_INPUT` |
+| | in the meridian plane, a node below the axis ($r < 0$) | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Spans` | places now and at the reference not both `(2, nn)`, chain starts not `nch + 1`, anchor or hold flags not one per node | `MORPH_ERR_SHAPE` |
+| | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | an anchor at an open chain's end; a held open end | `MORPH_ERR_INPUT` |
+| | a place that is not finite; a stroke that is not finite | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Events` | the ends at the start not `(2, nch)`, the ends at the end or their faces not of that shape | `MORPH_ERR_SHAPE` |
+| | $n_\text{touch}$ or $n_\text{gone}$ below 0 | `MORPH_ERR_INPUT` |
+| | an end dead at the start of the sub-step and alive at its end | `MORPH_ERR_INPUT` |
+| | a stroke that is not finite | `MORPH_ERR_INPUT` |
+
+The status codes are listed in [Status Codes and Events](../../user/reference/status-codes.md).
+
+## Public routines
+
+| Routine | What it does |
+|---|---|
+| `Morph_LS_Checks_Fluid` | $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and $n_\text{back}$ of a sub-step from $\psi_\text{prev}$ and $\psi$, planar or in the meridian plane; a collective |
+| `Morph_LS_Checks_Swept` | the volume the burning wall faces swept in a sub-step |
+| `Morph_LS_Checks_Spans` | one `SPAN_BLOCKEDGE` for the spans next to held anchors that collapsed |
+| `Morph_LS_Checks_Events` | `FRONTS_MERGE` and `PATCH_CONSUMED` from the counts and the ends of the open chains |
+
+Verification: [Checks of a Sub-Step](../../vv/regression/checks.md).

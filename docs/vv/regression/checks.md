@@ -1,0 +1,120 @@
+# Checks of a Sub-Step
+
+The unit program `test_morph_ls_checks`
+([`test/unit/test_morph_ls_checks.f90`](https://github.com/open-hydra/MORPH/blob/main/test/unit/test_morph_ls_checks.f90))
+verifies the checks of a sub-step ([Checks of a Sub-Step](../../theory/regression/checks.md)): the walls that
+touched and the islands burnt out, the nodes back to solid, the two volumes, the spans next to held anchors and the
+events. ctest runs it at 1 and at 8 threads (`unit_test_morph_ls_checks_omp1`, `unit_test_morph_ls_checks_omp8`,
+each stopped after 300 s) and compares the two outputs byte for byte (`unit_test_morph_ls_checks_threads_identical`),
+all three with the label `unit`:
+
+```bash
+ctest --test-dir build -R test_morph_ls_checks
+```
+
+## Setup
+
+The grid has 40 $\times$ 32 nodes, 5 $\times$ 4 blocks of 8 $\times$ 8, spacing $h = 1/32$, first node
+$(-3/4, -5/8)$ in the plane and $(-3/4, 0)$ in the meridian plane, where the second axis starts on the axis. The
+fields are written on the whole grid. The expected values come from the geometry, or from a labelling of the nodes
+written in the test, not from the kernels: a flood fill joins the fluid nodes along their edges and across a joined
+saddle (the solid ones across the other diagonal), and finds the regions of the start again in those of the end, so
+that it counts the fluid regions that joined and the islands that are gone. The spans have sides along the axes and
+dyadic lengths, so their sums and the quarter are exact. An exchange of one rank that fails at a chosen call of each
+kind (allgather, swap, ordered sum) tests the returns after the collective calls; the simulated ranks are OpenMP
+threads ([Ranks and Threads](../../development/parallel.md)).
+
+What the test checks, 112 checks in all:
+
+| Group | Checks |
+|---|---|
+| the two counts, against the labelling and each case's value | regions that join (across the east and the north side of a block), a ring that closes, an island that burns out, a join and an island burnt out in one step (both seen), saddles joined and split both ways and at a centre of exactly 0, a node whose four cells have a centre above 0 and are no saddles, exact zeros and $-0.0$, a node back to solid, a region that reaches the edge of the grid in two places, nodes on its corners, a saddle whose corner lies in the diagonal block, a saddle joined by the order of the sum of its centre |
+| no event | walls that move over the sides and the corners of blocks |
+| one group or two | one group: nodes side by side across a side or a corner of a block, or through a node whose own terms sum to 0 (one touch); two groups: nodes at the two ends of a row; a touch and an end with one fluid node between them, on each side; two saddles side by side whose centres alone change; the limit: a touch and an end in one group cancel |
+| what the band hides | a block just activated (also inside the fluid, where the edges into it would count), ghosts at the edge of the band that change sign on its east and north sides, a block inactive only diagonally (a corner cell that a read of it would change by a known area) |
+| the volumes | to the bit in the plane, on dyadic fronts, on saddles symmetric or not and on single nodes (their areas from their triangles, by hand); within the rounding in the meridian plane |
+| the swept volume | open and closed chains, a side that does not burn, two chains, in the plane and in the meridian plane, a slanted side at its mean radius |
+| the events | the touches, the islands gone and the ends dead, each event with its count, face and stroke, in order and after the events already there; an end dead before the sub-step not counted; none where nothing happened |
+| the spans | a quarter exactly gives no event and the double below it one; held at either end, across a closed chain's start, after chains of both kinds, both spans of a closed chain, the last of an open chain, a span of one side, each against its own reference; none from a held node that is not an anchor, nor in a closed chain without anchors, every node held |
+| the refusals | each refusal of the four routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
+| the ranks | 2 to 4 simulated ranks (block $b$ on rank $3b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
+
+The cross-check against an emulation: a Python emulation in the same order of operations, against which the Fortran
+built with `-ffp-contract=off` must give the same bits, on 1 and on 3 simulated ranks; and labellings of the nodes
+before and after, which check what the numbers mean. Neither is part of the ctest suite.
+
+## Results
+
+Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: the checks pass at 1 and 8
+threads with the same output; built without OpenMP, 107 pass, the simulated ranks skipped.
+
+In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 99 of 99
+tests passed), the 112 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing exchange
+counts the collective calls of `Morph_LS_Checks_Fluid`: 4 allgathers, 2 swaps and 2 ordered sums in a sub-step where
+two regions join, 3 allgathers, 2 swaps and 2 ordered sums in one where no node changes (no gather of changed nodes).
+
+Against the emulation, the Fortran gives the same bits on 1 and 3 simulated ranks in these cases:
+
+| Case | Steps | Events |
+|---|---|---|
+| two ports that merge | 125 | one touch, at $t = 0.146853$, $0.325\,h$ before the first contact of the exact solution |
+| the two axisymmetric grains with their wall nodes | 197 and 190 | no touch and no island burnt out; the end the stepped grain consumes |
+| 32 drawn sections: round ports, ring ports that leave an island, straight walls | the 256 steps with an event among the 8567 | 71 steps with a touch and an end both, up to 6 touches and 5 ends in one |
+| 240 pairs of random fields with blocks inactive or just activated | | |
+
+What the numbers mean is checked against labellings of the nodes before and after:
+
+| Check | Sample | Result |
+|---|---|---|
+| the index $\chi$ | 4000 random fields | against the labelling |
+| the two counts, group by group | 6000 random pairs whose nodes only turn to fluid | a group with both a touch and an end, 331 of 23281, loses the same number of each; the others none |
+| the sections burnt to their end | 400 drawn sections, 105384 steps, 3154 with an event | the index over the whole grid, one number, is 0 in 341 of these steps, and the two counts are both 0 in one. The counts miss a touch or an end in 7 (that one included; none is a section's first touch, two cavities that join, or an island that ever had a node $2h$ from the front) and give a lower number in 7 more |
+
+After each step of the wall nodes, the emulation gives the spans' events with the same bits:
+
+| Cases | First event |
+|---|---|
+| the grains with anchors held (open chains) | steps 151, 100 and 140 |
+| four of the closed fronts round solids with every anchor held: the two trapezoids, the strip and the rounded edge | steps 9, 12, 10 and 15; the last two of two spans, one of them across the chain's start |
+| the fourteen cases that hold other nodes | events in 8, from the spans beside a held node that is an anchor by then: first at steps 150, 167, 167 and 189 of the slotted grain, 109, 133 and 163 of the stepped one, 11 of the strip; none in the others |
+| the 13 cases without hold | no span is held, and none gives an event |
+
+Each first event of the held anchors is the one the emulation alone had found before the Fortran ran the case; on the
+four closed fronts the nodes too give their bits at every step, and the held anchors stay anchors. The events of the
+fourteen cases are those of the emulation alone.
+
+## Strength of the test
+
+Each of the 112 checks fails under at least one of 283 deliberate changes of the module, and the test catches 282 of
+them:
+
+| Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
+|---|---|---|---|---|---|
+| 283 | 282 | 280 | 1 | 1 | 1, equivalent |
+
+- **A failed check**: among them the verdict taken on one rank only, and each of the seven returns after a collective
+  call dropped.
+- **The crash**: the return after its refusals dropped: the step goes on with what it refused.
+- **The time limit**: the gather of the changed nodes skipped by a rank that has none: the ranks no longer make the
+  same calls.
+- **Not caught**: the early return of a cell with no fluid corner. It passes the whole suite and the guards and is
+  equivalent: without it, such a cell takes the saddle's branch, whose two triangles then have zero area, so its volume
+  is 0 either way.
+
+The module has no OpenMP clause to change: its one parallel loop has its index as its only variable, private by
+OpenMP's rule, and each block writes its own partials and its own list of changed nodes. Some parts have no change in
+the list, being equivalent: which of the changed nodes of an edge or of a cell takes its term (they are neighbours, in
+one group either way); in `Morph_LS_Checks_Spans`, the return after its refusal of no chain (the first failure is
+kept, and with no chain there is no span to give an event) and the face's 0 at the start (read only once a span has
+set it).
+
+## Assessment
+
+The counts are checked against an independent labelling of the nodes, case by case and on thousands of random fields,
+and the volumes to the bit in the plane; the groups, the band and the collectives each have cases written for them,
+and every change of the module but one equivalent is caught. The labellings also show how far the method goes: on 400
+sections burnt to their end, the index of the whole grid does not change in 341 of the 3154 steps with an event,
+while the counts read place by place are both 0 in one; they miss a touch or an end in 7 steps and give a lower number
+in 7 more. The unit test shows where the method stops: a touch and an end in one group cancel. The spans' events agree
+with the emulation in every case that holds nodes, and where anchors are held the emulation had found the first event
+before the Fortran ran the case.

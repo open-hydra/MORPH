@@ -25,7 +25,7 @@ Only the blocks near the wall hold values (the [Narrow Band](narrow-band.md)).
 | $\phi_0$ | `phi0` | as $\phi$ | The signed distance from the initial burning front, extended beyond the grid |
 | $\phi_{P0}$ | `phiP0` | as $\phi$ | The initial propellant: the signed distance from the whole initial wall |
 | $\phi_I$ | `phiI` | $> 0$ where the propellant may be, $< 0$ beyond an inert body | The inert bodies: the casing and the planes |
-| $\psi$ | | $> 0$ the fluid | The fluid region: $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ |
+| $\psi$ | | $> 0$ the fluid | The fluid region: $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ as `Morph_LS_Psi` composes it |
 
 The front is the zero level of $\phi$, a set of oriented segments with the fluid on their left
 ([Front and Distance](front.md)). The wall nodes are chains of nodes on it, split into spans by anchors at the sharp
@@ -61,9 +61,10 @@ Their contracts already fix the order in which a caller chains them:
   the [fill](fill.md) of the blocks just activated from the gather;
 - the [wall nodes](wall-nodes.md) move on the bicubic of the same gather, its zero level and its tree, by the stroke
   since their last step;
-- the [checks](checks.md) compare $\psi$ at the start of a sub-step, moved to the slots of its end, with $\psi$ at its
-  end, and turn what they find into events; an event that stops makes the regression return the fraction of the step
-  it applied ([Status Codes and Events](../../user/reference/status-codes.md));
+- the [checks](checks.md) compare the field of the fluid at the start of a sub-step, moved to the slots of its end,
+  with the same field at its end (the field the caller gives them: $\min(\phi, \phi_I)$, as their module states it),
+  and turn what they find into events; an event that stops makes the regression return the fraction of the step it
+  applied ([Status Codes and Events](../../user/reference/status-codes.md));
 - the [reinitialisation](reinitialisation.md) runs only when the eikonal error near the front exceeds a threshold.
 
 ## The contract every piece shares

@@ -1,0 +1,216 @@
+# Regression Start
+
+The regression starts from a 2-D wall: a polyline of faces with the fluid on their left, each burning or inhibited.
+`Morph_Regression_Init`
+([`src/lib/regression/Morph_Regression.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/regression/Morph_Regression.f90))
+builds from it what the regression starts from: the chains of the wall, the burning front extended beyond the grid,
+the band of blocks, the initial fields and the wall nodes. `Morph_Regression_Wall_Build`
+([`src/lib/regression/Morph_Regression_Wall.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/regression/Morph_Regression_Wall.f90))
+makes that wall from the wall faces of a mesh one cell thick.
+
+## The wall
+
+The caller gives the wall as a `morph_wall2d_t`; its vertices are the wall nodes.
+
+| Component | What it holds |
+|---|---|
+| `x(2, nv)` | the vertices |
+| `seg(2, ns)` | the segments: first and second vertex, the fluid on the left |
+| `kind(ns)` | `MORPH_FACE_BURNING` (1) or `MORPH_FACE_INHIBITED` (2) |
+| `mat(ns)` | the material of the segment, above 0 |
+
+The parameters (`morph_reg_params_t`):
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `M` | 4 | the band's half width at the start, in $h$ |
+| `t0` | 0 m | the start's stroke |
+| `m_off` | 0 m | the band's off margin |
+| `anchor_angle` | 30 degrees (0.5235987755982988 rad) | the least turn of the wall at an anchor |
+
+`Morph_Regression_Init` also takes the grid (`nblk` blocks of `nbn` $\times$ `nbn` nodes, spacing $h$, first node
+$x_0$, `owner(b)` the rank of block $b$; [Grid of Blocks](blocks.md)), the caller's `material_at`, a pure function
+that gives the material at a point $(x, y)$, the exchange, and the casing and the planes as `Morph_LS_Inert_Field`
+takes them ([Inert Bodies and Start-Up](startup.md)).
+
+## The start
+
+The start runs in eight steps, in this order.
+
+1. **Kinds and materials.** Refused: a kind that is not `BURNING` or `INHIBITED`, a material $\le 0$.
+
+2. **The chains.** The segments are joined at shared vertices into chains; a vertex with more than one segment in or
+   out is refused. The segments are taken in their order: a segment not yet in a chain starts one, walked back to its
+   open start (an open chain); a closed chain starts at its least segment.
+
+3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment on the line of the end
+   segment, outward, of length
+
+    $$
+    L_\text{ext} = \bigl(\lvert p - c\rvert + R\bigr) + \bigl(m_\text{off} + t_0\bigr),
+    $$
+
+    with $p$ the end, $c$ the centre and $R$ the half diagonal of the grid's box: it ends beyond the box by more than
+    $m_\text{off} + t_0$, so the burning front has no end inside the grid. Three fronts follow:
+    `front0`, the `BURNING` segments in segment order; the extended front, `front0` then the extensions in chain
+    order (a chain's start before its end); and the wall front, every segment. A vertex between two segments of
+    different materials breaks the slope ([Speed in the Band](velocity.md)).
+
+4. **The vertices in the grid.** Refused: a wall vertex outside $[x_0 + 3h,\ x_0 + (N - 4)h]$ along an axis, $N$ the
+   nodes of the grid along it (the code makes this check before it builds the extensions of step 3).
+
+5. **The band.** Block $b$ is active when `Morph_LS_Band_Block` on the extended front with the threshold
+   $M h + t_0$ wants it ([Band That Follows the Front](band-follow.md)); every rank decides every block.
+
+6. **The fields**, at each node of this rank's active blocks:
+    - $\phi_0$, the signed distance from the extended front ([Front and Distance](front.md)). No node has an
+      extension's open end as its nearest point: its projection on the extension's line lies within
+      $\lvert p - c\rvert + R < L_\text{ext}$ of $p$;
+    - `cp0` = (`cps`, `cpt`), its nearest point on `front0`, segment and parameter, with the vertex rule
+      (`Morph_LS_Velocity_Vertex`);
+    - $\phi_{P0}$ (`phiP0`), the signed distance from the wall front: the initial propellant on its negative side;
+    - $\phi_I$, by `Morph_LS_Inert_Field`, its verdict shared over the ranks (`huge(1.0_R8)` where the caller gives
+      no casing and no planes);
+    - `nmat`, the material of the node: `material_at` at its place, a pure function of the caller.
+
+7. **The anchors**: an inner vertex of a chain (every vertex of a closed one) where the wall makes a convex edge of the
+   solid sharper than `anchor_angle`. With $\mathbf t_\text{in}$ and $\mathbf t_\text{out}$ the unit tangents of the
+   segments in and out of the vertex and $\mathbf a\times\mathbf b = a_x b_y - a_y b_x$:
+
+    $$
+    \mathbf t_\text{in} \times \mathbf t_\text{out} < 0
+    \quad\text{and}\quad
+    \operatorname{atan2}\bigl(\lvert \mathbf t_\text{in} \times \mathbf t_\text{out}\rvert,\ \mathbf t_\text{in}\cdot\mathbf t_\text{out}\bigr) > \alpha_\text{anchor}.
+    $$
+
+8. **The nodes**: the wall's vertices in chain order, with the anchors of step 7, started by `Morph_LS_Nodes_Init`
+   with $h$ ($u$, $r_0$, the crests' bends, $d_0$ and $k_p$: [Wall Nodes](wall-nodes.md)). They lie on the front by
+   construction and are not moved.
+
+Then $\phi = \phi_0$, the accumulated displacement `D` of every wall segment is 0, and the regression is ready.
+
+!!! warning "Inhibited faces"
+    A chain with an `INHIBITED` segment is refused (`MORPH_ERR_INPUT`, "no rule yet for its nodes"): the rule for
+    the nodes of inhibited faces is still to come. The refusal comes at step 8, after the band, the fields and the
+    anchors are built.
+
+The start builds a `morph_regression_t`:
+
+| Component | What it holds |
+|---|---|
+| `grid` | the grid of blocks, its active blocks the band of step 5 |
+| `front0`, `frontE`, `frontW` | the burning front, the extended front, the wall front |
+| `treeE` | the tree of the extended front |
+| `nodes` | the wall nodes |
+| `phi0`, `phi` | the signed distance from the extended front; $\phi = \phi_0$ at the start |
+| `phiP0`, `phiI` | the initial propellant's level set, the inert field |
+| `cps`, `cpt` | `cp0`, the nearest point on `front0` |
+| `nmat` | the material of each node |
+| `face_kind`, `face_mat` | the kind and the material of each wall segment |
+| `D` | the accumulated displacement per wall segment, 0 at the start |
+| `par`, `ready` | the parameters; true once the start has succeeded |
+
+## The contract of the start
+
+- **Order of operations.** The parentheses are part of the contract, as in `Morph_LS_HJ`: an implementation in the
+  same order of operations gives the same bits.
+- **A collective.** `Morph_Regression_Init` is a collective: it builds the grid through the exchange, and the ranks
+  share the verdict of the inert field. Every rank builds the same chains, fronts, band and nodes, and the fields at
+  the nodes of its own active blocks.
+- **Refusals.** It never stops and writes nothing. A refused call returns `MORPH_ERR_SHAPE` or `MORPH_ERR_INPUT`
+  (an exchange that fails, its own status) and leaves the regression not ready. The refusals, in the order they are
+  tried:
+
+| Refused | Status |
+|---|---|
+| a wall that is not `x(2, nv)`, `seg(2, ns)`, `kind(ns)`, `mat(ns)`, or has no segment | `MORPH_ERR_SHAPE` |
+| a segment to a vertex that does not exist | `MORPH_ERR_INPUT` |
+| a kind that is not `BURNING` or `INHIBITED` (step 1) | `MORPH_ERR_INPUT` |
+| a material $\le 0$ (step 1) | `MORPH_ERR_INPUT` |
+| a vertex with more than one segment in or out (step 2) | `MORPH_ERR_INPUT` |
+| a wall vertex within 3 nodes of the grid's edge or beyond (step 4) | `MORPH_ERR_INPUT` |
+| a front, the grid, the inert field or the nodes refused by the routine that builds them | its status |
+| a chain with an `INHIBITED` segment (step 8) | `MORPH_ERR_INPUT` |
+
+`Morph_Regression_Free` frees every allocatable component, the nested ones first.
+
+## The wall from a mesh one cell thick
+
+`Morph_Regression_Wall_Build` turns the wall faces of a domain one cell thick in $k$, its surface built by
+`Morph_Surface_Build` ([The Wall Across the Blocks](../surface.md)), into the 2-D wall the start takes. Every block
+is one cell in $k$, and its two layers $k = 0$ and $k = 1$ are side 0 and side 1:
+
+- **a wedge** about the $x$ axis (`axisym`): the layer $k = 1$ is the layer $k = 0$ turned about $x$, and the 2-D
+  place of a node is $(x, r) = (x, \sqrt{y\,y + z\,z})$;
+- **a slab** thick along $z$: the layer $k = 1$ is the layer $k = 0$ moved along $z$, and the 2-D place is $(x, y)$.
+
+The wall is built in this order.
+
+1. The refusals below, in their order.
+2. The side of each wall node: the $k$ of its copies, the same in all of them.
+3. Each wall face lies on a block face 1 to 4, across the $k$ layer: its face-local corners $(0,0)$ and $(1,0)$
+   (`Morph_Corner_IJK`) are on side 0, $(0,1)$ and $(1,1)$ on side 1.
+4. The 2-D place of a node: that of its owner copy.
+5. The companion of a node on side 0: the corner on side 1 above it in a wall face ($(0,1)$ above $(0,0)$, $(1,1)$
+   above $(1,0)$). A 101 record joins the four corners of a cell face, so every wall face of the node gives the same
+   companion. Its 2-D place must lie within the tolerance `tol` of the node's, in each coordinate.
+6. The vertices: the wall nodes on side 0, in the order of the surface's global nodes.
+7. Segment $s$ is wall face $s$, between its corners $(0,0)$ and $(1,0)$, with the fluid on its left: the side of
+   the block's node one layer inside from the corner $(0,0)$, on side 0 (the node `Morph_Surface_Build` orients the
+   face with). The segment runs from $(0,0)$ to $(1,0)$ where that node is on its left (a 2-D cross product above 0),
+   the other way where it is on its right; a node on the line of the segment is refused. The segment is `BURNING`
+   where the caller's rate is above 0 and `INHIBITED` where it is 0, and its material is the face's.
+8. The ends: a vertex whose edge across the $k$ layer (to its companion) is a boundary edge of the wall (one wall
+   face has it) is an end of the wall. That edge says what the end touches: a plane, a fixed surface (703) or another
+   boundary. Each plane met at an end is taken once, in vertex order: its point is the end's 2-D place, and its normal
+   is the plane's taken in the meridian plane of the end, $(n_x,\ (n_y\,y + n_z\,z)/r)$ in the wedge and
+   $(n_x, n_y)$ in the slab, made unit and turned toward the other vertex of the end's segment (the side of the
+   propellant, as `Morph_LS_Inert_Field` takes a plane). The plane holds the end's edge across the $k$ layer, so off
+   the axis its normal has a part in the meridian plane.
+
+A map (`morph_wall_map_t`) leads back to the mesh. Segment $s$ is wall face $s$ of the surface (its cell in
+`face_cell(:, s)`), and the map holds:
+
+| Component | What it holds |
+|---|---|
+| `node0(nv)` | the global wall node of each vertex, on side 0 |
+| `node1(nv)` | its companion on side 1 |
+| `end_edge(nv)` | at an end of the wall, its boundary edge across the $k$ layer; 0 elsewhere |
+| `plane(np)` | the planes of the domain met at the ends |
+| `plane_p(2, np)` | a point of each, in 2-D |
+| `plane_n(2, np)` | its unit normal in 2-D, toward the wall |
+
+The casing and the fixed planes still come from the caller.
+
+It never stops and writes nothing. A refused call leaves the wall and the map unallocated. The refusals, in their
+order (`MORPH_ERR_SHAPE` for the rates, `MORPH_ERR_INPUT` for the others):
+
+| Refused | Status |
+|---|---|
+| no wall face (the surface not built, or no 701 or 702 face) | `MORPH_ERR_INPUT` |
+| a block not one cell in $k$ | `MORPH_ERR_INPUT` |
+| rates not one per wall face | `MORPH_ERR_SHAPE` |
+| a rate negative or not finite | `MORPH_ERR_INPUT` |
+| a tolerance negative or not finite | `MORPH_ERR_INPUT` |
+| a wall node with copies on both sides of the $k$ layer (a block turned over in $k$) | `MORPH_ERR_INPUT` |
+| a wall face on block face 5 or 6, not across the $k$ layer | `MORPH_ERR_INPUT` |
+| a node and its companion farther apart in 2-D than the tolerance | `MORPH_ERR_INPUT` |
+| the node one layer inside on the line of the segment | `MORPH_ERR_INPUT` |
+| in the wedge, a plane met at an end on the axis ($r = 0$) | `MORPH_ERR_INPUT` |
+| a plane that holds the segment at an end | `MORPH_ERR_INPUT` |
+
+A wall face of rate 0 gives an `INHIBITED` segment, which the start refuses for now (the warning above).
+
+## Public routines
+
+| Routine | What it does |
+|---|---|
+| `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes; a collective |
+| `Morph_Regression_Free` | frees every component of the regression |
+| `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick |
+
+The types are `morph_wall2d_t`, `morph_reg_params_t`, `morph_regression_t` and `morph_wall_map_t`, with the
+interface `morph_material_at_i` of `material_at`. The status codes are listed in
+[Status Codes and Events](../../user/reference/status-codes.md).
+
+Verification: [Regression Start](../../vv/regression/start.md).

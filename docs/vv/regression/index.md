@@ -41,7 +41,7 @@ The measurements of these pages were made with gfortran 13.3 on aarch64, with th
 | `test_morph_ls_startup` | 53 (50) | 72 | 67, 67 and 66 in three rounds | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
 | `test_morph_ls_nodes` | 138 | 249 | 238 (235, 3 by a crash) | 11 that pass the whole suite: equivalent, or of nodes no case reaches | [Wall Nodes](wall-nodes.md) |
 | `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
-| `test_morph_regression_init` | | | | the start and its wall, bit for bit against an emulation | [Regression Start](start.md) |
+| `test_morph_regression_init` | 79 (counted in the run of these pages) | not recorded | | the start and its wall, bit for bit against an emulation | [Regression Start](start.md) |
 
 The numbers in brackets in the second column are the checks of a build without OpenMP, which skips the simulated
 ranks. A change caught "by the time limit" is one after which the ranks no longer make the same calls and wait for

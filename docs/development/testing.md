@@ -26,8 +26,9 @@ newer, CMake registers no driver test, with only a warning.
 
 ## Unit programs
 
-Each program prints one line per check and ends with `error stop 1` on a failed one; a line matching `FAIL` also
-fails its test. `test/unit/run_unit.sh` runs it in a directory of its own (some programs write files) with
+Each program prints one line per check. A line that matches `FAIL` fails its test (ctest's
+`FAIL_REGULAR_EXPRESSION`), and every program but `test_morph_regression_init` also ends with `error stop 1` on a
+failed check. `test/unit/run_unit.sh` runs a program in a directory of its own (some programs write files) with
 `OMP_NUM_THREADS` set, and keeps its output, which `test/same_files.sh` compares between 1 and 8 threads.
 
 | Program | Checks | Page |
@@ -122,8 +123,8 @@ on every push to `main` ([Contributing](contributing.md#documentation)).
 ## Adding a test
 
 1. **A unit program.** Write `test/unit/test_morph_<name>.f90`: one line per check, `PASS` or `FAIL`, and
-   `error stop 1` on a failure; an output that does not depend on the number of threads (print bits, checksums,
-   counts, not timings). Add its name to the list of programs in `test/CMakeLists.txt`; if it runs simulated ranks,
+   `error stop 1` on a failure, as the other programs do; an output that does not depend on the number of threads
+   (print bits, checksums, counts, not timings). Add its name to the list of programs in `test/CMakeLists.txt`; if it runs simulated ranks,
    add it to the pattern that asks for 4 processors and a 300 s limit.
 2. **A driver case.** Add `test/driver/multiblock/input-<name>.ini` and the checks of its law to `verify.py`, then
    the name to the list of driver cases in `test/CMakeLists.txt`; a run that must be refused goes through
