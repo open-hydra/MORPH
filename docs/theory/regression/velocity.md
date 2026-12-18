@@ -1,0 +1,126 @@
+# Speed in the Band
+
+The speed of the wall is known on the front, one value per segment; the level-set step needs a speed at every node
+of the band. `Morph_LS_Velocity` (`src/lib/levelset/Morph_LS_Velocity.f90`) makes the speed linear along each
+segment, with a slope taken from the neighbouring segments, and gives every node of the band the speed at its
+nearest point on the front, as the speed $V$ of the level-set equation.
+
+**Terms.** The *front* is a set of oriented segments joined at vertices, with the fluid ($\phi > 0$) on their left
+([Front and Distance](front.md)). Along the front, $\text{prev}(s)$ and $\text{next}(s)$ are the segments before and
+after segment $s$, where the shared vertex has exactly one segment in and one out. A *break vertex* is a vertex
+across which a quantity carried by the segments has no slope: an anchor, the edge of a patch, an interface between
+materials. The *band* is the set of active blocks of the grid of blocks; each *rank* holds its own active blocks in
+its *slots* ([Grid of Blocks](blocks.md)).
+
+## The speed on the front
+
+Each segment $s$ carries a value $\bar u_s$, the mean of the speed along it, and a slope $g_s$ along the arc
+(`Morph_LS_Velocity_Slopes`): the difference of its two neighbours' values over the arc between their centres,
+one-sided with one neighbour, 0 with none. With $p = \text{prev}(s)$, $n = \text{next}(s)$ and $L$ the lengths:
+
+| Neighbours that count | $g_s$ |
+|---|---|
+| $p$ and $n$ | $\dfrac{\bar u_n - \bar u_p}{(\frac12 L_p + L_s) + \frac12 L_n}$ |
+| $n$ only | $\dfrac{\bar u_n - \bar u_s}{\frac12 L_s + \frac12 L_n}$ |
+| $p$ only | $\dfrac{\bar u_s - \bar u_p}{\frac12 L_p + \frac12 L_s}$ |
+| none | $0$ |
+
+A neighbour counts when it exists and the vertex it shares with $s$ is not a break vertex. Nothing is smeared across
+a break: a slope never crosses an anchor, the edge of a patch or an interface between materials.
+
+At the point of parameter $t$ on $s$ (`Morph_LS_Velocity_At`) the speed is the value plus the slope times the arc
+from the segment's centre:
+
+$$
+u_s(t) = \bar u_s + g_s\,\bigl((t - \tfrac12)\,L_s\bigr), \qquad 0 \le t \le 1 .
+$$
+
+It is linear in $t$ and symmetric about the centre, so its mean along the segment is $\bar u_s$. A value per segment
+held constant would jump at every vertex; with the slope, a speed that varies linearly along a straight front is
+reproduced. For a segment index outside $1 .. n_s$ (an empty front gives 0) the speed is a NaN, which shows
+wherever it is used.
+
+## The vertex rule
+
+The nearest point of many nodes is a vertex: near a vertex, the nodes in the wedge between the normals of the two
+segments that meet there all have that vertex as their nearest point. Both segments give it at the same distance,
+and the tie goes to the lower index ([Front and Distance](front.md)), so without a rule every node of the wedge would
+take the speed of the same segment. Where the two segments carry different speeds, at a break, the jump of the speed
+would then lie on the normal of one segment instead of between the two.
+
+`Morph_LS_Velocity_Vertex` applies the rule to a nearest point at a vertex $\mathbf v$ where the segment
+$s_\text{in}$ comes in and $s_\text{out}$ goes out ($t = 1$ on $s_\text{in}$ with a next, or $t = 0$ on $s_\text{out}$
+with a prev). With $\mathbf q$ the node and $\mathbf t$ the unit tangents:
+
+$$
+q' = (q_x - v_x)\,(t_{x,\text{in}} + t_{x,\text{out}}) + (q_y - v_y)\,(t_{y,\text{in}} + t_{y,\text{out}})
+$$
+
+| $q'$ | The nearest point goes to |
+|---|---|
+| $> 0$ | $s_\text{out}$, $t = 0$ |
+| $< 0$ | $s_\text{in}$, $t = 1$ |
+| $= 0$ | the lower of the two indices |
+
+The line $q' = 0$ through $\mathbf v$ is perpendicular to $\mathbf t_\text{in} + \mathbf t_\text{out}$: it bisects
+the corner that the two segments make at $\mathbf v$, and the wedge between their normals. A node on the side of
+$s_\text{out}$'s normal takes $s_\text{out}$'s speed at its start, a node on the side of $s_\text{in}$'s normal takes
+$s_\text{in}$'s at its end, and a node on the bisector the lower index's. Where two segments carry different speeds,
+each node takes its own side's. Elsewhere (an open end, a vertex without exactly one segment in and one out, a segment
+index outside $1 .. n_s$) the point stays where it is.
+
+## The extension to the nodes
+
+`Morph_LS_Velocity_Extend` gives every node of the rank's active blocks, node $(i, j)$ at
+$\mathbf x_0 + (i-1, j-1)\,h$ as in the contour:
+
+1. its nearest point on the front, segment $s$ and parameter $t$, from the tree of boxes (`Morph_AABB_Nearest`: the
+   brute force's point, bit for bit, ties included);
+2. the vertex rule;
+3. $V = -u_s(t)$.
+
+$V$ is the speed of the level-set step, $\phi_t + V\,\lvert\nabla\phi\rvert = 0$ with $\phi > 0$ the fluid, in which a
+regressing wall has $V = -(\text{regression rate}) \le 0$ ([The Level-Set Step](level-set.md)). The result,
+`vls(nbn, nbn, slot)`, has the layout of $\phi$.
+
+Each node is computed on its own (the loop over the rows of a block is an OpenMP loop), and nothing talks to another
+rank: the bits of $V$ do not depend on the split of the blocks among ranks or threads.
+
+The tree must be built from the front given (`Morph_AABB_Build`): a tree of another number of segments is refused,
+but one built from another front of the same size is not seen.
+
+## Contract
+
+The contract that the level-set modules share is on [Surface Regression](index.md). What is specific here:
+
+- **Order of operations.** The parentheses of the formulas are part of the contract, as in `Morph_LS_HJ`: a build
+  without fused multiply-adds gives the bits of any implementation of the same formulas in the same order.
+- **The other ranks.** Nothing here talks to another rank. The front and its values are the same on every rank (the
+  front of `Morph_LS_Contour` is), so every verdict that depends on them is the same on every rank. A `vls` of
+  another shape is refused on its rank only: the step checks the shapes of all the ranks together.
+- **Refusals** leave the results untouched; nothing stops, nothing is written.
+- **Left to the caller.** The value of each segment, the break vertices of the front, and the tree built from the
+  front given.
+
+| Routine | Status | Refused |
+|---|---|---|
+| `Morph_LS_Velocity_Slopes` | `MORPH_ERR_SHAPE` | values or slopes not as long as the front |
+| | `MORPH_ERR_INPUT` | a value that is not finite |
+| `Morph_LS_Velocity_Extend` | `MORPH_ERR_SHAPE` | a grid not initialised; a `vls` that is not the grid's on this rank; values or slopes not as long as the front |
+| | `MORPH_ERR_INPUT` | an empty front; a tree not built or of another size; a value or a slope that is not finite |
+
+The slopes of an empty front have nothing to do: no refusal.
+
+## Public routines
+
+| Routine | What it does |
+|---|---|
+| `Morph_LS_Velocity_Slopes` | the slope of each segment from its neighbours' values |
+| `Morph_LS_Velocity_At` | the speed at the point of parameter $t$ on segment $s$ |
+| `Morph_LS_Velocity_Vertex` | the vertex rule: the nearest point moved to the segment on the node's side |
+| `Morph_LS_Velocity_Extend` | $V$ at every node of the rank's active blocks |
+
+The start-up gives the displacement of a node by the same linear reconstruction
+([Inert Bodies and Start-Up](startup.md)).
+
+Verification: [Speed in the Band](../../vv/regression/velocity.md).

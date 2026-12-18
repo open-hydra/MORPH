@@ -222,8 +222,8 @@ contains
     ! Local
     integer(I4) :: b, d
 
-    ! ifx 2023.1 with -fiopenmp segfaults deallocating blk whole (README,
-    ! Compilers): free the allocatable components of every block first.
+    ! ifx 2023.1 with -fiopenmp segfaults deallocating blk whole
+    ! (docs/development/compilers.md): free the allocatable components of every block first.
     if ( allocated(self%blk) ) then
       do b = 1, size(self%blk)
         if ( allocated(self%blk(b)%node) )          deallocate( self%blk(b)%node )

@@ -1,0 +1,186 @@
+# Built with Zensical (zensical build), which reads this file: see requirements-docs.txt. MkDocs with Material for
+# MkDocs builds it too
+site_name: MORPH Documentation
+site_url: https://open-hydra.github.io/MORPH/
+repo_name: open-hydra/MORPH
+repo_url: https://github.com/open-hydra/MORPH
+
+docs_dir: docs
+exclude_docs: |
+  *.py
+
+# Strict mode turns these warnings into errors: a link to a missing page or anchor, an absolute link (it would
+# leave https://open-hydra.github.io/MORPH/ on the published site) and a link to a directory
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    absolute_links: warn
+    unrecognized_links: warn
+    anchors: warn
+
+theme:
+  name: material
+  font:
+    text: Roboto
+    code: Fira Code
+  palette:
+    - scheme: default
+      primary: white
+      accent: pink
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: blue grey
+      accent: pink
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - navigation.indexes
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+    - content.tabs.link
+    - content.code.annotate
+  icon:
+    repo: fontawesome/brands/github
+
+# Extensions
+markdown_extensions:
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      check_paths: true        # a missing file (a figure) fails the build
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.details
+  - admonition
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+      toc_depth: 2-3
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+# Plugins
+plugins:
+  - search:
+      lang: en
+
+extra_javascript:
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+extra_css:
+  - stylesheets/extra.css
+  - stylesheets/hydra.css      # the Hydra scheme of the home page, shared with the other codes
+
+nav:
+  - Home: index.md
+
+  - Getting Started:
+    - Overview: getting-started/index.md
+    - Installation: getting-started/installation.md
+    - Quick Start: getting-started/quick-start.md
+
+  - User Guide:
+    - user/index.md
+    - Prepare a Case:
+      - Case Directory: user/case-directory.md
+      - The Mesh: user/mesh.md
+    - Configure:
+      - Input File Basics: user/input.md
+      - Motion Laws: user/motion-laws.md
+      - Receding Face (nodeshift): user/nodeshift.md
+      - Output: user/output.md
+    - Run:
+      - Run a Case: user/run-a-case.md
+      - Parallel Execution: user/parallel.md
+      - The Log: user/log.md
+    - Reference:
+      - Parameter Registry: user/reference/registry.md
+      - Boundary-Condition Records: user/reference/boundary-conditions.md
+      - Status Codes and Events: user/reference/status-codes.md
+
+  - Theoretical Guide:
+    - theory/index.md
+    - Mesh Geometry:
+      - Cell Geometry: theory/geometry/index.md
+      - Geometric Conservation Law: theory/geometry/gcl.md
+      - Mesh Quality: theory/geometry/quality.md
+    - Mesh Motion:
+      - Motion Laws: theory/motion/index.md
+      - The Line Law: theory/motion/line-law.md
+      - Smoothed Interior: theory/motion/smoothing.md
+    - The Wall Across the Blocks: theory/surface.md
+    - Surface Regression:
+      - theory/regression/index.md
+      - The Level-Set Step: theory/regression/level-set.md
+      - Reinitialisation: theory/regression/reinitialisation.md
+      - Grid of Blocks: theory/regression/blocks.md
+      - Narrow Band: theory/regression/narrow-band.md
+      - Front and Distance: theory/regression/front.md
+      - Speed in the Band: theory/regression/velocity.md
+      - Fill of New Blocks: theory/regression/fill.md
+      - Band That Follows the Front: theory/regression/band-follow.md
+      - Inert Bodies and Start-Up: theory/regression/startup.md
+      - Wall Nodes: theory/regression/wall-nodes.md
+      - Checks of a Sub-Step: theory/regression/checks.md
+      - Regression Start: theory/regression/start.md
+
+  - Verification & Validation:
+    - vv/index.md
+    - Mesh Motion:
+      - Driver Cases: vv/driver.md
+      - Geometry and GCL: vv/geometry.md
+      - Smoothed Interior: vv/smoothing.md
+    - Surface Regression:
+      - vv/regression/index.md
+      - Level-Set Kernels: vv/regression/level-set.md
+      - Grid of Blocks: vv/regression/blocks.md
+      - Narrow Band: vv/regression/narrow-band.md
+      - Reinitialisation on Blocks: vv/regression/reinitialisation.md
+      - Front and Distance: vv/regression/front.md
+      - Speed in the Band: vv/regression/velocity.md
+      - Fill of New Blocks: vv/regression/fill.md
+      - Band That Follows the Front: vv/regression/band-follow.md
+      - Inert Field and Start-Up: vv/regression/startup.md
+      - Wall Nodes: vv/regression/wall-nodes.md
+      - Checks of a Sub-Step: vv/regression/checks.md
+      - Regression Start: vv/regression/start.md
+
+  - Developer Guide:
+    - development/index.md
+    - Code Structure: development/structure.md
+    - Using MORPH as a Library: development/library.md
+    - Ranks and Threads: development/parallel.md
+    - Testing: development/testing.md
+    - Contributing: development/contributing.md
+    - Compilers: development/compilers.md
+    - Origin and Roadmap: development/roadmap.md
+
+  - About:
+    - about/index.md
+    - Acknowledgements: about/acknowledgements.md
+    - License: about/license.md

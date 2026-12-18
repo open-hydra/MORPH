@@ -485,7 +485,7 @@ contains
 
 
   !> Free every allocatable component, the nested ones first (ifx 2023.1 with
-  !> -fiopenmp, MORPH README).
+  !> -fiopenmp, docs/development/compilers.md).
   subroutine Morph_Regression_Free ( reg )
     type(morph_regression_t), intent(inout) :: reg
     type(morph_regression_t) :: empty

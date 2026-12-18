@@ -2,7 +2,7 @@
 !>       for a number of steps, write it (plan 09 section 1, item 3).
 !>
 !> Run from a case directory holding input.ini ([MORPH-IO], [MORPH-Time],
-!> [MORPH-Motion]; docs: README.md). The computation is one library call,
+!> [MORPH-Motion]; docs: docs/user/, the User Guide). The computation is one library call,
 !> Morph_Run: it installs the law on every block, moves the mesh step by step
 !> and refuses a step whose discrete-GCL residual exceeds gcl-tolerance, as
 !> FUSS's Update_Mesh asserts it. This program reads the input, makes the call

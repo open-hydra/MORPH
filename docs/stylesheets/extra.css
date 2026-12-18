@@ -1,0 +1,277 @@
+/* Let SVG inherit text color */
+.md-content svg {
+  color: inherit;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Home page (docs/index.md): plain Markdown with md_in_html blocks, so
+   Zensical and MkDocs build it alike and strict mode checks its links.
+   The hero takes MORPH's rose in both schemes; the rest follows the
+   scheme. The Hydra scheme has its own stylesheet, hydra.css, shared with
+   the home pages of the other codes.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --morph-ink: #1a0814;
+  --morph-deep: #3b0a2a;
+  --morph-rose: #f472b6;
+  --morph-magenta: #db2777;
+  --morph-mist: #fbd5e8;
+  --morph-dim: #b896a9;
+  /* the accent on the page itself: magenta on white, rose on slate */
+  --morph-accent: var(--morph-magenta);
+}
+[data-md-color-scheme="slate"] { --morph-accent: var(--morph-rose); }
+
+/* In the Hydra scheme (hydra.css) MORPH is a library the solvers are built on, not a solver of a phase: its accent is
+   its own rose, apart from the five solver colours */
+.hydra { --hydra-accent: #c2185b; }
+[data-md-color-scheme="slate"] .hydra { --hydra-accent: var(--morph-rose); }
+
+/* The page title is the hero's own <h1>; the headings of the home page are titles, not anchors (the hidden ¶ would
+   wrap the title on a phone and pull the centred ones off centre) */
+.md-content__inner:has(> .morph-hero) > h1:first-child { display: none; }
+.morph-hero__title .headerlink, .morph-heading .headerlink { display: none; }
+/* md_in_html wraps inline content in <p>: the grids below place its links, not the paragraph */
+.morph-tools > p, .morph-links > p { display: contents; }
+.md-typeset a.morph-tool, .md-typeset .morph-links a { text-decoration: none; }
+
+/* ── Hero ───────────────────────────────────────────────────────────── */
+.morph-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 2.4rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  padding: 3.2rem 2.6rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  color: #e6edf5;
+  background:
+    radial-gradient(circle at 78% 30%, rgba(244, 114, 182, 0.30), transparent 48%),
+    radial-gradient(circle at 10% 110%, rgba(219, 39, 119, 0.22), transparent 40%),
+    linear-gradient(140deg, var(--morph-deep) 0%, var(--morph-ink) 50%, #0e1424 100%);
+}
+/* a sheared structured grid, the mesh MORPH moves */
+.morph-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(244, 114, 182, 0.08) 1px, transparent 1px),
+    repeating-linear-gradient(104deg, rgba(244, 114, 182, 0.08) 0 1px, transparent 1px 32px);
+  background-size: 32px 32px, auto;
+  mask-image: radial-gradient(ellipse at 70% 50%, #000 10%, transparent 75%);
+  pointer-events: none;
+}
+.morph-hero > * { position: relative; }
+/* :where() keeps this below the margins of the classes underneath */
+.md-typeset :where(.morph-hero) p { margin: 0; }
+
+.md-typeset .morph-hero__eyebrow {
+  margin-bottom: 0.8rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #f9a8d4;
+}
+.md-typeset .morph-hero__title {
+  margin: 0 0 1rem;
+  font-size: clamp(3rem, 9vw, 5.2rem);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: #fff;
+  background: linear-gradient(135deg, #fce7f3 0%, #f9a8d4 45%, #f472b6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.md-typeset .morph-hero__lead {
+  max-width: 24rem;
+  margin-bottom: 1.8rem;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: var(--morph-mist);
+}
+.md-typeset .morph-hero__cmd {
+  display: inline-block;
+  margin-bottom: 2rem;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid rgba(244, 114, 182, 0.4);
+  border-radius: 0.5rem;
+  background: rgba(26, 8, 20, 0.6);
+  font-family: var(--md-code-font-family);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #e6edf5;
+}
+.morph-hero__cmd span { margin-right: 0.55rem; color: var(--morph-rose); }
+.morph-hero__cmd::after {
+  content: "▍";
+  margin-left: 0.2rem;
+  color: var(--morph-rose);
+  animation: morph-blink 1.1s steps(1) infinite;
+}
+@keyframes morph-blink { 50% { opacity: 0; } }
+
+.md-typeset .morph-hero .md-button {
+  margin: 0 0.6rem 0.6rem 0;
+  font-size: 0.75rem;
+}
+.md-typeset .morph-hero .md-button--primary {
+  background-color: var(--morph-magenta);
+  border-color: var(--morph-magenta);
+  color: #fff;
+  box-shadow: 0 4px 18px rgba(219, 39, 119, 0.38);
+}
+.md-typeset .morph-hero .morph-hero__ghost {
+  border: 0.1rem solid rgba(230, 237, 245, 0.55);
+  background-color: transparent;
+  color: #e6edf5;
+}
+.md-typeset .morph-hero .md-button:hover,
+.md-typeset .morph-hero .md-button:focus {
+  background-color: #fff;
+  border-color: #fff;
+  color: var(--morph-ink);
+}
+.md-typeset .morph-hero__name {
+  margin-top: 1.4rem;
+  font-size: 0.65rem;
+  color: var(--morph-dim);
+}
+.md-typeset .morph-hero__name strong { color: #e6edf5; }
+
+/* The hero figure, tilted towards the text. It is a background, so a missing docs/images/home-hero.svg leaves
+   nothing to draw: the drop shadow follows the image's pixels, not the box. Any aspect ratio fits (contain). */
+.morph-hero__shot { perspective: 1600px; }
+.morph-hero__figure {
+  aspect-ratio: 4 / 3;
+  background: url("../images/home-hero.svg") center / contain no-repeat;
+  border-radius: 0.6rem;
+  filter: drop-shadow(0 24px 30px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 36px rgba(244, 114, 182, 0.25));
+  transform: rotateY(-9deg) rotateX(4deg);
+  transition: transform 0.4s ease;
+}
+.morph-hero__figure:hover { transform: none; }
+
+/* ── Section titles ─────────────────────────────────────────────────── */
+.md-typeset .morph-kicker {
+  margin: 3.2rem 0 0.2rem;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--morph-accent);
+}
+.md-typeset h2.morph-heading {
+  margin: 0 0 0.5rem;
+  text-align: center;
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+.md-typeset .morph-sub {
+  max-width: 36rem;
+  margin: 0 auto 1.8rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--md-default-fg-color--light);
+}
+
+/* ── The six capabilities ──────────────────────────────────────────────────── */
+.morph-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+.md-typeset a.morph-tool {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  align-content: center;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.7rem;
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color--light);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.md-typeset a.morph-tool:hover {
+  transform: translateY(-2px);
+  border-color: var(--morph-accent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+}
+.md-typeset a.morph-tool .twemoji {
+  grid-row: 1 / 3;
+  grid-column: 1;
+  height: auto;
+  padding: 0.5rem;
+  border-radius: 0.6rem;
+  background: rgba(244, 114, 182, 0.12);
+  color: var(--morph-accent);
+  font-size: 1.15rem;
+}
+.morph-tool b {
+  grid-column: 2;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+.morph-tool i {
+  grid-column: 2;
+  font-size: 0.66rem;
+  font-style: normal;
+  line-height: 1.4;
+}
+
+/* ── Links ──────────────────────────────────────────────────────────── */
+.morph-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 2.6rem 0 1rem;
+}
+.md-typeset .morph-links a {
+  padding: 0.4rem 0.95rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 2rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .morph-links a:hover { border-color: var(--morph-accent); color: var(--morph-accent); }
+
+/* ── Narrower screens ───────────────────────────────────────────────── */
+@media (max-width: 60em) {
+  .morph-hero { grid-template-columns: 1fr; gap: 2rem; }
+  .morph-hero__figure { transform: none; }
+  .morph-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 40em) {
+  .morph-hero { padding: 2.2rem 1.4rem; }
+  .morph-tools { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .morph-hero__cmd::after { animation: none; }
+  .morph-hero__figure { transition: none; }
+}
+
+/* Recolor ONLY text */
+.md-content svg text {
+  fill: currentColor !important;
+}
+
+/* Recolor ONLY axes spines and ticks */
+.md-content svg .matplotlib-axis path,
+.md-content svg .matplotlib-axis line {
+  stroke: currentColor !important;
+}
