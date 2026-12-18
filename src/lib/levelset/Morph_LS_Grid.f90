@@ -36,7 +36,7 @@
 !> linear. Where they leave, the quadratic follows the curvature of the level
 !> sets and brings the band's front closer to the whole grid's; where they
 !> enter, what the ghosts carry moves into the band, and with a quadratic
-!> there a band drifted away from the whole grid (the README's narrow band
+!> there a band drifted away from the whole grid (docs/theory/regression/narrow-band.md
 !> gives the numbers). The corners are neither filled nor read.
 !> With every block active, no side faces an inactive block and every value
 !> a stencil reads is the one it reads on the whole grid, so
