@@ -721,17 +721,14 @@ to the next node in the chain, the nodes passed go to its place, both spans resa
 new number of sides (the old u interpolated at k n/n', so a span keeps its shape) and are spread
 again, and r0 becomes the new ratio. Where the span that would give a node has one side left, the
 anchor goes instead and the two spans become one, every node keeping its place (counted, merged; beside a
-held node or an open end its last node passes, below).
+held node its last node passes, below).
 The order is the chain's, anchor after anchor. The caller may hold nodes (hold, an optional flag per
 node, such as the corners of its mesh blocks; refused at an open end). An anchor on a held node stays on
 it: no node crosses it and no union removes it. A held node that is not an anchor moves with its span like
 the others, until a passing brings an anchor onto it: the passing stops there. Where the span of one side
-whose anchor goes ends on a held node, or at an open end still alive (the slide comes first), the last node
-passes too: the other span, resampled on one side more, is spread over both. Left at its place, that node
-would stay a sliver away from the held node or the end, which no node crosses; beside a symmetry plane (where
-the edge between the flat top of a star's point and its flank reaches the plane) it could also land on the
-plane on the gas side, count as inert and fold the chain along the plane. Beside a consumed end every node
-keeps its place. Nothing here talks to another rank: with the same gather (and the same hold) every
+whose anchor goes ends on a held node, the last node passes too: the other span, resampled on one side
+more, is spread over both. Left at its place, that node would stay a sliver away from the held one, which
+no node crosses. Nothing here talks to another rank: with the same gather (and the same hold) every
 rank moves the nodes to the same bits; each node is computed on its own within a step, so they do not
 depend on the threads.
 
@@ -769,18 +766,10 @@ three anchors held, then another (207 and 315 nodes passed at the others, one un
 anchors stay anchors at every step. Fourteen more hold other nodes, 25 in all, 2 of them anchors at the start:
 five cases of the slotted grain, three of the stepped one, four of the trapezoids, two of the strip. A
 passing stops on a held node 19 times, in 12 of the 14, and at 4 unions the last node passes too
-(one from the span before the anchor, three from the span after it). Six more burn a wall whose edge reaches
-a symmetry plane: half a point of a 7-point star, its top flat, with the plane on a grid line and with the
-plane between two lines (133 steps each), a rectangular fin burnt past the step at which it vanishes
-(27 steps), half a tooth (the test's, 16 steps), and the second star and the fin mirrored. There, and in one
-case of the stepped grain, the edge's anchor goes beside an open end alive: seven unions, four at the first end
-of a chain and three at the last. While the wall is there (the fins up to step 17) no two consecutive sides of
-these six chains turn by more than 90 degrees; with the node left at its place the emulation folds the star
-between two lines at all 107 steps from the union on, and the tooth at 7 of 8. Two unions on the stepped
-grain are beside a consumed end. In all 7505 crossings of these 36 cases, none refused. The branches no case
-reaches (a side of length zero or a chain turning back at the start, d0 none, turned or zero, lines nearly
-parallel, a crossing beyond the gate, the near nodes stopped at a bend or taken by a nearer anchor, the foot
-refused) are the test's.
+(one from the span before the anchor, three from the span after it). In all 7475 crossings of these 30
+cases, none refused. The branches no case reaches (a side of length zero or a chain turning back at the
+start, d0 none, turned or zero, lines nearly parallel, a crossing beyond the gate, the near nodes stopped
+at a bend or taken by a nearer anchor, the foot refused) are the test's.
 
 The test checks, on straight fronts with dyadic coordinates between two planes, on products of lines
 (the bicubic exact: a corner of the solid moving along its bisector, a pillar, a step), on lines that
@@ -797,15 +786,12 @@ the one held stays while the other passes); held nodes that are not anchors (a p
 after one node and after two, each way, with the bits of the step whose ratio asks for no more, and passes
 nothing in the next; held nodes it does not reach change no bit; two anchors about one, the first stops on
 it and the second unites with it a step later); a union beside a held node, each way (u and the places by
-hand; held at the far end of the span that receives, it changes no bit); a union beside the first end of an
-open chain and beside the last, u by hand (alive: the last node passes too, and goes halfway in a chain of two
-sides; consumed before the step or in it: every node keeps its place, as beside free anchors at the first and
-the last node of a closed chain's list); half a tooth beside a symmetry plane, its edge burnt onto the plane
-(from the union on the chain in order, the sides beside the plane even, no node inert); an inert anchor; the
-front moved by less and by more than 3 ds (capped, the ends consumed); at the corner the crossing, kp, the
-feet, the gate, an empty window, the line along d0, d0 turned and zero, the least-squares line, a plane that
-cuts the crossing (the foot refused), a capped anchor; lines turning by 0.4476, 0.4500023 and 0.4547 degrees
-(refused, crossed, crossed); a window ending 3h before a convex bend, a node within 3h of two crossings, a
+hand; held at the far end of the span that receives, it changes no bit); an inert anchor; the front moved
+by less and by more than
+3 ds (capped, the ends consumed); at the corner the crossing, kp, the feet, the gate, an empty window,
+the line along d0, d0 turned and zero, the least-squares line, a plane that cuts the crossing (the
+foot refused), a capped anchor; lines turning by 0.4476, 0.4500023 and 0.4547 degrees (refused,
+crossed, crossed); a window ending 3h before a convex bend, a node within 3h of two crossings, a
 window across a turn under the threshold, a node past a concave bend; a closed chain whose anchor
 passes a node across the chain's start, both anchors crossed, the bits of its places, u and r0 after
 the step printed folded, so the 1- and 8-thread outputs compare them, and held, that anchor passing
@@ -814,26 +800,28 @@ held node, each way, and a union beside one; each refusal of the start and of th
 message, the nodes and the counts untouched (among them h not finite and positive, a gather of another
 spacing, one hold flag too many or too few, hold at an open end: the first node, the last, each end of an
 open chain after a closed one held at its own). Measured with gfortran 13.3 on aarch64, with the release
-flags and with the bounds checked: its 152 checks pass at 1 and 8 threads, with the same output.
+flags and with the bounds checked: its 138 checks pass at 1 and 8 threads, with the same output.
 
-Each of the 152 fails under at least one of 270 deliberate changes of the module (85 of them written
-before the crests, 48 for hold, 21 for the open ends). The test catches 259: 255 with a failed check, 4 by a
-crash (the casing empty, not refused: the nearest segment of a casing with none is then read, and a change of
-the refusal's message fails its check; hold read without asking whether the caller passed it, in a passing
-and in a union: the step reads an absent argument; the far end of a span across a closed chain's start taken
-without the chain's length: the span has -12 sides, and its resampling writes outside an empty array; what
-that write hits depends on the build and on where the output goes, and elsewhere a check fails). Among the
-255, 2 of the 5 that drop a variable from a loop's private list or remove a reduction, each run 20 times at
-8 threads: in the eight rounds up to this text, the capped flag shared is caught in 3, 8, 3, 3, 6, 7, 3 and 2
-runs of 20, and the first loop's counts not reduced (the capped one) in 15, 16, 18, 18, 13, 17, 16 and 18.
-The 11 others pass the whole suite and the guards (`test_morph_regression_init` calls the start through
-`Morph_Regression_Init`; the 3 sharing changes among them, 20 runs of both tests at 8 threads): the missed
-flag shared in two loops and the count of missed nodes not reduced (no node of the test misses, in any of its
-91 steps); the inert nodes (no node of the test is inert: where one lies on a body, phi there is never above
-1e-3 h; the emulation above catches it on the stepped grain); the ban on turning back within a step (in the
-test the condition for turning back never holds, and the emulation's cases pass without the ban); the last
-anchor of an open chain taken as an anchor (equivalent: its contact side after reads the first node's u, 0,
-and the anchor is skipped); and four of the crests, equivalent: the guard against a side of length zero (that
+Each of the 138 fails under at least one of 249 deliberate changes of the module (85 of them written
+before the crests, 48 for hold). The test catches 238: 235 with a failed check, 3 by a crash (the casing
+empty, not refused: the nearest segment of a casing with none is then read, and a change of the refusal's
+message fails its check; hold read without asking whether the caller passed it, in a passing and in a
+union: the step reads an absent
+argument). The far end of a span across a closed chain's start taken without the chain's length (the
+span has -12 sides, and its resampling writes outside an empty array) fails a check here; where that
+write lands depends on the build, and other builds crashed. Among the 235, 2 of the 5 that drop a
+variable from a loop's private list or remove a reduction, each run 20 times at 8 threads: in the seven
+rounds up to this text, the capped flag shared is caught in 3, 8, 3, 3, 6, 7 and 3 runs of 20, and the
+first loop's counts not reduced (the capped one) in 15, 16, 18, 18, 13, 17 and 16. The 11 others pass
+the whole suite and the guards
+(`test_morph_regression_init` calls the start through `Morph_Regression_Init`; the 3 sharing changes
+among them, 20 runs of both tests at 8 threads): the missed flag shared in two loops and the count of
+missed nodes not reduced (no node of the test misses, in any of its 71 steps); the inert nodes (no node
+of the test is inert: where one lies on a body, phi there is never above 1e-3 h; the emulation above
+catches it on the stepped grain); the ban on turning back within a step (in the test the condition for
+turning back never holds, and the emulation's cases pass without the ban); the last anchor of an open
+chain taken as an anchor (equivalent: its contact side after reads the first node's u, 0, and the
+anchor is skipped); and four of the crests, equivalent: the guard against a side of length zero (that
 side's direction is then 0/0, a NaN, and so is the turn: no bend either, as none of this repository's
 builds traps invalid operations; dropped together with the threshold written as "not at most", a NaN
 turn is a bend, and its check fails), the window's lowest place started from 0 (the places are taken
@@ -918,7 +906,7 @@ alone had found it before the Fortran ran the case; on these four the nodes too 
 step, and the held anchors stay anchors. In the fourteen cases that hold other nodes, the spans beside a
 held node that is an anchor by then give events in 8 (first at steps 150, 167, 167 and 189 of the slotted
 grain, 109, 133 and 163 of the stepped one, 11 of the strip), as in the emulation alone, and none in the
-others. In the 19 cases without hold no span is held, and none gives an event.
+others. In the 13 cases without hold no span is held, and none gives an event.
 
 Each of the 112 checks fails under at least one of 283 deliberate changes of the module, and the test catches
 282 of them: 280 with a failed check (among them the verdict taken on one rank only, and each of the
