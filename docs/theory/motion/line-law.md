@@ -35,6 +35,11 @@ $s_n/L = 1$ bit for bit: the surface node moves by exactly $\mathbf{d}$, and the
 line moves on its own: a displacement that varies across the face is imprinted, scaled by $s/L$, on every node plane
 between the two faces.
 
+<figure>
+  --8<-- "docs/theory/images/line-law-cell-ratios.svg"
+  <figcaption>Each cell's length after the 20 steps of the driver's bump case over its length as read, along the seven grid lines of block 1's middle k plane. The line law shrinks every cell of a line by the same fraction, to four digits, from 0.49 on the centre line to 0.72 on the edges; the smoothed interior shrinks the cells next to the face more, to 0.23 on the centre line.</figcaption>
+</figure>
+
 The law displaces incrementally, from `node_old`, like the translation law, so a restart needs nothing beyond the mesh
 in the solution file.
 

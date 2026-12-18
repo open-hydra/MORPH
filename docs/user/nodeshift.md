@@ -58,6 +58,11 @@ block of straight lines with a uniform face displacement the two interiors agree
 graded line keeps its grading. With a displacement that varies across the face the deformation spreads into the block
 and dies away towards the pinned face, instead of being imprinted on every plane.
 
+<figure>
+  --8<-- "docs/user/images/nodeshift-interiors.svg"
+  <figcaption>Block 1's middle k plane as read (grey) and after the 20 steps of the driver cases nodeshift, nodeshift-bump-line and nodeshift-bump: the line law imprints the bump, 90 mm at the centre of the face, on every node plane; the smoothed interior lets it die away towards the pinned face. The smoothed uniform case, nodeshift-smooth, ends within 2.2 µm of the first panel.</figcaption>
+</figure>
+
 The solve runs lowest dimension first: the receding face, the pinned face, the four edges of the block that join them
 (the line law's closed form), the four side faces (their in-face springs), then the interior (all six springs). Each
 set is iterated with red-black successive over-relaxation:

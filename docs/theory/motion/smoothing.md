@@ -6,6 +6,11 @@ being confined to each grid line, and dies away towards the pinned face. The sol
 (`src/lib/motion/Morph_Smooth.f90`); the law builds its boundary data (`apply_smooth` in
 `src/lib/motion/Morph_Motion_Nodeshift.f90`).
 
+<figure>
+  --8<-- "docs/theory/images/smoothing-bump-profiles.svg"
+  <figcaption>How far each node plane of block 1 moved along x in the 20 steps of the driver's bump case, on its middle k plane. The line law carries the face's bump on every plane, scaled by s/L; the smoothed interior spreads it sideways and lets it die away towards the pinned face.</figcaption>
+</figure>
+
 ## Lineal springs
 
 The displacement field $\boldsymbol\delta$ is the equilibrium of lineal springs on the grid edges (Batina 1990), of
@@ -20,6 +25,11 @@ grid line it makes $\boldsymbol\delta$ linear in the arc length, which is exactl
 on a Cartesian block with a uniform face displacement the two interiors agree to the solver's tolerance, and a graded
 line keeps its grading. Weights in index space, or $1/\lvert e\rvert^2$, would not: they compress the small cells of a
 graded line by a larger fraction, and lose the property that no cell inverts before the whole line is consumed.
+The smoothed interior keeps that property where it reproduces the line law: along a straight line, as on a Cartesian
+block with a uniform face displacement. With a displacement that varies across the face it does not: the driver's bump
+case, run on to 60 steps, tangles a cell next to the centre of the bump at step 34, and the quality check refuses that
+step; under the line law the same face takes 39 steps, and the 40th is refused because it would consume the centre
+line ([Mesh Quality](../geometry/quality.md)).
 
 ## The boundary hierarchy
 

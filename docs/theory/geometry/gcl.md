@@ -28,6 +28,11 @@ where $\Phi(S) = \sum_t (\bar{\mathbf{x}}_t\cdot\hat{\mathbf{n}}_t)A_t$ over the
 $S$ split about its centroid, exactly as for the [cell volume](index.md), and $Q_e$ the lateral quadrilateral of edge
 $e$. $\Delta V_f$ is signed, positive when the face moves outward, that is when it increases the cell volume.
 
+<figure>
+  --8<-- "docs/theory/images/gcl-swept-volume-sketch.svg"
+  <figcaption>A sketch, not a result: the face i-high of a cell moves outward between tⁿ and tⁿ⁺¹ (arrows). The volume it sweeps is bounded by the face at both times and the four quadrilaterals Qₑ its edges sweep, each split into four triangles about its centroid (drawn on the front one).</figcaption>
+</figure>
+
 Summing over the six faces, every lateral quadrilateral appears twice, once from each of the two faces that share its
 edge, in opposite orientations; the new faces sum to $3V^{n+1}$, the old ones to $3V^{n}$. The sum telescopes to the
 volume change **provided** that

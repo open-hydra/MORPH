@@ -18,6 +18,11 @@ order,
 and the faces 1 to 6: $i$-low, $i$-high, $j$-low, $j$-high, $k$-low, $k$-high. The cell is the trilinear image of the
 unit cube, so each face is a bilinear surface.
 
+<figure>
+  --8<-- "docs/theory/images/cell-geometry-sketch.svg"
+  <figcaption>A sketch, not a result: one made-up cell whose faces are not planar. Left, the corners N₁ to N₈ of the table and the face i-high split into four triangles about its centroid m, as every face is for the signed volume; right, the same four nodes as an interface, whose area vector is half the cross product of the diagonals d₁ = N₈ − N₅ and d₂ = N₆ − N₇.</figcaption>
+</figure>
+
 ## The signed volume
 
 The volume is the divergence theorem applied to the position, $V = \tfrac{1}{3}\oint \mathbf{x}\cdot\mathbf{n}\,dA$,

@@ -37,6 +37,14 @@ two minima come back to the caller, so that a solver can log a trend and see a m
 one of them is not positive does a second, serial pass locate the cell: nothing on the healthy path, and no critical
 section in the parallel loop.
 
+`Morph_Update` keeps neither minimum and the driver logs neither: the figure below calls `Morph_Quality_Check` on the
+mesh of every step of two driver runs.
+
+<figure>
+  --8<-- "docs/theory/images/quality-minima.svg"
+  <figcaption>Block 1's two minima after every step of the driver's bump case: its test inputs with steps = 60 instead of 20 and a snapshot of every step, nothing else changed (shaded: the 20 test steps). Under the smoothed interior the corner Jacobian of the cell next to the bump's centre falls to zero while the smallest volume is still half its value as read, and the check refuses step 34 (status 3); the line law goes on until step 40, refused because it would consume the centre line (status 2).</figcaption>
+</figure>
+
 ## Where it runs
 
 `Morph_Update` runs the check after the geometry has been rebuilt, when the rebuild itself succeeded (the rebuild

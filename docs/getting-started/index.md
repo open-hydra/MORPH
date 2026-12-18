@@ -51,6 +51,11 @@ solver needs, and it advances those nodes under a motion law. It knows nothing o
   law (GCL), which is round-off, about $10^{-16}$ relative.
 - It **checks the mesh quality**: an inverted cell, a Jacobian sign flip.
 
+<figure>
+  --8<-- "docs/getting-started/images/overview-nodeshift-bump.svg"
+  <figcaption>The middle k plane of the driver's test mesh, three warped blocks, as read and after the 20 steps of its case nodeshift-bump: block 1's i-low face recedes 50 mm, 90 mm at its centre, the smoothed interior follows, and blocks 2 and 3 stay put. The relative GCL residual of every step stays below 3.5 × 10⁻¹⁶.</figcaption>
+</figure>
+
 Its library also holds the first pieces of a **2-D surface regression** tracked by a level set: the regression of a
 burning wall, such as a solid-propellant grain in its casing, in a plane or about an axis. See
 [Surface Regression](../theory/regression/index.md).
