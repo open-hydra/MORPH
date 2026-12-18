@@ -3,7 +3,7 @@
 #         FILE: test/embed/run_embed.sh
 #        USAGE: run_embed.sh <MORPH tree> <work dir> <Fortran compiler>
 #  DESCRIPTION: MORPH embedded in another CMake project, as FUSS embeds it
-#               (README, Where MORPH comes from): the parent of test/embed
+#               (docs/development/roadmap.md): the parent of test/embed
 #               adds the MORPH tree with add_subdirectory, links MORPHL and
 #               runs probe.f90.
 #               Twice: once with a module directory of the parent's (FUSS sets
