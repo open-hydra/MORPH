@@ -39,7 +39,7 @@ The measurements of these pages were made with gfortran 13.3 on aarch64, with th
 | `test_morph_ls_fill` | 62 (53) | 209 | 203 (197, 6 by a crash) | 6 within the test's tolerances; the emulation catches them | [Fill of New Blocks](fill.md) |
 | `test_morph_ls_band_follow` | 38 (28) | 72 | 69 (68, 1 by a crash) | 3 change no result | [Band That Follows the Front](band-follow.md) |
 | `test_morph_ls_startup` | 53 (50) | 72 | 67, 67 and 66 in three rounds | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
-| `test_morph_ls_nodes` | 138 | 249 | 238 (235, 3 by a crash) | 11 that pass the whole suite: equivalent, or of nodes no case reaches | [Wall Nodes](wall-nodes.md) |
+| `test_morph_ls_nodes` | 152 | 270 | 259 (255, 4 by a crash) | 11 that pass the whole suite: equivalent, or of nodes no case reaches | [Wall Nodes](wall-nodes.md) |
 | `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
 | `test_morph_regression_init` | 79 (counted in the run of these pages) | not recorded | | the start and its wall, bit for bit against an emulation | [Regression Start](start.md) |
 
@@ -52,6 +52,6 @@ each other: ctest stops such a test after 300 s.
 Every piece of the regression is pinned to the bit where its arithmetic allows it, against references that do not
 share its code: closed forms, oracles, brute force and independent emulations. Every piece gives the same bits for
 any split of its blocks among ranks and any number of threads. The deliberate changes show that the tests see what
-they claim to see: of the 1498 changes counted above, those the tests miss are explained one by one, as equivalent,
+they claim to see: of the 1519 changes counted above, those the tests miss are explained one by one, as equivalent,
 as an order of operations that only the emulations can pin, or as a race the test seldom shows. What these programs do not verify
 is the regression as a whole: no loop chains the pieces yet.

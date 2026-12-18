@@ -202,6 +202,16 @@ u_\text{anchor} = \frac{L_A}{L_A + L_B}, \qquad
 u \leftarrow \frac{L_A + u\,L_B}{L_A + L_B}\ \text{in } B.
 $$
 
+Where the giver's other end is a held node ([hold](#hold), below) or an open end of the chain still alive after stage 2
+(the slide comes first), the last node passes too: the node of the anchor that went moves into the merged span. The
+$u$ of the span that receives are resampled on one side more, as in a passing ($\tau = k\,n/(n + 1)$), and become the
+$u$ of the merged span, which is spread again from $Y$ in the same step. Left at its place, that node would stay a
+sliver away from the held node or the end, across which no node passes. Beside a symmetry plane it can do worse:
+where the edge between the flat top of a star's point and its flank burns onto the plane, the top is left with one
+side and its anchor goes, and the node left at its place may land on the plane on the gas side, where it is taken as
+inert, and fold the chain along the plane. Beside an end consumed, before the step or in its stage 2, every node keeps
+its place; a closed chain has no end.
+
 The union is counted (merged), and the chain's other anchors wait for the next step. A giver of one side after
 passings in the same step does not unite in that step. The anchors left take the removed one's crest data: the anchor
 at the far end of $A$ takes its bend after it where it has none, the anchor at the far end of $B$ its bend before it;
@@ -222,8 +232,9 @@ at an open end.
   $r_0$ is left as it is.
 - A held node that is not an anchor moves with its span like the others, until a passing brings an anchor onto it:
   the passing stops there, and the anchor stays on it from then on.
-- Where the span of one side whose anchor goes ends on a held node, the last node passes too: the other span,
-  resampled on one side more, is spread over both, and the node of the anchor that went moves with it in that step.
+- Where the span of one side whose anchor goes ends on a held node, the last node passes too, as beside an open end
+  alive ([the union](#passing-nodes-across-the-anchors), above): the other span, resampled on one side more, is spread
+  over both, and the node of the anchor that went moves with it in that step.
   Left at its place, that node would stay a sliver away from the held one, which no node crosses. Where the held node
   ends the span that receives, the union is the same as without hold.
 
