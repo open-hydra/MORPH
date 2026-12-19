@@ -108,6 +108,11 @@ Every rank has the same front, so a block's decision does not depend on the rank
 how the blocks are split. The thresholds are arguments: the caller chooses the margin between the front and the
 inactive blocks.
 
+<figure>
+  --8<-- "docs/theory/regression/images/band-follow-burnback.svg"
+  <figcaption>The active blocks (grey) and the zero level of φ (magenta) at four times of the burn-back of The Level-Set Step, on 20 × 20 blocks of 8 × 8 nodes: after each step on the blocks (V = −1), Morph_LS_Band_Follow switches a block on within 6.5h of the front and off beyond 14.5h; amber, the blocks switched on since the panel before. The band widens across the propellant as the two walls close in, then shrinks round the five islands, and its zero level stays within 0.032 h of that of the same steps on the whole grid. The step and the update are chained for this figure in the order their contracts fix; MORPH has no regression loop yet.</figcaption>
+</figure>
+
 ## Refusals
 
 Every refusal comes before the new set: the grid and $\phi$ untouched, `nfall` 0 and `from(s)` = $s$ (no slot for a

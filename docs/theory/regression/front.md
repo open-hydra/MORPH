@@ -232,6 +232,11 @@ $2.5\,\varepsilon\max\lvert x\rvert$ of the segment, so inside its box, and the 
 $\mathbf q - \mathbf p$ are then, in absolute value, not below the box's (rounding keeps the order of its
 arguments). An empty front gives an empty tree.
 
+<figure>
+  --8<-- "docs/theory/regression/images/front-tree.svg"
+  <figcaption>The zero level of φ (φ0 at the start) on a grain in its casing (M = 4, h = 1/32 m), taken on the active blocks by Morph_LS_Contour: 126 segments, and the tree Morph_AABB_Build makes of them, 63 boxes in 6 levels whose 32 leaves hold 3 or 4 segments each. Right, round the end of the slot: the segments run with the fluid (φ above 0, red) on their left, and the colour is the signed distance from them, Morph_LS_Signed_Value at every node, in units of h. The contour, the tree and the distances are chained for this figure in the order their contracts fix; MORPH has no regression loop yet.</figcaption>
+</figure>
+
 **Searching.** Depth first, the nearer child first. The squared distance of a box
 $[x_\text{lo}, x_\text{hi}]\times[y_\text{lo}, y_\text{hi}]$ from $\mathbf q$ is
 

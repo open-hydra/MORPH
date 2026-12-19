@@ -86,6 +86,11 @@ end in the same sub-step are both seen; only within one group do they cancel. A 
 solid ($\psi_\text{prev} > 0$, $\psi \le 0$) is counted in $n_\text{back}$. Every rank gathers the changed nodes of
 all the ranks and joins them into groups by itself.
 
+<figure>
+  --8<-- "docs/theory/regression/images/checks-touch-gone.svg"
+  <figcaption>A sub-step of stroke h on the unit test's grid: ψ of two round ports 1.1h apart at its start, and of a ring port round an island of propellant 0.95h in radius. The zero level at the start (dashed), the fluid at the end (filled) and the nodes that turn from solid to fluid (amber): the two ports join and the island burns out, and Morph_LS_Checks_Fluid gives ntouch = 1, ngone = 1 and nback = 0 (1 and 0 for the two round ports alone, 0 and 1 for the ring port alone).</figcaption>
+</figure>
+
 ### The volume
 
 $\Delta V$ (`dvol`) is the change of the volume of the fluid, cell by cell, from the polygon of the zero level. The

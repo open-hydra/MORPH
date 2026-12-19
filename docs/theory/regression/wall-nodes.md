@@ -7,6 +7,11 @@ places them on the initial wall and moves them at each step onto the new zero le
 $\phi$, a spread that keeps their spacing along the wall, the ends of open chains slid along the inert bodies, and
 the anchors, the sharp edges of the solid, kept on their crests.
 
+<figure>
+  --8<-- "docs/theory/regression/images/wall-nodes-tooth.svg"
+  <figcaption>Half a tooth of propellant beside a symmetry plane, the unit test's case, burnt in 16 steps of 0.3h: the wall nodes at steps 0, 4, 8, 12 and 16 on the zero level of φ. The ends slide down the plane and along the base, and the anchor (diamond) marks the edge between the flat top and the flank until step 9, when the top, left with one side, unites with the flank. φ is the exact burnt tooth at each step; its zero level, tree and gather feed the step of the nodes in the order their contracts fix, MORPH having no regression loop yet.</figcaption>
+</figure>
+
 ## The nodes
 
 | Term | Meaning |
@@ -212,6 +217,11 @@ side and its anchor goes, and the node left at its place may land on the plane o
 inert, and fold the chain along the plane. Beside an end consumed, before the step or in its stage 2, every node keeps
 its place; a closed chain has no end.
 
+<figure>
+  --8<-- "docs/theory/regression/images/wall-nodes-passing.svg"
+  <figcaption>The top of the tooth of the first figure at steps 6 to 9, its nodes numbered from the plane. At step 7 a node passes from the top to the flank: the anchor's role moves from node 3 to node 2, which takes the edge, and node 3 is spread along the flank. At step 9 the top, left with one side, unites with the flank, and node 2 passes into the merged span too, the end on the plane being alive.</figcaption>
+</figure>
+
 The union is counted (merged), and the chain's other anchors wait for the next step. A giver of one side after
 passings in the same step does not unite in that step. The anchors left take the removed one's crest data: the anchor
 at the far end of $A$ takes its bend after it where it has none, the anchor at the far end of $B$ its bend before it;
@@ -315,6 +325,11 @@ At each anchor that reached the zero level or was capped in stage 1, with $K$ it
    takes it (the first visited where they are as near). In stage 5 such a node goes onto the side's line, to its foot
    $P = \mathbf c + \bigl((Z - \mathbf c)\cdot\mathbf t\bigr)\,\mathbf t$, unless
    $\lvert P - Z\rvert^2 > \lvert Y - Z\rvert^2$: a foot farther from the node than the crossing is refused.
+
+<figure>
+  --8<-- "docs/theory/regression/images/wall-nodes-crest.svg"
+  <figcaption>The crest rule in one step at a right-angled edge of the solid burnt by 0.3h: the unit test's corner chain, φ the larger of the distances from the two edges. Newton from the anchor's kp stops at K, inside the corner that the bicubic rounds (right: the box, enlarged); the nodes 3h to 8h from K give the two lines (blue), the anchor goes to their crossing X, the burnt corner, and the nodes within 3h of X go onto the lines (teal) rather than onto the bicubic's level.</figcaption>
+</figure>
 
 A passing gives the new anchor the old one's bends, $d_0$ and $k_p$; a union gives the anchors left the removed one's
 bends where they have none, and its $d_0$ and bend across a span of one side, as

@@ -265,9 +265,11 @@
   .morph-hero__figure { transition: none; }
 }
 
-/* Recolor ONLY text */
+/* Recolor ONLY text; and set it in the page's font, whatever font matplotlib named when it wrote the figure (the
+   figures keep their text as text: svg.fonttype = none) */
 .md-content svg text {
   fill: currentColor !important;
+  font-family: var(--md-text-font-family) !important;
 }
 
 /* Recolor ONLY axes spines and ticks */

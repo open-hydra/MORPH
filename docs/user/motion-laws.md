@@ -11,6 +11,11 @@
 | `prescribed` | Every node follows an analytic 3-D wave of its position in the mesh as read | `amp`, `kx`, `ky`, `kz`, `omega`, `taper-to-boundary` |
 | `nodeshift` | One block face recedes; the nodes between it and the opposite face follow | `nodeshift-*`, `interior`, `smooth-*`: [Receding Face](nodeshift.md) |
 
+<figure>
+  --8<-- "docs/user/images/motion-laws-displacement.svg"
+  <figcaption>The middle k plane of the driver's test mesh after its run of each law, every node coloured by how far it moved (in 3-D; an open circle did not move). The translation law moves every node 18.7 mm, the prescribed law each node by its own amount (0.63 to 2.7 mm here), the nodeshift law block 1 only, from 50 mm at the receding face to nothing at the pinned one.</figcaption>
+</figure>
+
 Whatever the law, every step is checked: the relative discrete-GCL residual of the step, the largest over all cells of
 all blocks, must not exceed `gcl-tolerance` (default $10^{-10}$), as FUSS's `Update_Mesh` asserts it. A step above
 it is logged, then the run stops with exit status 3. The residual of a correct step is round-off, about $10^{-16}$:

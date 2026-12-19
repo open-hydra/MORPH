@@ -90,6 +90,11 @@ The suite run for these pages (gfortran 13.3 on x86_64, `-O3 -march=native -flto
 | `nodeshift-bump` | $3.5 \times 10^{-16}$ | equilibrium $1.85 \times 10^{-13}$; departure from $s/L$ $9.90 \times 10^{-4}$ m |
 | `nodeshift-bump-line` | $3.2 \times 10^{-16}$ | line law $1.39 \times 10^{-17}$ m (1.0 ulp) |
 
+<figure>
+  --8<-- "docs/vv/images/driver-gcl.svg"
+  <figcaption>The relative discrete-GCL residual (left) and the swept-outflow ratio (right) that the driver logged for every step of the six moving cases of this run. The residual stays between 2.1 × 10⁻¹⁶ and 4.1 × 10⁻¹⁶, far under the gate (the static case logs exactly 0); the outflow ratio follows the motion: the first prescribed step jumps from the mesh as read (0.12), a receding face sweeps more of its shrinking cells each step.</figcaption>
+</figure>
+
 ---
 
 ## Refused runs
