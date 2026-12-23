@@ -21,7 +21,7 @@
 !>
 !> MORPH must never `use` a FUSS module -- see Morph_Types_m.
 module Morph_Metrics
-  use iso_fortran_env, only: I4 => int32, R8 => real64
+  use iso_fortran_env, only: I4 => int32, I8 => int64, R8 => real64
   use Morph_Types_m
   use Morph_GCL, only: Morph_Cell_Volume_Signed
 
@@ -360,6 +360,10 @@ contains
   !> Full geometry for one block: volume, metric tensor, cell lengths (per cell)
   !> followed by face normals and areas.
   !>
+  !> A failure reports the FIRST failing cell in k, j, i order, whatever the number
+  !> of threads: each thread keeps its lowest failing cell (by its linear index),
+  !> and the merge keeps the lowest of the threads'.
+  !>
   !> Opens OpenMP regions internally; do not call from inside a parallel region.
   subroutine Morph_Metrics_Block ( node, dim, geom, status )
     type(morph_vec3_t),   intent(in)    :: node(0:,0:,0:)
@@ -368,12 +372,17 @@ contains
     type(morph_status_t), intent(inout) :: status
     ! Local
     integer(I4) :: i, j, k
-    type(morph_status_t) :: local_status
+    integer(I8) :: lin, lin_thread, lin_first
+    type(morph_status_t) :: cell_status, local_status, first_status
 
     call Morph_Geom_Allocate ( geom, dim )
 
-    !$omp parallel private(i,j,k) firstprivate(local_status)
+    call first_status%clear()
+    lin_first = huge(lin_first)
+    !$omp parallel private(i,j,k,lin,lin_thread,cell_status,local_status) shared(first_status,lin_first)
+    call cell_status%clear()
     call local_status%clear()
+    lin_thread = huge(lin_thread)
     !$omp do collapse(3)
     do k = 1, dim(3)
     do j = 1, dim(2)
@@ -387,21 +396,31 @@ contains
              node(i  ,j-1,k  ),        &
              node(i  ,j  ,k-1),        &
              node(i  ,j  ,k  ),        &
-             geom%M(i,j,k), geom%dl(i,j,k), geom%vol(i,j,k), local_status )
-      if ( .not. local_status%ok() ) then
-        local_status%i = i; local_status%j = j; local_status%k = k
+             geom%M(i,j,k), geom%dl(i,j,k), geom%vol(i,j,k), cell_status )
+      if ( .not. cell_status%ok() ) then
+        lin = int(i,I8) + int(dim(1),I8) * ( int(j-1,I8) + int(dim(2),I8) * int(k-1,I8) )
+        if ( lin < lin_thread ) then
+          lin_thread = lin
+          local_status = cell_status
+          local_status%i = i; local_status%j = j; local_status%k = k
+        endif
+        call cell_status%clear()
       endif
     enddo; enddo; enddo
     !$omp end do
-    ! Merge the per-thread status into the caller's. Serialised so the reported
-    ! cell is well defined rather than whichever thread wrote last.
+    ! Merge the per-thread status, keeping the lowest failing cell, so that the
+    ! reported cell does not depend on the threads.
     !$omp critical (morph_status_merge)
-    if ( .not. local_status%ok() .and. status%ok() ) then
-      call status%fail ( local_status%code, local_status%message, &
-                         local_status%i, local_status%j, local_status%k )
+    if ( .not. local_status%ok() .and. lin_thread < lin_first ) then
+      lin_first = lin_thread
+      first_status = local_status
     endif
     !$omp end critical (morph_status_merge)
     !$omp end parallel
+    if ( .not. first_status%ok() .and. status%ok() ) then
+      call status%fail ( first_status%code, first_status%message, &
+                         first_status%i, first_status%j, first_status%k )
+    endif
 
     call Morph_Norm_Area ( node, dim, geom )
 
