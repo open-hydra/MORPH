@@ -18,6 +18,14 @@
 !>      CHANGES RESULTS on any non-planar-faced mesh, so the Phase 0 regression
 !>      baseline was regenerated when it landed -- deliberately, as a correctness
 !>      fix rather than an inert refactor.
+!>   4. A BLOCK HAS AN ORIENTATION. A block is right- or left-handed (geom%orient,
+!>      the sign of its first cell's volume, set by Morph_Init and kept by
+!>      Morph_Update); a cell is valid when its volume and its determinant both
+!>      have the block's sign, the volumes and the swept volumes are stored times
+!>      that sign, and the face normals take it (Morph_Norm_Area). FUSS's routine
+!>      stores |V| and tests V against det cell by cell; MORPH keeps one sign per
+!>      block, so that a cell turned over against its neighbours is refused rather
+!>      than accepted with a sign of its own.
 !>
 !> MORPH must never `use` a FUSS module -- see Morph_Types_m.
 module Morph_Metrics
@@ -32,6 +40,7 @@ module Morph_Metrics
   public :: Morph_Metric_Tensor
   public :: Morph_Norm_Area
   public :: Morph_Metrics_Block
+  public :: Morph_Block_Orientation
   public :: Morph_Geom_Allocate
 
 contains
@@ -161,12 +170,13 @@ contains
   !> Node ordering follows the FUSS convention:
   !>   N1=(i-1,j-1,k-1) N2=(i-1,j-1,k) N3=(i-1,j,k-1) N4=(i-1,j,k)
   !>   N5=(i  ,j-1,k-1) N6=(i  ,j-1,k) N7=(i  ,j,k-1) N8=(i  ,j,k)
-  pure subroutine Morph_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, M, dl, vol, status )
+  pure subroutine Morph_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, M, dl, vol, status, orient )
     type(morph_vec3_t),   intent(in)    :: N1, N2, N3, N4, N5, N6, N7, N8
     type(morph_tens3_t),  intent(out)   :: M
     type(morph_vec3_t),   intent(out)   :: dl
     real(R8),             intent(out)   :: vol
     type(morph_status_t), intent(inout) :: status
+    real(R8), optional,   intent(in)    :: orient   !> the block's sign (Morph_Metrics_Block); absent: vol > 0 required
     ! Local
     integer(I4) :: h
     real(R8)    :: det, A(3,3), cofactor(3,3)
@@ -228,14 +238,28 @@ contains
 
     vol = Morph_Cell_Volume_Signed( x )
 
-    if ( vol <= 0.0_R8 ) then
+    ! A volume or determinant that is not finite (an infinity or a NaN) is refused first, read from its bits, with a
+    ! message of its own: the comparisons below would refuse a NaN only through their form (every comparison with a
+    ! NaN is false), and would accept an infinity of the block's sign
+    if ( .not. ( finite_bits( vol ) .and. finite_bits( det ) ) ) then
+      call status%fail ( MORPH_ERR_NEGVOL, 'cell volume or determinant not finite' )
+    else if ( present(orient) ) then
+      ! The cell keeps the sign of its block, in volume and determinant
+      if ( .not. ( orient * vol > 0.0_R8 .and. orient * det > 0.0_R8 ) ) then
+        call status%fail ( MORPH_ERR_NEGVOL, 'cell turned against its block (volume or determinant of the other sign)' )
+      endif
+    else if ( vol <= 0.0_R8 ) then
       call status%fail ( MORPH_ERR_NEGVOL, 'non-positive signed cell volume (inverted cell)' )
     endif
+    ! The volume stored: |V| = orient V (exact: orient = +-1)
+    if ( present(orient) ) vol = orient * vol
 
   end subroutine Morph_Metric_Tensor
 
 
-  !> Face outward unit normals and areas for all three directions.
+  !> Face outward unit normals and areas for all three directions, outward for a
+  !> block of sign geom%orient (set by Morph_Init; the type's default, +1, is a
+  !> right-handed block).
   !>
   !> Opens its OWN OpenMP parallel region, exactly as the original did, so it
   !> must NOT be called from inside an existing parallel region.
@@ -247,50 +271,21 @@ contains
     real(R8)    :: Ai, snix, sniy, sniz, Aj, snjx, snjy, snjz, Ak, snkx, snky, snkz
     integer(I4) :: i, j, k, im, jm, km
     real(R8)    :: d1(3), d2(3), d3(3)
-    real(R8)    :: snixx, sniyy, snizz, snjxx, snjyy, snjzz, snkxx, snkyy, snkzz
-    real(R8)    :: scal, signi, signj, signk
+    real(R8)    :: signi, signj, signk
 
     im = dim(1); jm = dim(2); km = dim(3)
 
-    ! ---- Orientation: establish the sign that makes normals point outward.
-    ! i direction
-    d1 = node(1,1,1)%c - node(1,0,0)%c
-    d2 = node(1,0,1)%c - node(1,1,0)%c
-    d3(1)=(d1(2)*d2(3)-d1(3)*d2(2))
-    d3(2)=(d1(3)*d2(1)-d1(1)*d2(3))
-    d3(3)=(d1(1)*d2(2)-d1(2)*d2(1))
-    snixx=d3(1); sniyy=d3(2); snizz=d3(3)
-    d1 = 0.25d0*( node(1,1,1)%c + node(1,0,1)%c + node(1,0,0)%c + node(1,1,0)%c )
-    d2 = 0.25d0*( node(0,1,1)%c + node(0,0,1)%c + node(0,0,0)%c + node(0,1,0)%c )
-    d3 = d1 - d2
-    scal=d3(1)*snixx+d3(2)*sniyy+d3(3)*snizz
-    signi=sign(1.d0,scal)
-
-    ! j direction
-    d1 = node(0,1,1)%c - node(1,1,0)%c
-    d2 = node(1,1,1)%c - node(0,1,0)%c
-    d3(1)=(d1(2)*d2(3)-d1(3)*d2(2))
-    d3(2)=(d1(3)*d2(1)-d1(1)*d2(3))
-    d3(3)=(d1(1)*d2(2)-d1(2)*d2(1))
-    snjxx=d3(1); snjyy=d3(2); snjzz=d3(3)
-    d1 = 0.25d0*( node(1,1,1)%c + node(0,1,1)%c + node(0,1,0)%c + node(1,1,0)%c )
-    d2 = 0.25d0*( node(1,0,1)%c + node(0,0,1)%c + node(0,0,0)%c + node(1,0,0)%c )
-    d3 = d1 - d2
-    scal=d3(1)*snjxx+d3(2)*snjyy+d3(3)*snjzz
-    signj=sign(1.d0,scal)
-
-    ! k direction
-    d1 = node(0,1,1)%c - node(1,0,1)%c
-    d2 = node(0,0,1)%c - node(1,1,1)%c
-    d3(1)=(d1(2)*d2(3)-d1(3)*d2(2))
-    d3(2)=(d1(3)*d2(1)-d1(1)*d2(3))
-    d3(3)=(d1(1)*d2(2)-d1(2)*d2(1))
-    snkxx=d3(1); snkyy=d3(2); snkzz=d3(3)
-    d1 = 0.25d0*( node(1,1,1)%c + node(0,1,1)%c + node(0,0,1)%c + node(1,0,1)%c )
-    d2 = 0.25d0*( node(1,1,0)%c + node(0,1,0)%c + node(0,0,0)%c + node(1,0,0)%c )
-    d3 = d1 - d2
-    scal=d3(1)*snkxx+d3(2)*snkyy+d3(3)*snkzz
-    signk=sign(1.d0,scal)
+    ! ---- Orientation: the block's sign. The vector d3 of a face below is its area
+    ! vector in the orientation of the cell numbering, the orientation in which
+    ! the cell volume is integrated (Morph_GCL), so the sign of the volume is the
+    ! sign that turns it outward: times geom%orient, every normal points from
+    ! cell i to cell i+1 (and likewise in j and k) on every cell of the block's
+    ! sign, the only cells Morph_Metrics_Block accepts. No test on a cell's
+    ! shape: a valid but strongly distorted first cell, or one with a face of
+    ! zero area, orients its block as any other cell would.
+    signi = geom%orient
+    signj = geom%orient
+    signk = geom%orient
 
     ! ---- Normals and areas
     !$omp parallel private (d1,d2,d3,i,j,k,snix,sniy,sniz,Ai,Aj,snjx,snjy,snjz,Ak,snkx,snky,snkz)
@@ -396,7 +391,7 @@ contains
              node(i  ,j-1,k  ),        &
              node(i  ,j  ,k-1),        &
              node(i  ,j  ,k  ),        &
-             geom%M(i,j,k), geom%dl(i,j,k), geom%vol(i,j,k), cell_status )
+             geom%M(i,j,k), geom%dl(i,j,k), geom%vol(i,j,k), cell_status, geom%orient )
       if ( .not. cell_status%ok() ) then
         lin = int(i,I8) + int(dim(1),I8) * ( int(j-1,I8) + int(dim(2),I8) * int(k-1,I8) )
         if ( lin < lin_thread ) then
@@ -425,5 +420,27 @@ contains
     call Morph_Norm_Area ( node, dim, geom )
 
   end subroutine Morph_Metrics_Block
+
+
+  !> The orientation sign of a block, that of its first cell's signed volume (+1
+  !> right-handed, -1 left-handed). Morph_Init sets geom%orient from it once;
+  !> Morph_Update keeps it, so that a cell (the first one included) that turns over
+  !> during the run is refused, never booked with a flipped sign.
+  pure function Morph_Block_Orientation ( node ) result ( s )
+    type(morph_vec3_t), intent(in) :: node(0:,0:,0:)
+    real(R8)                       :: s
+    real(R8)                       :: x(3,8)
+    x(:,1) = node(0,0,0)%c;  x(:,2) = node(0,0,1)%c;  x(:,3) = node(0,1,0)%c;  x(:,4) = node(0,1,1)%c
+    x(:,5) = node(1,0,0)%c;  x(:,6) = node(1,0,1)%c;  x(:,7) = node(1,1,0)%c;  x(:,8) = node(1,1,1)%c
+    s = sign( 1.0_R8, Morph_Cell_Volume_Signed( x ) )
+  end function Morph_Block_Orientation
+
+
+  !> .true. for a finite number, read from its bits: an exponent field of all ones is an infinity or a NaN. No
+  !> rewriting of a floating-point comparison by the compiler can change this answer.
+  elemental logical function finite_bits ( x )
+    real(R8), intent(in) :: x
+    finite_bits = iand( shiftr( transfer( x, 0_I8 ), 52 ), 2047_I8 ) /= 2047_I8
+  end function finite_bits
 
 end module Morph_Metrics

@@ -217,17 +217,20 @@ contains
   end subroutine Morph_Swept_Outflow_Ratio
 
 
-  !> Largest relative disagreement between the signed volume used by the GCL and
-  !> the legacy absolute-value volume used by the static path. Diagnostic only:
-  !> it should be at round-off for untangled cells, and large if a cell inverted.
-  pure function Morph_GCL_Volume_Gap ( x, vol_legacy ) result ( gap )
+  !> Largest relative disagreement between the signed volume used by the GCL, times
+  !> the block's sign orient (absent: +1, a right-handed block), and the legacy
+  !> absolute-value volume used by the static path. Diagnostic only: it should be
+  !> at round-off for untangled cells, and large if a cell inverted.
+  pure function Morph_GCL_Volume_Gap ( x, vol_legacy, orient ) result ( gap )
     real(R8), intent(in) :: x(3,8)
     real(R8), intent(in) :: vol_legacy
+    real(R8), optional, intent(in) :: orient   !> the block's sign (geom%orient); absent: +1
     real(R8)             :: gap
     ! Local
     real(R8) :: vs
 
     vs = Morph_Cell_Volume_Signed( x )
+    if ( present(orient) ) vs = orient * vs     ! exact: orient = +-1
     if ( abs(vol_legacy) > 0.0_R8 ) then
       gap = abs( vs - vol_legacy ) / abs(vol_legacy)
     else
