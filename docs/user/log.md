@@ -11,16 +11,16 @@ driver tests with the bumped face and the smoothed interior (`input-nodeshift-bu
  -  Interior          --> smooth
  -  Smoothing         --> tolerance  1.00E-12, maxit 100000, omega  0.00E+00 (0: 2/(1 + sin(pi/N)))
  -  Steps             --> 20 of  1.00000E-03 s
- step        5  t =  5.0000000E-03  GCL rel =  3.013E-16  outflow =  8.631E-02
+ step        5  t =  5.0000000E-03  GCL rel =  5.139E-16  outflow =  8.631E-02
           smoothing: sweeps 48 (faces) + 22 (interior), last update  9.63E-13 of the displacement, omega  1.333 /  1.333
- step       10  t =  1.0000000E-02  GCL rel =  2.781E-16  outflow =  1.012E-01
+ step       10  t =  1.0000000E-02  GCL rel =  3.832E-16  outflow =  1.012E-01
           smoothing: sweeps 50 (faces) + 22 (interior), last update  5.30E-13 of the displacement, omega  1.333 /  1.333
- step       15  t =  1.5000000E-02  GCL rel =  3.087E-16  outflow =  1.210E-01
+ step       15  t =  1.5000000E-02  GCL rel =  4.530E-16  outflow =  1.210E-01
           smoothing: sweeps 50 (faces) + 22 (interior), last update  9.28E-13 of the displacement, omega  1.333 /  1.333
- step       20  t =  2.0000000E-02  GCL rel =  3.344E-16  outflow =  1.472E-01
+ step       20  t =  2.0000000E-02  GCL rel =  3.924E-16  outflow =  1.472E-01
           smoothing: sweeps 54 (faces) + 23 (interior), last update  3.03E-13 of the displacement, omega  1.333 /  1.333
  MORPH: 20 steps, t =  2.0000000E-02 s
- MORPH: largest discrete GCL residual  3.481E-16 relative,  3.727E-20 m^3 absolute
+ MORPH: largest discrete GCL residual  5.255E-16 relative,  6.586E-20 m^3 absolute
  MORPH: mesh written to OUTPUT/mesh.p3d
  MORPH: done
 ```

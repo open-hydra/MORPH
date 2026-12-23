@@ -51,7 +51,7 @@ needs, and it advances the nodes under a motion law. It knows nothing of the sol
 
 | Stage | Method | Pages |
 |-------|--------|-------|
-| **Cell geometry** | Hexahedra with bilinear faces: signed volume by the divergence theorem (four triangles per face), metric tensor from the averaged edge vectors, face normals and areas | [Cell Geometry](geometry/index.md) |
+| **Cell geometry** | Hexahedra with bilinear faces: signed volume (the exact volume of the trilinear cell, one orientation sign per block), metric tensor from the averaged edge vectors, face normals and areas | [Cell Geometry](geometry/index.md) |
 | **Geometric conservation** | Swept volume of each face from the space-time region it bounds; the volume change and the swept volumes telescope exactly, to round-off | [Geometric Conservation Law](geometry/gcl.md) |
 | **Validity** | Minimum corner Jacobian of the trilinear map; signed volume | [Mesh Quality](geometry/quality.md) |
 | **Motion** | One abstract law per block (static, translation, prescribed, nodeshift, given); the step rolls the time levels, moves the nodes, rebuilds the geometry, fills the swept volumes, checks the quality | [Motion Laws](motion/index.md) |

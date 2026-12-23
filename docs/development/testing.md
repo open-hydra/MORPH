@@ -36,6 +36,7 @@ failed check. `test/unit/run_unit.sh` runs a program in a directory of its own (
 | `test_morph_gcl` | The GCL of one distorted cell under arbitrary motion; exact zeros; the unit cube | [Geometry and GCL](../vv/geometry.md) |
 | `test_morph_block` | The update of a block over 200 steps: the static law bit for bit, the GCL every step, shared faces | [Geometry and GCL](../vv/geometry.md) |
 | `test_morph_nodeshift` | The line law: GCL, the swept volume $-A\delta$, the pinned face, the grading, a consumed line | [Geometry and GCL](../vv/geometry.md) |
+| `test_morph_orient` | The first failing cell reported; a left-handed block the mirror image of a right-handed one, bit for bit; the block's sign kept; the cell rule, and a cell that is not finite refused; the normals take the block's sign on a distorted first cell and on one with a face of zero area; FUSS's ten cells within 32 u; the GCL far from the origin | [Geometry and GCL](../vv/geometry.md) |
 | `test_morph_smooth` | The smoothed interior beside the line law: equal on straight lines, the equilibrium, the maximum principle, 2-D planes, the refusals | [Smoothed Interior](../vv/smoothing.md) |
 | `test_morph_events` | The event list: an event below the limit stops, at the limit it does not; `count`; growth; `clear` | |
 | `test_morph_given` | The `given` law: the copy rule ($-0.0$ kept), the `pending` order, the shapes | |

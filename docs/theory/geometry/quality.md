@@ -28,7 +28,9 @@ $$
 | $J_\text{min} \le 0$ in a cell | `MORPH_ERR_JACOBIAN` (3) | `mesh tangled: non-positive corner Jacobian` |
 | else, a signed volume $\le 0$ | `MORPH_ERR_NEGVOL` (2) | `non-positive signed cell volume` |
 
-The status carries the first offending cell, in $k$, $j$, $i$ order.
+The status carries the first offending cell, in $k$, $j$, $i$ order. Both tests are taken in the orientation of the
+block (`geom%orient`, [Cell Geometry](index.md)): on a left-handed block a valid cell has a negative signed volume and
+negative corner Jacobians, and the check is that of its mirror image.
 
 ## Cost
 
@@ -48,6 +50,7 @@ mesh of every step of two driver runs.
 ## Where it runs
 
 `Morph_Update` runs the check after the geometry has been rebuilt, when the rebuild itself succeeded (the rebuild
-already refuses a non-positive volume and a singular metric tensor, see [Cell Geometry](index.md)). The check
+already refuses a cell turned against its block, a volume or determinant that is not finite and a singular metric
+tensor, see [Cell Geometry](index.md)). The check
 reports and never stops: the caller decides whether to abort, retry with a smaller step, or remesh. `Morph_Run` and
 the driver stop the run ([Run a Case](../../user/run-a-case.md)).

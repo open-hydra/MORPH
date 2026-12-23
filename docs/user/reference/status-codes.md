@@ -24,7 +24,7 @@ the first one: a loop can call it without masking the earliest, and usually most
 |------|------|---------|
 | 0 | `MORPH_OK` | Success |
 | 1 | `MORPH_ERR_SINGULAR` | The determinant of a cell's metric tensor is zero |
-| 2 | `MORPH_ERR_NEGVOL` | A cell's signed volume is not positive (an inverted cell); also a grid line that `nodeshift` would consume |
+| 2 | `MORPH_ERR_NEGVOL` | A cell turned against its block: its signed volume or metric determinant has the sign opposite to the block's (an inverted cell), or one of them is not finite; also a grid line that `nodeshift` would consume |
 | 3 | `MORPH_ERR_JACOBIAN` | A corner Jacobian is not positive (a tangled cell) |
 | 4 | `MORPH_ERR_SHAPE` | Array extents that do not agree, or a call out of order |
 | 5 | `MORPH_ERR_GCL` | The discrete GCL residual of a step exceeds the tolerance of `Morph_Run` |

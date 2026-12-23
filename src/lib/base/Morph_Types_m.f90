@@ -94,9 +94,15 @@ module Morph_Types_m
   !> The GCL requires, per cell and to round-off:
   !>   vol - vol_old  ==  sum_f dV_swept(f,...)
   !> Morph_GCL_Residual returns exactly that mismatch so the caller can assert.
-  !> `vol` is the SIGNED divergence-theorem volume throughout: it is what the
-  !> solver consumes, what telescopes against dV_swept for the Geometric
-  !> Conservation Law, and what makes `vol <= 0` a genuine inversion test.
+  !> `vol` is the cell's signed volume times the block's orientation sign `orient`
+  !> (+1 for a right-handed block, -1 for a left-handed one): positive on every
+  !> cell Morph_Metrics_Block accepts. `dV_swept` carries the same sign, so it is
+  !> positive when the face moves outward from the cell whatever the handedness of
+  !> the block, and vol - vol_old == sum_f dV_swept(f) holds on a left-handed block
+  !> as on a right-handed one. Morph_Init sets `orient` from the first cell's signed
+  !> volume and Morph_Update keeps it: a cell, the first one included, whose volume
+  !> or determinant turns to the other sign is refused, never booked with a sign of
+  !> its own. Morph_Norm_Area orients the face normals by the same sign.
   !>
   !> There was briefly a second field holding FUSS's legacy unsigned
   !> five-tetrahedron volume, to keep the static path bit-identical with
@@ -105,12 +111,13 @@ module Morph_Types_m
   !> one definition, no way to mix them.
   type :: morph_geom_t
     integer(I4)                       :: dim(3) = 0
-    real(R8),            allocatable  :: vol(:,:,:)          !> signed cell volume
-    real(R8),            allocatable  :: vol_old(:,:,:)      !> signed cell volume, previous step
-    real(R8),            allocatable  :: dV_swept(:,:,:,:)   !> (6, i, j, k)
+    real(R8),            allocatable  :: vol(:,:,:)          !> cell volume, orient x the signed volume (> 0)
+    real(R8),            allocatable  :: vol_old(:,:,:)      !> the same, previous step
+    real(R8),            allocatable  :: dV_swept(:,:,:,:)   !> (6, i, j, k), orient x the swept volume (> 0 outward)
     type(morph_tens3_t), allocatable  :: M(:,:,:)            !> metric transformation tensor
     type(morph_vec3_t),  allocatable  :: dl(:,:,:)           !> average cell length per direction
     type(morph_dir_t)                 :: dir(3)              !> face normals and areas
+    real(R8)                          :: orient = 1.0_R8     !> +1 right-handed block, -1 left-handed (Morph_Init)
     logical                           :: allocated_ = .false.
   end type morph_geom_t
 

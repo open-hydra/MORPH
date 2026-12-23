@@ -8,6 +8,9 @@
 !>
 !> The signed Jacobian is what actually detects inversion, so that is the
 !> primary test here, with non-positive signed volume as the coarser backstop.
+!> Both are taken in the orientation of the block (geom%orient): on a left-handed
+!> block a valid cell has a negative signed volume and negative corner Jacobians,
+!> and the tests are those of its mirror image.
 !>
 !> MORPH never calls `stop`: results come back in morph_status_t and the caller
 !> decides whether to abort, retry with a smaller step, or remesh.
@@ -27,12 +30,13 @@ contains
   !>
   !> `min_vol` and `min_jac` come back so the caller can log a trend and see a
   !> mesh degrading before it actually fails.
-  subroutine Morph_Quality_Check ( node, dim, min_vol, min_jac, status )
+  subroutine Morph_Quality_Check ( node, dim, min_vol, min_jac, status, orient )
     type(morph_vec3_t),   intent(in)  :: node(0:,0:,0:)
     integer(I4),          intent(in)  :: dim(3)
     real(R8),             intent(out) :: min_vol
     real(R8),             intent(out) :: min_jac
     type(morph_status_t), intent(out) :: status
+    real(R8), optional,   intent(in)  :: orient   !> the block's sign (geom%orient); absent: +1
     ! Local
     integer(I4) :: i, j, k
     integer(I4) :: bad_i, bad_j, bad_k, bad_code
@@ -51,6 +55,7 @@ contains
       call gather_cell ( node, i, j, k, x )
       v   = Morph_Cell_Volume_Signed( x )
       jac = corner_jacobian_min( x )
+      call oriented ( x, v, jac )
       min_vol = min( min_vol, v )
       min_jac = min( min_jac, jac )
     enddo; enddo; enddo
@@ -65,6 +70,7 @@ contains
         call gather_cell ( node, i, j, k, x )
         v   = Morph_Cell_Volume_Signed( x )
         jac = corner_jacobian_min( x )
+        call oriented ( x, v, jac )
         if ( jac <= 0.0_R8 ) then
           bad_code = MORPH_ERR_JACOBIAN; bad_i = i; bad_j = j; bad_k = k
           exit outer
@@ -84,7 +90,34 @@ contains
       end select
     endif
 
+  contains
+
+    !> v and the corner Jacobian in the orientation of the block: on a left-handed
+    !> block, -v and the corner Jacobians of the cell mirrored in x (a right-handed
+    !> cell when the block is valid)
+    subroutine oriented ( x, v, jac )
+      real(R8), intent(in)    :: x(3,8)
+      real(R8), intent(inout) :: v, jac
+      real(R8) :: s
+      s = 1.0_R8
+      if ( present(orient) ) s = orient
+      if ( s < 0.0_R8 ) then
+        v = -v
+        jac = corner_jacobian_min( mirror_x( x ) )
+      endif
+    end subroutine oriented
+
   end subroutine Morph_Quality_Check
+
+
+  !> The cell mirrored in x (x -> -x): its corner Jacobians are those of the cell
+  !> with the sign reversed
+  pure function mirror_x ( x ) result ( y )
+    real(R8), intent(in) :: x(3,8)
+    real(R8)             :: y(3,8)
+    y = x
+    y(1,:) = -x(1,:)
+  end function mirror_x
 
 
   ! ---------------------------------------------------------------------------

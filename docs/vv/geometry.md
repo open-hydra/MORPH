@@ -1,12 +1,13 @@
 # Geometry and GCL
 
-Three unit programs, the ones MORPH came with from FUSS, test the geometry kernels and the update of a block without a
-solver and without the driver: the GCL identity of a single cell under arbitrary motion (`test_morph_gcl`), the same
-identity over the whole per-step path of a block (`test_morph_block`), and the line law of a receding face
-(`test_morph_nodeshift`). Each runs at 1 and 8 threads, and the two outputs must be the same bytes.
+Four unit programs test the geometry kernels and the update of a block without a solver and without the driver: the
+three MORPH came with from FUSS, the GCL identity of a single cell under arbitrary motion (`test_morph_gcl`), the same
+identity over the whole per-step path of a block (`test_morph_block`) and the line law of a receding face
+(`test_morph_nodeshift`), and `test_morph_orient`, the orientation of a block and the volume of a cell. Each runs at
+1 and 8 threads, and the two outputs must be the same bytes.
 
 ```bash
-ctest --test-dir build -R 'test_morph_(gcl|block|nodeshift)'
+ctest --test-dir build -R 'test_morph_(gcl|block|nodeshift|orient)'
 ```
 
 The outputs quoted below come from the run of the suite made for these pages (gfortran 13.3 on x86_64,
@@ -21,7 +22,7 @@ test on one cell than through a solver run.
 
 | Check | Result |
 |-------|--------|
-| 200 distorted cells, each moved arbitrarily: $\lvert(V^{n+1} - V^n) - \sum_f \Delta V_f\rvert$ relative, against a tolerance of $10^{-13}$ | worst $3.62 \times 10^{-16}$ |
+| 200 distorted cells, each moved arbitrarily: $\lvert(V^{n+1} - V^n) - \sum_f \Delta V_f\rvert$ relative, against a tolerance of $10^{-13}$ | worst $6.44 \times 10^{-16}$ |
 | The swept volumes of a cell that does not move | exactly zero |
 | A rigid translation | conserves the volume |
 | The unit cube | volume $+1$ exactly |
@@ -41,13 +42,28 @@ an allocation reused. A block of 12 × 10 × 8 cells, 200 steps:
 |-------|--------|
 | The `static` law leaves the nodes exactly unchanged | pass |
 | ... gives exactly zero swept volumes | pass |
-| ... keeps the total volume exactly constant | $2.952349802565278 \times 10^{-2}$, every step |
-| The `prescribed` law keeps the GCL at round-off in every step | worst $2.77 \times 10^{-15}$ |
-| Two cells that share a face see equal and opposite swept volumes | worst asymmetry $2.38 \times 10^{-15}$ relative |
+| ... keeps the total volume exactly constant | $2.952349802565279 \times 10^{-2}$, every step |
+| The `prescribed` law keeps the GCL at round-off in every step | worst $8.59 \times 10^{-16}$ |
+| Two cells that share a face see equal and opposite swept volumes | worst asymmetry $2.00 \times 10^{-16}$ relative |
 | The mesh stays untangled | final minimum signed volume $1.2878 \times 10^{-5}$, minimum corner Jacobian $1.2815 \times 10^{-5}$ |
 
 The first three rows are what makes FUSS's zero-motion regression meaningful; the next two are what a solver depends
 on over hundreds of steps of non-uniform motion that follows no grid direction.
+
+## `test_morph_orient`: the orientation of a block and the volume of a cell
+
+| Check | Result |
+|-------|--------|
+| Two cells of a 4 × 3 × 2 block turned over: the status reports the first, in $k$, $j$, $i$ order | status 2 at cell (4, 1, 1), at 1 and at 8 threads |
+| A warped block mirrored in x (left-handed) is accepted, and over five steps of the mirrored law holds the same volumes, swept volumes and outflow ratio as the original, bit for bit | both blocks accepted, volume gap 0; volumes, swept volumes and outflow ratio bit for bit over the five steps; with the boundary taper (two steps), the 104 face-steps that keep their four nodes at most $2.473 \times 10^{-18}$ of the cell volume, equal to the mirror's by value |
+| A one-cell block that the law turns over in one step is refused, right- to left-handed and back | status 2, both ways |
+| The cell rule on blocks the law does not move: a cell whose volume alone has the other sign ($V = -0.2781$, $\det A = +0.0608$); a block whose first cell is inverted; a NaN in a node of the second cell, a cube of edge $10^{103}$ whose volume overflows, a law of NaN amplitude | refused at (2, 1, 1); refused at (2, 1, 1), the first cell that disagrees with the first; each refused as not finite, at `Morph_Init`, at `Morph_Init` and at `Morph_Update` |
+| Two first cells and their mirror images in z, each a one-cell block: a valid cell so distorted that a test of its face centroids would turn its i and j normals inward, and a triangle (one face of zero area): accepted; the normals close each cell and give its volume by the divergence theorem to round-off; each mirror image holds the same volume and areas bit for bit and the mirrored normals | closure at most $5.600 \times 10^{-17}$ of the face area, divergence volume within $2.565 \times 10^{-16}$ of the volume (the triangle: 0); the mirror images bit for bit |
+| FUSS's ten cells of `cell_volume_check` (twisted faces, a collapsed edge, a prism, wedges, cells moved by $10^3$, a mirrored cube) against their exact volume, tolerance 32 u | at most 1.832 u (the 5° wedge cell); the eleventh cell, $V < 0 < \det A$, refused as turned against its block |
+| A uniform block at (1, 2, 3), $h = 0.01$, moved once by a wave: $\lvert(V^{n+1} - V^n) - \sum_f \Delta V_f\rvert$ in ulp of $\lvert V\rvert$, tolerance 8 | 2.10 ulp at most |
+
+Every volume, swept volume, area, normal, residual and ratio a check compares is first tested finite by its bits, in
+a check of its own: a comparison with a NaN is false, and a maximum over residuals drops one.
 
 ## `test_morph_nodeshift`: the line law
 
@@ -56,7 +72,7 @@ of the faces $i$-high, $i$-low and $j$-high:
 
 | Check | Result |
 |-------|--------|
-| The GCL residual stays at round-off ($\le 10^{-14}$ relative) | $4.04 \times 10^{-16}$, $3.86 \times 10^{-16}$, $3.27 \times 10^{-16}$ |
+| The GCL residual stays at round-off ($\le 10^{-14}$ relative) | $3.27 \times 10^{-16}$, $4.66 \times 10^{-16}$, $2.68 \times 10^{-16}$ |
 | A uniform normal displacement $\delta$ of the $i$-high face of a straight block sweeps exactly $-A\delta$ | $-2.0000 \times 10^{-8}$, as expected |
 | The nodes of the pinned face are bitwise unchanged | pass, every face |
 | Every cell of a line shrinks by the same fraction (the grading is kept) | pass |
@@ -65,7 +81,10 @@ of the faces $i$-high, $i$-low and $j$-high:
 | A displacement equal to the line length returns `MORPH_ERR_NEGVOL`, and the law never stops the program | status 2, `nodeshift: the displacement consumes a whole grid line` |
 
 A build of commit `ae699fc`, before the smoothed interior, writes the same bytes for this program and for the
-`nodeshift` driver case as the current code ([The Line Law](../theory/motion/line-law.md)).
+`nodeshift` driver case as the code with it ([The Line Law](../theory/motion/line-law.md)), up to the cell volume
+evaluated with FUSS's expression, which moves the volumes in their last digits, not the nodes; the GCL residuals of
+both move with them, staying at round-off (face $i$-high: $4.04 \times 10^{-16}$ with the previous volume,
+$3.27 \times 10^{-16}$ with FUSS's).
 
 ---
 

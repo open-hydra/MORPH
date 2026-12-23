@@ -24,8 +24,9 @@ CFD suite, born inside FUSS, and holds the first pieces of a 2-D surface regress
 
 - **Motion laws** — static, rigid translation, an analytic 3-D wave, a receding face (`nodeshift`), or positions
   decided by the caller (`given`), one law per block.
-- **Exact cell geometry** — signed volumes by the divergence theorem, metric tensors, cell lengths, face normals and
-  areas; an inverted or tangled cell is reported, never fatal.
+- **Exact cell geometry** — signed volumes (the exact volume of the trilinear cell), metric tensors, cell lengths, face
+  normals and areas; left-handed blocks accepted (one orientation sign per block); an inverted or tangled cell is
+  reported, never fatal.
 - **Discrete GCL** — swept volumes that telescope: the volume change of every cell equals the volume its faces swept,
   about 1e-16 relative, for any node motion; and the swept-outflow ratio of each step.
 - **Receding face** — every grid line compressed uniformly, or the lineal-spring equilibrium of the face displacement

@@ -22,6 +22,9 @@ finds them either way. The test `guard_embed` builds such a parent both ways and
 
 - **It never stops.** Every entry point returns a `morph_status_t`; check it, and decide
   ([Status Codes and Events](../user/reference/status-codes.md)).
+- **A refused step is not undone.** After a failed status the geometry and the nodes are those of the refused step:
+  nothing is restored, `geom`, `node` and `node_old` are left as the refused step made them, and `geom` may hold NaN.
+  To retry, the caller restores its nodes and calls `Morph_Init` again.
 - **It does no I/O.** What to write, and when, is the caller's.
 - **No OpenMP region around it.** `Morph_Update`, the geometry kernels and the domain's procedures open their own
   parallel regions: call them from outside any.

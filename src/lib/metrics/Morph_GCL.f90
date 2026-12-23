@@ -6,17 +6,26 @@
 !>       exactly, to floating-point round-off, for ARBITRARY node motion.
 !>
 !> Morph_Cell_Volume_Signed below is THE cell volume for the whole code:
-!> Morph_Metric_Tensor calls it, so the volume the solver uses and the volume
-!> that telescopes against the swept volumes are the same number by construction.
+!> Morph_Metric_Tensor calls it, and the volume a solver gets is it times the
+!> block's orientation sign (Morph_Metrics_Block, geom%orient).
 !>
-!> It replaced FUSS's original five-tetrahedron abs() sum, which was exact only
-!> for planar-faced cells, could not detect a tangled cell, and could not
-!> telescope. Morph_GCL_Volume_Gap is retained as a diagnostic for comparing
-!> against that legacy formula.
+!> It evaluates FUSS's grouped expression of the volume of the trilinear cell
+!> (FUSS src/lib/numerics/space/Lib_Metrics.f90, Compute_Metric_Tensor),
+!> operation for operation, on the nodes taken relative to the first one. That is
+!> the same exact number as the divergence-theorem form below applied to the
+!> cell, but its terms have the size of the cell, not of the coordinates: it does
+!> not lose digits on a mesh far from the origin, as that form evaluated in
+!> absolute coordinates did (test_morph_orient, legs E and F). It replaced FUSS's
+!> original five-tetrahedron abs() sum, which was exact only for planar-faced
+!> cells, could not detect a tangled cell, and could not telescope.
+!> Morph_GCL_Volume_Gap is retained as a diagnostic for comparing against that
+!> legacy formula.
 !>
 !> HOW THE IDENTITY IS MADE EXACT
 !> ------------------------------
-!> Every volume here is computed with the divergence-theorem form
+!> Every swept volume here is computed with the divergence-theorem form, on the
+!> nodes of both time levels taken relative to the cell's OLD first node (one
+!> origin for the whole space-time region of the cell)
 !>
 !>     V = (1/3) * sum_triangles ( x_centroid . n ) * area
 !>
@@ -35,6 +44,12 @@
 !> the cancellation fails and the GCL is violated by O(mesh velocity). We fix the
 !> diagonal by a deterministic rule on the edge's node indices -- see
 !> swept_quad_volume.
+!>
+!> The cell volume (FUSS's grouped expression) and the divergence-theorem form of
+!> the cell are the same exact number, so the identity holds exactly in rational
+!> arithmetic; in floating point both are evaluated about a node of the cell,
+!> with terms of the size of the cell, and the residual stays at a few units in
+!> the last place of the cell volume (test_morph_orient, leg F).
 !>
 !> MORPH must never `use` a FUSS module -- see Morph_Types_m.
 module Morph_GCL
@@ -78,22 +93,49 @@ module Morph_GCL
 
 contains
 
-  !> Signed volume of a hexahedral cell from its 8 corner nodes.
-  !> Positive for a right-handed (untangled) cell; negative if inverted.
-  pure function Morph_Cell_Volume_Signed ( x ) result ( vol )
+  !> Signed volume of a hexahedral cell from its 8 corner nodes: positive for a
+  !> right-handed cell, negative for a left-handed or an inverted one.
+  !>
+  !> FUSS's grouped expression (FUSS src/lib/numerics/space/Lib_Metrics.f90,
+  !> Compute_Metric_Tensor), operation for operation: V = 1/6 sum_d e_d . (S_d- + S_d+),
+  !> e_d the mean edge of direction d and S_d-, S_d+ the area vectors of its two
+  !> faces, on the nodes relative to N1. As in FUSS, those differences are stored in
+  !> a VOLATILE array and read back, so that a compiler allowed to reassociate
+  !> cannot rewrite a difference of differences across the statements (Fortran
+  !> 2018, 8.5.19). A pure procedure cannot hold a VOLATILE local (C1589): this
+  !> function and the routines that call it are not pure.
+  function Morph_Cell_Volume_Signed ( x ) result ( vol )
     real(R8), intent(in) :: x(3,8)
     real(R8)             :: vol
     ! Local
-    integer(I4) :: f
+    real(R8) :: r(3,8), ea(3,3), v
+    real(R8), volatile :: rv(3,8)
 
-    vol = 0.0_R8
-    do f = 1, 6
-      vol = vol + quad_flux( x(:,FACE_NODE(1,f)), x(:,FACE_NODE(2,f)), &
-                             x(:,FACE_NODE(3,f)), x(:,FACE_NODE(4,f)) )
-    enddo
-    vol = ORIENT * vol / 3.0_R8
+    rv(:,1) = 0d0
+    rv(:,2) = x(:,2) - x(:,1)
+    rv(:,3) = x(:,3) - x(:,1)
+    rv(:,4) = x(:,4) - x(:,1)
+    rv(:,5) = x(:,5) - x(:,1)
+    rv(:,6) = x(:,6) - x(:,1)
+    rv(:,7) = x(:,7) - x(:,1)
+    rv(:,8) = x(:,8) - x(:,1)
+    r = rv
+    ea(:,1) = 0.25d0 * ( r(:,5) + ( r(:,6) - r(:,2) ) + ( r(:,7) - r(:,3) ) + ( r(:,8) - r(:,4) ) )
+    ea(:,2) = 0.25d0 * ( r(:,3) + ( r(:,4) - r(:,2) ) + ( r(:,7) - r(:,5) ) + ( r(:,8) - r(:,6) ) )
+    ea(:,3) = 0.25d0 * ( r(:,2) + ( r(:,4) - r(:,3) ) + ( r(:,6) - r(:,5) ) + ( r(:,8) - r(:,7) ) )
+    v =     dot_product ( ea(:,1), cross3 ( r(:,4), r(:,2) - r(:,3) ) + cross3 ( r(:,8) - r(:,5), r(:,6) - r(:,7) ) )
+    v = v + dot_product ( ea(:,2), cross3 ( r(:,6), r(:,5) - r(:,2) ) + cross3 ( r(:,8) - r(:,3), r(:,7) - r(:,4) ) )
+    v = v + dot_product ( ea(:,3), cross3 ( r(:,7), r(:,3) - r(:,5) ) + cross3 ( r(:,8) - r(:,2), r(:,4) - r(:,6) ) )
+    vol = v / 12d0
 
   end function Morph_Cell_Volume_Signed
+
+
+  pure function cross3 ( u, v ) result ( w )
+    real(R8), intent(in) :: u(3), v(3)
+    real(R8)             :: w(3)
+    w = [ u(2)*v(3) - u(3)*v(2), u(3)*v(1) - u(1)*v(3), u(1)*v(2) - u(2)*v(1) ]
+  end function cross3
 
 
   !> The six face-swept volumes for one cell, given its nodes at the old and new
@@ -102,22 +144,32 @@ contains
   !>
   !> By construction sum(dV) == V_new - V_old to round-off; assert it with
   !> Morph_GCL_Residual rather than trusting this comment.
+  !>
+  !> The nodes of both time levels are taken relative to the OLD first node: the
+  !> swept regions are closed surfaces, so the values are the same exact numbers,
+  !> with terms of the size of the cell and of its motion.
   pure subroutine Morph_Swept_Volumes_Cell ( x_old, x_new, dV )
     real(R8), intent(in)  :: x_old(3,8), x_new(3,8)
     real(R8), intent(out) :: dV(6)
     ! Local
     integer(I4) :: f, e, n1, n2
     real(R8)    :: acc
+    real(R8)    :: xo(3,8), xn(3,8)
+
+    do f = 1, 8
+      xo(:,f) = x_old(:,f) - x_old(:,1)
+      xn(:,f) = x_new(:,f) - x_old(:,1)
+    enddo
 
     do f = 1, 6
       acc = 0.0_R8
 
       ! New face, outward.
-      acc = acc + quad_flux( x_new(:,FACE_NODE(1,f)), x_new(:,FACE_NODE(2,f)), &
-                             x_new(:,FACE_NODE(3,f)), x_new(:,FACE_NODE(4,f)) )
+      acc = acc + quad_flux( xn(:,FACE_NODE(1,f)), xn(:,FACE_NODE(2,f)), &
+                             xn(:,FACE_NODE(3,f)), xn(:,FACE_NODE(4,f)) )
       ! Old face, reversed orientation (it bounds the swept region inward).
-      acc = acc - quad_flux( x_old(:,FACE_NODE(1,f)), x_old(:,FACE_NODE(2,f)), &
-                             x_old(:,FACE_NODE(3,f)), x_old(:,FACE_NODE(4,f)) )
+      acc = acc - quad_flux( xo(:,FACE_NODE(1,f)), xo(:,FACE_NODE(2,f)), &
+                             xo(:,FACE_NODE(3,f)), xo(:,FACE_NODE(4,f)) )
 
       ! Lateral quadrilaterals, one per face edge. Each is shared with the
       ! neighbouring face of the same cell in the opposite orientation, so these
@@ -125,8 +177,8 @@ contains
       do e = 1, 4
         n1 = FACE_NODE(e,f)
         n2 = FACE_NODE(merge(1, e+1, e == 4), f)
-        acc = acc + swept_quad_volume( x_old(:,n1), x_old(:,n2), &
-                                       x_new(:,n2), x_new(:,n1), n1, n2 )
+        acc = acc + swept_quad_volume( xo(:,n1), xo(:,n2), &
+                                       xn(:,n2), xn(:,n1), n1, n2 )
       enddo
 
       dV(f) = ORIENT * acc / 3.0_R8
@@ -217,17 +269,20 @@ contains
   end subroutine Morph_Swept_Outflow_Ratio
 
 
-  !> Largest relative disagreement between the signed volume used by the GCL and
-  !> the legacy absolute-value volume used by the static path. Diagnostic only:
-  !> it should be at round-off for untangled cells, and large if a cell inverted.
-  pure function Morph_GCL_Volume_Gap ( x, vol_legacy ) result ( gap )
+  !> Largest relative disagreement between the signed volume used by the GCL, times
+  !> the block's sign orient (absent: +1, a right-handed block), and the legacy
+  !> absolute-value volume used by the static path. Diagnostic only: it should be
+  !> at round-off for untangled cells, and large if a cell inverted.
+  function Morph_GCL_Volume_Gap ( x, vol_legacy, orient ) result ( gap )
     real(R8), intent(in) :: x(3,8)
     real(R8), intent(in) :: vol_legacy
+    real(R8), optional, intent(in) :: orient   !> the block's sign (geom%orient); absent: +1
     real(R8)             :: gap
     ! Local
     real(R8) :: vs
 
     vs = Morph_Cell_Volume_Signed( x )
+    if ( present(orient) ) vs = orient * vs     ! exact: orient = +-1
     if ( abs(vol_legacy) > 0.0_R8 ) then
       gap = abs( vs - vol_legacy ) / abs(vol_legacy)
     else

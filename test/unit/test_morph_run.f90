@@ -168,8 +168,10 @@ program test_morph_run
                 'a step that fails: its status, block 2 in status%b, report%step 1' )
   call expect ( rec%n == 1 .and. rec%step(1) == 0, 'observer: not called for a step that failed' )
 
-  ! 7. a start that fails: block 2 inverted
-  call make_domain ( dom, .true. )
+  ! 7. a start that fails: one cell of block 2 turned over (its node (2,0,2), a
+  !    corner of cell (2,1,2) alone, moved by -5 cells in z)
+  call make_domain ( dom, .false. )
+  dom%blk(2)%node(2,0,2)%c(3) = dom%blk(2)%node(2,0,2)%c(3) - 0.5_R8
   run = morph_run_t()
   run%dt = 1.0_R8 ; run%steps = 2
   call rec%reset()
@@ -177,6 +179,14 @@ program test_morph_run
   call expect ( st%code == MORPH_ERR_NEGVOL .and. st%b == 2 .and. rep%step == 0, &
                 'a start that fails: its status, block 2 in status%b, report%step 0' )
   call expect ( rec%n == 0, 'observer: never called when the start fails' )
+
+  ! 7b. block 2 mirrored in x, a left-handed block: accepted, the run goes to its end
+  call make_domain ( dom, .true. )
+  run = morph_run_t()
+  run%dt = 1.0_R8 ; run%steps = 2
+  call rec%reset()
+  call Morph_Run ( dom, run, rep, st, rec )
+  call expect ( st%ok() .and. rep%step == 2, 'a left-handed block 2: accepted, both steps taken' )
 
   ! 8. input refused, after a translation run
   call make_domain ( dom, .false. )
@@ -389,8 +399,8 @@ contains
 
   !> Block 1 on x in [0, 0.3] (3x2x2 cells), block 2 on x in [0.3, 0.5]
   !> (2x2x2), y and z in [0, 0.2], every node moved by a smooth warp so that
-  !> no grid line is straight. invert: block 2 mirrored in x, every one of its
-  !> cells with a negative volume.
+  !> no grid line is straight. invert: block 2 mirrored in x, a left-handed block
+  !> (every one of its signed volumes negative), which MORPH accepts.
   subroutine make_domain ( d, invert )
     type(morph_domain_t), intent(inout) :: d
     logical,              intent(in)    :: invert

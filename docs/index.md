@@ -43,7 +43,7 @@ what it needs from them: volumes, metrics, face normals, and the volume each fac
 <div class="morph-tools" markdown>
 
 [:material-axis-arrow: <b>Motion laws</b> <i>Static, rigid translation, an analytic 3-D wave, a receding face (nodeshift), or positions decided by the caller (given).</i>](theory/motion/index.md){ .morph-tool }
-[:material-cube-outline: <b>Exact cell geometry</b> <i>Signed volumes by the divergence theorem, metric tensor, face normals and areas; an inverted cell is caught.</i>](theory/geometry/index.md){ .morph-tool }
+[:material-cube-outline: <b>Exact cell geometry</b> <i>Signed volumes (the exact volume of the trilinear cell), metric tensor, face normals and areas; one orientation sign per block; an inverted cell is caught.</i>](theory/geometry/index.md){ .morph-tool }
 [:material-scale-balance: <b>Discrete GCL</b> <i>Swept volumes that telescope: the volume change and the swept volumes agree to round-off for any node motion.</i>](theory/geometry/gcl.md){ .morph-tool }
 [:material-vector-curve: <b>Smoothed interior</b> <i>Lineal springs on the grid edges spread a receding face into its block; the same bits at any number of threads.</i>](theory/motion/smoothing.md){ .morph-tool }
 [:material-fire: <b>Surface regression</b> <i>A 2-D level set on blocks split among ranks, a narrow band, and wall nodes held on the burning surface.</i>](theory/regression/index.md){ .morph-tool }
