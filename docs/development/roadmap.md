@@ -40,7 +40,7 @@ MORPH later took the three `cmake/` flag files, also verbatim, and adapted:
 | 2026-11-24 to 2026-11-28 | The level-set step and reinitialisation on a 2-D grid; the grid of blocks on ranks; the narrow band |
 | 2026-11-29 to 2026-12-03 | The front and the distance; the speed in the band; the fill of new blocks; the band that follows the front; the inert field and the start-up; the wall nodes |
 | 2026-12-04 to 2026-12-17 | The regression's start, and its wall from a mesh one cell thick; the crests of the wall nodes; hold; the checks of a sub-step |
-| 2026-12-18 to 2026-12-23 | The end of a wall in the wall nodes: symmetry planes flagged as mirrors, the lost nodes, the ends walked to the front's crossing with a symmetry plane, the lost anchors on the tip of the front, the thin tips |
+| 2026-12-18 to 2026-12-23 | The end of a wall in the wall nodes: symmetry planes flagged as mirrors, the lost nodes, the ends walked to the front's crossing with a symmetry plane, the lost anchors on the tip of the front, the thin tips; the start's extension along the body's normal where the propellant's wedge at an end is wider than 90 degrees |
 
 ## Next steps
 

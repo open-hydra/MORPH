@@ -43,8 +43,8 @@ The start runs in eight steps, in this order.
    out is refused. The segments are taken in their order: a segment not yet in a chain starts one, walked back to its
    open start (an open chain); a closed chain starts at its least segment.
 
-3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment on the line of the end
-   segment, outward, of length
+3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment from the end $p$ along
+   the unit vector $\mathbf e$ ([The direction of the extension](#the-direction-of-the-extension)), of length
 
     $$
     L_\text{ext} = \bigl(\lvert p - c\rvert + R\bigr) + \bigl(m_\text{off} + t_0\bigr),
@@ -114,6 +114,48 @@ The start builds a `morph_regression_t`:
 | `face_kind`, `face_mat` | the kind and the material of each wall segment |
 | `D` | the accumulated displacement per wall segment, 0 at the start |
 | `par`, `ready` | the parameters; true once the start has succeeded |
+
+## The direction of the extension
+
+The extension of step 3 leaves the end $p$ along the end segment's unit tangent $\mathbf d$, outward: it lies on the
+segment's line. One case needs another direction. Where the end sits on an inert body (the casing, a plane) and the
+propellant's wedge between the wall and the body is wider than 90 degrees, the segment's line passes nearer to the
+propellant beside the body than the end itself: a point of the body at the distance $\rho$ from the end, with the
+wedge's angle $\theta$, is $\rho\sin\theta$ from that line, so $\phi_0$ would let the front run along the body
+$1/\sin\theta$ times too fast (a quarter too fast at 126.87 degrees, where $\sin\theta = 4/5$). There $\mathbf e$
+is the body's unit normal out of the region the propellant may occupy: every point on the propellant's side of the
+body there (of the plane; of the casing segment's line) then has the end as its nearest point of the extension, and
+$\phi_0$ in the propellant is the distance from the wall alone, an arc round the end that meets the body at 90
+degrees. At 90 degrees the two directions are the same; under it the segment's line
+is exact too, and it is kept, so that $\phi_0$ stays smooth across the body.
+
+With $\mathbf r_p$ the unit normal of the end segment toward the propellant (the right of the segment's own
+direction), a body on the end gives directions $\mathbf w$ from $p$ along its surface, and its unit normal out:
+
+| Body | On the end when | Directions $\mathbf w$ | Normal out |
+|---|---|---|---|
+| a casing segment $a \to b$, the propellant on its left, unit tangent $\mathbf t_u$ | its nearest point to $p$ (`Morph_LS_Seg_Closest`) has $d^2 \le (10^{-3} h)^2$ | $\mathbf t_u$ where $\lvert p - b\rvert^2 > (10^{-3} h)^2$, then $-\mathbf t_u$ where $\lvert p - a\rvert^2 > (10^{-3} h)^2$: not toward a vertex the end sits on | $(t_{u,y},\ -t_{u,x})$ |
+| a plane $k$, point $p_k$, unit normal $\mathbf u_k$ toward the propellant (`Morph_LS_Inert_Unit`) | $\lvert (p - p_k)\cdot\mathbf u_k\rvert \le 10^{-3} h$ | $(-u_y,\ u_x)$, then $(u_y,\ -u_x)$ | $-\mathbf u_k$ |
+
+A direction is on the propellant's side when $\mathbf w\cdot\mathbf r_p > 2^{-26}$, or when
+$\lvert\mathbf w\cdot\mathbf r_p\rvert \le 2^{-26}$ and $\mathbf w\cdot\mathbf d > 0$: the body goes on along
+the wall's line, a burning face flush with an inert one, a wedge of 180 degrees. Of the directions on the propellant's
+side, taken in the order casing segments then planes, the one of least $\mathbf w\cdot\mathbf d$ bounds the wedge
+(the first among equal ones): $\cos\theta = -\mathbf w\cdot\mathbf d$, so it is the one nearest to the wall. Then
+
+$$
+\mathbf e =
+\begin{cases}
+\text{the normal out of that body} & \text{if } \mathbf w\cdot\mathbf d > 2^{-26},\\
+\mathbf d & \text{otherwise, and where no body is on the end.}
+\end{cases}
+$$
+
+Under the threshold $2^{-26}$ the segment's line is wrong by less than a rounding: $1 - \cos 2^{-26} < 2^{-53}$. The
+distance $10^{-3} h$ is the one within which the wall nodes take a point to be on a body
+([Wall Nodes](wall-nodes.md)). At the corner of two bodies the one nearer to the wall decides, whichever comes first.
+Planes whose shapes step 6 will refuse are not read, and a plane without a unit normal gives no direction; the
+refusal comes at step 6 as before.
 
 ## The contract of the start
 
