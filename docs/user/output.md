@@ -25,8 +25,8 @@ succeeded; a snapshot is never written of a step that MORPH refused.
 #   |(V_new - V_old) - sum_f dV_swept(f)|, absolute [m^3] and relative to the cell volume,
 #   the block of the relative maximum, and the largest volume fraction a cell swept out
 # step  t_end  gcl_abs  gcl_rel  block  outflow_ratio
-       1  1.0000000000000000E-003 2.75286E-020 2.72975E-016     3 1.22297E-001
-       2  2.0000000000000000E-003 3.68195E-020 3.61136E-016     1 5.56018E-003
+       1  1.0000000000000000E-003 5.97158E-020 5.09477E-016     3 1.22297E-001
+       2  2.0000000000000000E-003 5.76512E-020 5.09788E-016     3 5.56018E-003
 ```
 
 | Column | Content |

@@ -33,6 +33,7 @@ three reasons found then are not fixed:
    blocks by `domain%free`, under `-fiopenmp` only. Freeing each component of each block first avoids it, and
    `domain%free` now does so; the cause is not known.
 
-The discrete-GCL residual of the driver cases reaches $2.4 \times 10^{-15}$ with ifx 2023.1, below the gate of
+The discrete-GCL residual of the driver cases reached $2.4 \times 10^{-15}$ with ifx 2023.1, measured with the
+divergence-theorem cell volume (ifx has not been run with FUSS's expression), below the gate of
 $10^{-14}$. Hydra builds FUSS with ifx too (`figaro build hydra-MF --compilers=intel`), which weighs on one of the
 open questions of [Origin and Roadmap](roadmap.md).

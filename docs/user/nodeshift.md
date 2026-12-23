@@ -80,7 +80,7 @@ are left where they were. The step line of the log then shows what the smoothing
 ([The Log](log.md)):
 
 ```text
- step        5  t =  5.0000000E-03  GCL rel =  3.013E-16  outflow =  8.631E-02
+ step        5  t =  5.0000000E-03  GCL rel =  5.139E-16  outflow =  8.631E-02
           smoothing: sweeps 48 (faces) + 22 (interior), last update  9.63E-13 of the displacement, omega  1.333 /  1.333
 ```
 

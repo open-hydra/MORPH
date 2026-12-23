@@ -65,7 +65,9 @@ The swept-volume fill needs that to give exact zeros, and a line whose surface n
 The line law is FUSS's law since its plan 08, and the default, so that FUSS's regression references hold bit for bit.
 The smoothed interior did not change its arithmetic (only the search for the consumed line moved into a procedure of
 its own): a build of the commit before it, `ae699fc`, writes the same bytes for the `nodeshift` driver case and for the
-output of `test_morph_nodeshift` (checked on 2026-10-27).
+output of `test_morph_nodeshift` (checked on 2026-10-27), up to the cell volume evaluated with FUSS's expression,
+which since moves the volumes in their last digits; the GCL residuals of both move with them, staying at round-off
+(`test_morph_nodeshift`, face i-high: 4.04e-16 to 3.27e-16); the nodes are the same bits.
 
 See also: [Smoothed Interior](smoothing.md), and the tests in [Geometry and GCL](../../vv/geometry.md) and
 [Driver Cases](../../vv/driver.md).

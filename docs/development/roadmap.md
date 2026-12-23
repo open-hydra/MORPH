@@ -49,8 +49,8 @@ MORPH later took the three `cmake/` flag files, also verbatim, and adapted:
    start until its nodes have a rule ([Surface Regression](../theory/regression/index.md)).
 2. **The duplicated-kernel cleanup.** FUSS's `Lib_Metrics.f90` still holds its own copies of the kernels:
    `Check_Mesh_Type`, `Compute_Norm_Area` and `Compute_Metric_Tensor`. The last one is live: the three `BC_*_Metrics`
-   call it from 18 sites. The two copies already disagree on the ghost volume (an `abs()` five-tetrahedron volume
-   against MORPH's signed one), and they agree on `M`, the only ghost metric that is read. The ghost metrics stay in
+   call it from 18 sites. The two copies compute the volume with the same expression (FUSS keeps its absolute value,
+   MORPH the block's sign times it), and they agree on `M`, the only ghost metric that is read. The ghost metrics stay in
    FUSS (decision 3), so the cleanup is no longer a port of `BC_*_Metrics` into MORPH. Instead:
     - make FUSS's `BC_*_Metrics` call MORPH's per-cell kernel. `Morph_Metric_Tensor` is public in `Morph_Metrics` but
       not exported by `Morph_API`, so the facade must export it first;

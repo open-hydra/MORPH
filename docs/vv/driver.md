@@ -38,17 +38,18 @@ under the step lines.
 
 ## The gate
 
-In every step of every run, the discrete-GCL residual that MORPH logs must stay at or below $10^{-14}$ relative. FUSS's
-moving cases give about $10^{-15}$; the measured maximum on this mesh is $4.1 \times 10^{-16}$ (gfortran 12.2.1,
-`-O3 -march=native -flto`, 1 and 8 threads), and up to $2.4 \times 10^{-15}$ with ifx 2023.1.
+In every step of every run, the discrete-GCL residual that MORPH logs must stay at or below $10^{-14}$ relative. The
+measured maximum on this mesh is $6.7 \times 10^{-16}$ (gfortran 12.2.1, `-O3 -march=native -flto`, 1 and 8
+threads: $6.637 \times 10^{-16}$, `prescribed`). FUSS's moving cases gave about $10^{-15}$ and ifx 2023.1 up to
+$2.4 \times 10^{-15}$, both with the divergence-theorem cell volume; neither has been run with FUSS's expression.
 
 A real GCL defect does not hide at that level. In scratch builds:
 
 | Defect | Relative residual | Caught by |
 |--------|-------------------|-----------|
-| One face's swept volume dropped | $2.0 \times 10^{-2}$ | the driver itself stopped (`gcl-tolerance`) |
-| An error of $10^{-9}$ relative in one face's swept volume | $2.0 \times 10^{-11}$ | the gate; the driver's own `gcl-tolerance` ($10^{-10}$) let it through |
-| The `prescribed` law evaluated at the start of the step instead of the end | $4.1 \times 10^{-16}$, unchanged | the node check below: $1.0 \times 10^{-4}$ m |
+| The swept volume of face 1 dropped in every cell | $2.3 \times 10^{-2}$ to $7.6 \times 10^{-2}$ at the first step, every moving law | the driver itself stopped (`gcl-tolerance`) |
+| An error of $10^{-9}$ relative in that face's swept volume | $2.3 \times 10^{-11}$ to $7.5 \times 10^{-11}$ (`translation`, `prescribed`, `nodeshift` line and smooth); above $10^{-10}$ at step 11 (`nodeshift-bump`) and step 14 (`nodeshift-bump-line`) | the gate; the driver's own `gcl-tolerance` ($10^{-10}$) let the first four through, and stopped the two bumped cases |
+| The `prescribed` law evaluated at the start of the step instead of the end | $6.637 \times 10^{-16}$, unchanged | the node check below: $1.0 \times 10^{-4}$ m |
 
 The last row is why the gate is not enough on its own: a mesh that moves to the wrong place is still
 self-consistent.
@@ -83,16 +84,16 @@ The suite run for these pages (gfortran 13.3 on x86_64, `-O3 -march=native -flto
 | Case | Largest relative GCL residual | Node check |
 |------|-------------------------------|------------|
 | `static` | 0 | 0 nodes differ |
-| `translation` | $4.0 \times 10^{-16}$ | 0 nodes differ |
-| `prescribed` | $4.1 \times 10^{-16}$ | $5.55 \times 10^{-17}$ m (1.0 ulp) |
-| `nodeshift` | $3.4 \times 10^{-16}$ | line law $1.39 \times 10^{-17}$ m (1.0 ulp) |
-| `nodeshift-smooth` | $3.9 \times 10^{-16}$ | equilibrium $2.67 \times 10^{-13}$; departure from $s/L$ $1.51 \times 10^{-7}$ m |
-| `nodeshift-bump` | $3.5 \times 10^{-16}$ | equilibrium $1.85 \times 10^{-13}$; departure from $s/L$ $9.90 \times 10^{-4}$ m |
-| `nodeshift-bump-line` | $3.2 \times 10^{-16}$ | line law $1.39 \times 10^{-17}$ m (1.0 ulp) |
+| `translation` | $5.8 \times 10^{-16}$ | 0 nodes differ |
+| `prescribed` | $6.4 \times 10^{-16}$ | $5.55 \times 10^{-17}$ m (1.0 ulp) |
+| `nodeshift` | $6.6 \times 10^{-16}$ | line law $1.39 \times 10^{-17}$ m (1.0 ulp) |
+| `nodeshift-smooth` | $5.0 \times 10^{-16}$ | equilibrium $2.67 \times 10^{-13}$; departure from $s/L$ $1.51 \times 10^{-7}$ m |
+| `nodeshift-bump` | $5.3 \times 10^{-16}$ | equilibrium $1.85 \times 10^{-13}$; departure from $s/L$ $9.90 \times 10^{-4}$ m |
+| `nodeshift-bump-line` | $5.5 \times 10^{-16}$ | line law $1.39 \times 10^{-17}$ m (1.0 ulp) |
 
 <figure>
   --8<-- "docs/vv/images/driver-gcl.svg"
-  <figcaption>The relative discrete-GCL residual (left) and the swept-outflow ratio (right) that the driver logged for every step of the six moving cases of this run. The residual stays between 2.1 × 10⁻¹⁶ and 4.1 × 10⁻¹⁶, far under the gate (the static case logs exactly 0); the outflow ratio follows the motion: the first prescribed step jumps from the mesh as read (0.12), a receding face sweeps more of its shrinking cells each step.</figcaption>
+  <figcaption>The relative discrete-GCL residual (left) and the swept-outflow ratio (right) that the driver logged for every step of the six moving cases of this run. The residual stays between 2.4 × 10⁻¹⁶ and 6.7 × 10⁻¹⁶, far under the gate (the static case logs exactly 0); the outflow ratio follows the motion: the first prescribed step jumps from the mesh as read (0.12), a receding face sweeps more of its shrinking cells each step.</figcaption>
 </figure>
 
 ---
@@ -117,6 +118,7 @@ The refused runs cover each exit status of the driver:
 
 On a mesh with no planar face, every law keeps the discrete GCL to round-off in every step, below the $10^{-15}$ that
 FUSS's moving cases record, and moves the nodes where the law says, bit for bit or within one ulp where the compiler
-fuses a multiply-add. The gate catches a swept-volume error of $10^{-9}$ that the driver's own tolerance lets through,
+fuses a multiply-add. The gate catches a swept-volume error of $10^{-9}$ that the driver's own tolerance lets through
+(on four of the six moving laws; the driver stops the two bumped cases itself),
 and the node checks catch a law evaluated at the wrong time, which the GCL cannot see. The bit-for-bit checks rest on
 the exact PLOT3D round trip of gfortran: with ifx they fail for that reason ([Compilers](../development/compilers.md)).
