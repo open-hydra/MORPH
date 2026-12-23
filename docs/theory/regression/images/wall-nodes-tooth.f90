@@ -16,7 +16,7 @@
 !>
 !> Writes tooth.txt: for steps 0 to 16, the step and t, the counts (added
 !> to by each step: missing, capped, consumed, merged, passed, crossed,
-!> uncrossed), the two ends alive, every node (place, anchor, inert, u) and
+!> uncrossed, lost, tips, walked, stopped), the two ends alive, every node (place, anchor, inert, u) and
 !> the segments of the zero level. Stops at a refusal, and writes it.
 program wall_nodes_tooth
   use iso_fortran_env, only: I4 => int32, R8 => real64
@@ -81,8 +81,8 @@ contains
     real(R8),    intent(in) :: t
     integer(I4) :: j, s
     write(u,'(A,I0,1X,ES24.16E3)') 'STEP ', it, t
-    write(u,'(A,7(1X,I0))') 'COUNT', cnt%missing, cnt%capped, cnt%consumed, cnt%merged, cnt%passed, &
-                             cnt%crossed, cnt%uncrossed
+    write(u,'(A,11(1X,I0))') 'COUNT', cnt%missing, cnt%capped, cnt%consumed, cnt%merged, cnt%passed, &
+                             cnt%crossed, cnt%uncrossed, cnt%lost, cnt%tips, cnt%walked, cnt%stopped
     write(u,'(A,2(1X,L1))') 'ALIVE', nodes%alive(1,1), nodes%alive(2,1)
     do j = 1, nodes%nn
       write(u,'(A,I0,2(1X,ES24.16E3),2(1X,L1),1X,ES24.16E3)') 'NODE ', j, nodes%x(:,j), nodes%anchor(j), &

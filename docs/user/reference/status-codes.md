@@ -65,7 +65,7 @@ grows as events are added (`add`), is emptied by `clear`, and `any_stop()` says 
 |------|------|-------|---------|
 | 1 | `MORPH_EV_FACE_INERT` | yes | Faces became inert (contact with the casing, end of burn) |
 | 2 | `MORPH_EV_SPAN_BLOCKEDGE` | yes | A collapsed span is a block edge |
-| 3 | `MORPH_EV_PATCH_CONSUMED` | yes | An island burnt out (face 0), or an open end consumed (its face) |
+| 3 | `MORPH_EV_PATCH_CONSUMED` | yes | An island burnt out (face 0), or an open end finished on a symmetry plane (its face) |
 | 4 | `MORPH_EV_FRONTS_MERGE` | yes | Two walls become one |
 | 5 | `MORPH_EV_LINE_CONSUMED` | yes | A solid line below the minimum thickness |
 | 6 | `MORPH_EV_BREAKTHROUGH` | yes | The wall reaches a fixed interface in front |

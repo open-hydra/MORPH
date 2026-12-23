@@ -74,7 +74,8 @@ def parse(text):
                           "seg": []})
         elif p[0] == "COUNT":
             steps[-1]["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed",
-                                           "uncrossed"), map(int, p[1:])))
+                                           "uncrossed", "lost", "tips", "walked", "stopped"),
+                                          map(int, p[1:])))
         elif p[0] == "ALIVE":
             steps[-1]["alive"] = [v == "T" for v in p[1:]]
         elif p[0] == "NODE":
@@ -101,7 +102,7 @@ def check(steps):
     ok = ok and by[16]["count"]["passed"] == 1 and by[16]["count"]["merged"] == 1
     ok = ok and all(by[i]["anchor"][2] for i in range(0, 7)) and all(by[i]["anchor"][1] for i in (7, 8))
     ok = ok and all(not any(by[i]["anchor"]) for i in range(9, 17))
-    ok = ok and all(by[16]["count"][k] == 0 for k in ("missing", "capped", "consumed"))
+    ok = ok and all(by[16]["count"][k] == 0 for k in ("missing", "capped", "consumed", "lost", "tips", "walked", "stopped"))
     if not ok:
         sys.exit("the run does not give what the caption states")
 

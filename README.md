@@ -33,7 +33,8 @@ CFD suite, born inside FUSS, and holds the first pieces of a 2-D surface regress
 - **The wall across the blocks** — one surface built from the boundary records: node classes through the connections,
   planes fitted by least squares, fixed nodes.
 - **Surface regression (2-D)** — a level set (WENO-Z, Godunov, SSP Runge–Kutta) on a grid of blocks split among
-  ranks, its narrow band, front and distance, and wall nodes with anchors at the crests of the solid.
+  ranks, its narrow band, front and distance, and wall nodes with anchors at the crests of the solid, followed to
+  the end of a wall on symmetry planes and at thin tips.
 - **A library to embed** — it never stops, does no I/O and links no MPI: every call returns a status, and the level set
   talks to the ranks through an exchange the caller implements.
 - **Parallel execution** — OpenMP inside the blocks; the tests compare 1 and 8 threads, and 1 to 4 simulated ranks,
@@ -85,7 +86,7 @@ See the [Quick Start](https://open-hydra.github.io/MORPH/getting-started/quick-s
 ### Run the Test Suite
 
 ```bash
-ctest --test-dir build -j 4         # 99 tests in an OpenMP build: unit programs, architecture guards, driver cases
+ctest --test-dir build -j 4         # 102 tests in an OpenMP build: unit programs, architecture guards, driver cases
 ctest --test-dir build -L driver    # or -L unit, -L guard
 ```
 

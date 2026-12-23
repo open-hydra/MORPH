@@ -169,7 +169,7 @@ appended in this order, each with the accumulated stroke:
 |---|---|---|---|---|---|
 | `FRONTS_MERGE` | 4 | `Morph_LS_Checks_Events` | $n_\text{touch} > 0$: two walls became one | $n_\text{touch}$ | 0 (none) |
 | `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | $n_\text{gone} > 0$: islands burnt out, their closed walls gone | $n_\text{gone}$ | 0 |
-| `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | ends of open chains alive at the start of the sub-step and dead at its end: they lost their root | the ends | the wall face of the first, in chain order, a chain's start before its end |
+| `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | ends of open chains alive at the start of the sub-step and dead at its end: finished where the front left the symmetry plane they slid on ([Wall Nodes](wall-nodes.md#the-end-of-a-wall)) | the ends | the wall face of the first, in chain order, a chain's start before its end |
 | `SPAN_BLOCKEDGE` | 2 | `Morph_LS_Checks_Spans` | spans next to a held anchor collapsed | the spans | the first side of the first |
 
 !!! note "The events emitted today"

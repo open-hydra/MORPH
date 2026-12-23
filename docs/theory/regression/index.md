@@ -49,7 +49,7 @@ edges of the solid ([Wall Nodes](wall-nodes.md)).
 | The fill | `Morph_LS_Fill` | The first $\phi$ of the blocks the band activates: the distance from the zero level of a bicubic of $\phi$ | [Fill of New Blocks](fill.md) |
 | The band update | `Morph_LS_Band` | After a step, the blocks within a margin of the front become active, those beyond another inactive | [Band That Follows the Front](band-follow.md) |
 | Inert bodies and start-up | `Morph_LS_Inert`, `Morph_LS_Startup` | $\phi_I$ and $\psi$; $\phi$ at the start from the displacement of each material | [Inert Bodies and Start-Up](startup.md) |
-| The wall nodes | `Morph_LS_Nodes` | Chains of nodes kept on the zero level, slid along the inert bodies, spread along their spans, with anchors at the crests | [Wall Nodes](wall-nodes.md) |
+| The wall nodes | `Morph_LS_Nodes` | Chains of nodes kept on the zero level, slid along the bodies, spread along their spans, with anchors at the crests, followed to the end of a wall on symmetry planes and at thin tips | [Wall Nodes](wall-nodes.md) |
 | The checks | `Morph_LS_Checks` | Walls that touch and islands that burn out, the volume change, the swept volume, the collapsed spans; the events | [Checks of a Sub-Step](checks.md) |
 | The start | `Morph_Regression`, `Morph_Regression_Wall` | From a 2-D wall (given, or taken from a mesh one cell thick) to every field and the wall nodes at $t = 0$ | [Regression Start](start.md) |
 
