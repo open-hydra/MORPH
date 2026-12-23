@@ -13,11 +13,10 @@
 !>      which is numerically identical but raises a spurious IEEE divide-by-zero
 !>      and would trap under -ffpe-trap. Degenerate faces occur routinely on the
 !>      collapsed k-faces of 2-D meshes, so this is not a hypothetical path.
-!>   3. THE CELL VOLUME IS NOW SIGNED AND EXACT. The original five-tetrahedron
-!>      abs() sum was wrong for warped cells (see Morph_Metric_Tensor). This
-!>      CHANGES RESULTS on any non-planar-faced mesh, so the Phase 0 regression
-!>      baseline was regenerated when it landed -- deliberately, as a correctness
-!>      fix rather than an inert refactor.
+!>   3. THE CELL VOLUME IS SIGNED AND EXACT: FUSS's own grouped expression of the
+!>      volume of the trilinear cell (Morph_GCL), kept signed. The original
+!>      five-tetrahedron abs() sum was wrong for warped cells; FUSS's routine of
+!>      today computes the same exact volume as MORPH, with the same expression.
 !>   4. A BLOCK HAS AN ORIENTATION. A block is right- or left-handed (geom%orient,
 !>      the sign of its first cell's volume, set by Morph_Init and kept by
 !>      Morph_Update); a cell is valid when its volume and its determinant both
@@ -170,7 +169,7 @@ contains
   !> Node ordering follows the FUSS convention:
   !>   N1=(i-1,j-1,k-1) N2=(i-1,j-1,k) N3=(i-1,j,k-1) N4=(i-1,j,k)
   !>   N5=(i  ,j-1,k-1) N6=(i  ,j-1,k) N7=(i  ,j,k-1) N8=(i  ,j,k)
-  pure subroutine Morph_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, M, dl, vol, status, orient )
+  subroutine Morph_Metric_Tensor ( N1, N2, N3, N4, N5, N6, N7, N8, M, dl, vol, status, orient )
     type(morph_vec3_t),   intent(in)    :: N1, N2, N3, N4, N5, N6, N7, N8
     type(morph_tens3_t),  intent(out)   :: M
     type(morph_vec3_t),   intent(out)   :: dl
@@ -218,21 +217,11 @@ contains
       dl%c(h) = sqrt( A(h,1)**2 + A(h,2)**2 + A(h,3)**2 )
     enddo
 
-    ! Cell volume, SIGNED, by the divergence theorem over the six bilinear
-    ! faces (see Morph_GCL).
-    !
-    ! This replaces FUSS's original formula, which summed five tetrahedra taking
-    ! the ABSOLUTE value of each. That formula was exact only for planar-faced
-    ! cells: for a unit cell with one corner displaced by d it returned
-    ! 1 + d/3 instead of the exact trilinear value 1 + d/4 -- a 0.8% error at
-    ! d = 0.1, systematic wherever the mesh is warped. Being unsigned it also
-    ! reported a positive volume for a tangled cell, so it could not be used as
-    ! a validity test, and it could not telescope against signed swept volumes,
-    ! so it was unusable for the Geometric Conservation Law.
-    !
-    ! With the signed formula all three problems go away at once: the volume is
-    ! exact for trilinear hexahedra, `vol <= 0` genuinely means inverted, and
-    ! the same number satisfies the GCL.
+    ! Cell volume, SIGNED: Morph_Cell_Volume_Signed, FUSS's grouped expression of
+    ! the exact volume of the trilinear cell, which telescopes against the swept
+    ! volumes of Morph_GCL to round-off. Not pure: that function holds a VOLATILE
+    ! local. For a valid cell its sign is the block's (orient, below), and the
+    ! volume stored is |V| = orient * V.
     x(:,1) = N1%c;  x(:,2) = N2%c;  x(:,3) = N3%c;  x(:,4) = N4%c
     x(:,5) = N5%c;  x(:,6) = N6%c;  x(:,7) = N7%c;  x(:,8) = N8%c
 
@@ -426,7 +415,7 @@ contains
   !> right-handed, -1 left-handed). Morph_Init sets geom%orient from it once;
   !> Morph_Update keeps it, so that a cell (the first one included) that turns over
   !> during the run is refused, never booked with a flipped sign.
-  pure function Morph_Block_Orientation ( node ) result ( s )
+  function Morph_Block_Orientation ( node ) result ( s )
     type(morph_vec3_t), intent(in) :: node(0:,0:,0:)
     real(R8)                       :: s
     real(R8)                       :: x(3,8)

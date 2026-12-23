@@ -19,6 +19,12 @@
 !>     centroids would turn two directions' normals inward, and a first cell with a face of zero area, each with its
 !>     mirror image, are accepted, their normals close the cell and give its volume, and each mirror image holds the
 !>     mirrored geometry;
+!>   * leg E, the volume: the ten cells of FUSS's test/unit/cell_volume_check.f90 (exact volumes from FUSS's
+!>     test/unit/cell_volume_exact.py: cells with twisted faces, a collapsed edge, a 2-D prism, two wedge cells, two
+!>     cells moved by 1e3, a mirrored cube), each a one-cell block, within 32 u of the exact |V| (u = 2^-53); its
+!>     eleventh, a cell whose volume and determinant have opposite signs, refused as turned against its block;
+!>   * leg F, the conservation defect far from the origin: a uniform 8x8x8 block at (1, 2, 3), h = 0.01, moved once by
+!>     a prescribed wave: |(vol - vol_old) - sum dV_swept| within 8 ulp of |vol| on every cell.
 !> Every volume, swept volume, area, normal, residual, ratio and error a leg compares is first tested finite by its
 !> bits (function finite), in a check of its own: any comparison with a NaN is false, so a NaN would pass a test that
 !> fails when a value exceeds its tolerance, and a max taken over the values may drop it (gfortran's does with MORPH's
@@ -40,6 +46,8 @@ program test_morph_orient
   call leg_c ()
   call leg_c_rule ()
   call leg_d ()
+  call leg_e ()
+  call leg_f ()
 
   write(*,*)
   if ( nfail == 0 ) then
@@ -553,6 +561,203 @@ contains
     same = same .and. transfer( aa, 0_I8 ) == transfer( ab, 0_I8 )
     same = same .and. nb(1) == na(1) .and. nb(2) == na(2) .and. nb(3) == -na(3)
   end subroutine mirrored_face
+
+
+  !> Leg E: the cells of FUSS's test/unit/cell_volume_check.f90, each a one-cell block: the first ten within 32 u of
+  !> their exact volume, the eleventh (volume and determinant of opposite signs) refused
+  subroutine leg_e ()
+    integer(I4), parameter :: ncell = 11
+    real(R8),    parameter :: U = epsilon(1.0_R8) / 2.0_R8
+    character(len=48)    :: names(ncell)
+    real(R8)             :: nodes(3,8,ncell), vexact(ncell), err
+    type(morph_vec3_t)   :: node(0:1,0:1,0:1)
+    type(morph_geom_t)   :: geom
+    type(morph_status_t) :: st
+    integer(I4) :: c
+    logical     :: fin
+
+    ! ---- copied from FUSS's test/unit/cell_volume_check.f90 (printed by FUSS's test/unit/cell_volume_exact.py)
+    names(1) = 'cube, one twisted face, T_n/h = 1'
+    nodes(:,1,1) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,2,1) = [ 0.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,3,1) = [ 0.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,4,1) = [ 0.0_R8, 1.0_R8, 1.0_R8 ]
+    nodes(:,5,1) = [ 1.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,6,1) = [ 1.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,7,1) = [ 1.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,8,1) = [ 1.0_R8, 1.0_R8, 2.0_R8 ]
+    vexact(1) = 1.250000000000000000000000e+0_R8
+    names(2) = 'cube, one twisted face, T_n/h = 5'
+    nodes(:,1,2) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,2,2) = [ 0.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,3,2) = [ 0.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,4,2) = [ 0.0_R8, 1.0_R8, 1.0_R8 ]
+    nodes(:,5,2) = [ 1.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,6,2) = [ 1.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,7,2) = [ 1.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,8,2) = [ 1.0_R8, 1.0_R8, 6.0_R8 ]
+    vexact(2) = 2.250000000000000000000000e+0_R8
+    names(3) = 'valid non-convex cell, six twisted faces'
+    nodes(:,1,3) = [ 0.05_R8, -0.1_R8, 0.0_R8 ]
+    nodes(:,2,3) = [ -0.15_R8, 0.05_R8, 1.1_R8 ]
+    nodes(:,3,3) = [ 0.1_R8, 1.05_R8, -0.2_R8 ]
+    nodes(:,4,3) = [ 0.0_R8, 0.9_R8, 1.15_R8 ]
+    nodes(:,5,3) = [ 1.2_R8, 0.1_R8, 0.05_R8 ]
+    nodes(:,6,3) = [ 0.95_R8, -0.15_R8, 0.9_R8 ]
+    nodes(:,7,3) = [ 0.9_R8, 1.2_R8, 0.1_R8 ]
+    nodes(:,8,3) = [ 1.15_R8, 1.0_R8, 0.95_R8 ]
+    vexact(3) = 1.152458333333333279708983e+0_R8
+    names(4) = 'collapsed edge, two twisted faces'
+    nodes(:,1,4) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,2,4) = [ 0.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,3,4) = [ 0.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,4,4) = [ 0.0_R8, 1.0_R8, 1.0_R8 ]
+    nodes(:,5,4) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,6,4) = [ 1.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,7,4) = [ 1.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,8,4) = [ 1.0_R8, 1.0_R8, 1.5_R8 ]
+    vexact(4) = 8.333333333333333333333333e-1_R8
+    names(5) = '2-D prism'
+    nodes(:,1,5) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,2,5) = [ 0.0_R8, 0.0_R8, 0.5_R8 ]
+    nodes(:,3,5) = [ 0.2_R8, 1.2_R8, 0.0_R8 ]
+    nodes(:,4,5) = [ 0.2_R8, 1.2_R8, 0.5_R8 ]
+    nodes(:,5,5) = [ 1.1_R8, 0.1_R8, 0.0_R8 ]
+    nodes(:,6,5) = [ 1.1_R8, 0.1_R8, 0.5_R8 ]
+    nodes(:,7,5) = [ 1.3_R8, 0.9_R8, 0.0_R8 ]
+    nodes(:,8,5) = [ 1.3_R8, 0.9_R8, 0.5_R8 ]
+    vexact(5) = 5.600000000000000184574578e-1_R8
+    names(6) = 'wedge cell, 5 degrees'
+    nodes(:,1,6) = [ 0.0_R8, 0.7992385772654863_R8, -0.0348955098922688_R8 ]
+    nodes(:,2,6) = [ 0.0_R8, 0.7992385772654863_R8, 0.0348955098922688_R8 ]
+    nodes(:,3,6) = [ -0.05_R8, 1.0490006326609507_R8, -0.045800356733602804_R8 ]
+    nodes(:,4,6) = [ -0.05_R8, 1.0490006326609507_R8, 0.045800356733602804_R8 ]
+    nodes(:,5,6) = [ 0.3_R8, 0.7492861661863933_R8, -0.032714540524002_R8 ]
+    nodes(:,6,6) = [ 0.3_R8, 0.7492861661863933_R8, 0.032714540524002_R8 ]
+    nodes(:,7,6) = [ 0.35_R8, 1.0989530437400437_R8, -0.0479813261018696_R8 ]
+    nodes(:,8,6) = [ 0.35_R8, 1.0989530437400437_R8, 0.0479813261018696_R8 ]
+    vexact(6) = 8.530368321427044310086077e-3_R8
+    names(7) = 'wedge cell on the axis'
+    nodes(:,1,7) = [ 0.0_R8, 0.0_R8, -0.0_R8 ]
+    nodes(:,2,7) = [ 0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,3,7) = [ -0.02_R8, 0.20980012653219013_R8, -0.009160071346720559_R8 ]
+    nodes(:,4,7) = [ -0.02_R8, 0.20980012653219013_R8, 0.009160071346720559_R8 ]
+    nodes(:,5,7) = [ 0.3_R8, 0.0_R8, -0.0_R8 ]
+    nodes(:,6,7) = [ 0.3_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,7,7) = [ 0.32_R8, 0.19980964431637158_R8, -0.0087238774730672_R8 ]
+    nodes(:,8,7) = [ 0.32_R8, 0.19980964431637158_R8, 0.0087238774730672_R8 ]
+    vexact(7) = 5.983532258769225756659491e-4_R8
+    names(8) = 'cube of cell 1 moved by 1e3'
+    nodes(:,1,8) = [ 1000.0_R8, -1000.0_R8, 1000.0_R8 ]
+    nodes(:,2,8) = [ 1000.0_R8, -1000.0_R8, 1001.0_R8 ]
+    nodes(:,3,8) = [ 1000.0_R8, -999.0_R8, 1000.0_R8 ]
+    nodes(:,4,8) = [ 1000.0_R8, -999.0_R8, 1001.0_R8 ]
+    nodes(:,5,8) = [ 1001.0_R8, -1000.0_R8, 1000.0_R8 ]
+    nodes(:,6,8) = [ 1001.0_R8, -1000.0_R8, 1001.0_R8 ]
+    nodes(:,7,8) = [ 1001.0_R8, -999.0_R8, 1000.0_R8 ]
+    nodes(:,8,8) = [ 1001.0_R8, -999.0_R8, 1002.0_R8 ]
+    vexact(8) = 1.250000000000000000000000e+0_R8
+    names(9) = '2-D prism moved by 1e3'
+    nodes(:,1,9) = [ 1000.0_R8, -1000.0_R8, 1000.0_R8 ]
+    nodes(:,2,9) = [ 1000.0_R8, -1000.0_R8, 1000.5_R8 ]
+    nodes(:,3,9) = [ 1000.2_R8, -998.8_R8, 1000.0_R8 ]
+    nodes(:,4,9) = [ 1000.2_R8, -998.8_R8, 1000.5_R8 ]
+    nodes(:,5,9) = [ 1001.1_R8, -999.9_R8, 1000.0_R8 ]
+    nodes(:,6,9) = [ 1001.1_R8, -999.9_R8, 1000.5_R8 ]
+    nodes(:,7,9) = [ 1001.3_R8, -999.1_R8, 1000.0_R8 ]
+    nodes(:,8,9) = [ 1001.3_R8, -999.1_R8, 1000.5_R8 ]
+    vexact(9) = 5.599999999999846522769076e-1_R8
+    names(10) = 'cube of cell 1 mirrored in x (left-handed)'
+    nodes(:,1,10) = [ -0.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,2,10) = [ -0.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,3,10) = [ -0.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,4,10) = [ -0.0_R8, 1.0_R8, 1.0_R8 ]
+    nodes(:,5,10) = [ -1.0_R8, 0.0_R8, 0.0_R8 ]
+    nodes(:,6,10) = [ -1.0_R8, 0.0_R8, 1.0_R8 ]
+    nodes(:,7,10) = [ -1.0_R8, 1.0_R8, 0.0_R8 ]
+    nodes(:,8,10) = [ -1.0_R8, 1.0_R8, 2.0_R8 ]
+    vexact(10) = -1.250000000000000000000000e+0_R8
+    names(11) = 'inverted cell, det A > 0, V < 0'
+    nodes(:,1,11) = [ 0.754373_R8, 0.29754_R8, 0.37438_R8 ]
+    nodes(:,2,11) = [ -0.767401_R8, -0.746476_R8, 1.405035_R8 ]
+    nodes(:,3,11) = [ 0.295925_R8, 1.736358_R8, -0.344624_R8 ]
+    nodes(:,4,11) = [ 0.797913_R8, 0.675172_R8, 0.594738_R8 ]
+    nodes(:,5,11) = [ 0.344012_R8, 0.293516_R8, -0.571998_R8 ]
+    nodes(:,6,11) = [ 0.262633_R8, 0.047749_R8, 1.744357_R8 ]
+    nodes(:,7,11) = [ 0.206212_R8, 1.46736_R8, 0.169779_R8 ]
+    nodes(:,8,11) = [ 0.79221_R8, 1.491336_R8, 1.641459_R8 ]
+    vexact(11) = -2.781463163047100742504219e-1_R8
+    ! ---- end of the copy
+
+    fin = .true.
+    do c = 1, ncell
+      node(0,0,0)%c = nodes(:,1,c) ; node(0,0,1)%c = nodes(:,2,c) ; node(0,1,0)%c = nodes(:,3,c)
+      node(0,1,1)%c = nodes(:,4,c) ; node(1,0,0)%c = nodes(:,5,c) ; node(1,0,1)%c = nodes(:,6,c)
+      node(1,1,0)%c = nodes(:,7,c) ; node(1,1,1)%c = nodes(:,8,c)
+      call Morph_Init ( node, [1,1,1], geom, st )
+      if ( c == ncell ) then
+        write(*,'(A,I0,1X,A,A,I0,A,A)') '   leg E: cell ', c, trim(names(c)), ': status ', st%code, ': ', trim(st%message)
+        call check ( st%code == MORPH_ERR_NEGVOL .and. index( st%message, 'turned against its block' ) > 0, &
+                     'leg E: '//trim(names(c))//', refused as turned against its block' )
+      else if ( st%ok() ) then
+        err = abs( abs( geom%vol(1,1,1) ) - abs( vexact(c) ) ) / abs( vexact(c) )
+        fin = fin .and. finite( err )
+        write(*,'(A,I0,1X,A,A,F10.3)') '   leg E: cell ', c, trim(names(c)), ': error / u ', err / U
+        call check ( err <= 32.0_R8*U, 'leg E: '//trim(names(c))//', within 32 u of its exact volume' )
+      else
+        write(*,'(A,I0,1X,A,A,I0)') '   leg E: cell ', c, trim(names(c)), ': status ', st%code
+        call check ( .false., 'leg E: '//trim(names(c))//', accepted' )
+      endif
+    enddo
+    call check ( fin, 'leg E: the volume error of every accepted cell finite' )
+  end subroutine leg_e
+
+
+  !> Leg F: a uniform 8x8x8 block at (1, 2, 3), h = 0.01, moved once by a prescribed wave (amplitude 1e-4 of the block,
+  !> taper on): the conservation defect (vol - vol_old) - sum dV_swept within 8 ulp of |vol| on every cell
+  subroutine leg_f ()
+    integer(I4), parameter :: N = 8
+    real(R8),    parameter :: H = 0.01_R8
+    type(morph_vec3_t), allocatable :: node(:,:,:), node_old(:,:,:)
+    type(morph_geom_t)   :: geom
+    type(morph_status_t) :: st
+    type(morph_motion_prescribed_t) :: law
+    integer(I4) :: i, j, k, c
+    real(R8)    :: ext, r, q, worst
+    logical     :: fin
+
+    allocate ( node(0:N,0:N,0:N), node_old(0:N,0:N,0:N) )
+    do k = 0, N ; do j = 0, N ; do i = 0, N
+      node(i,j,k)%c = [ 1.0_R8 + H*real(i,R8), 2.0_R8 + H*real(j,R8), 3.0_R8 + H*real(k,R8) ]
+    enddo ; enddo ; enddo
+    ext = 0.0_R8
+    do c = 1, 3
+      ext = max( ext, maxval( node(:,:,:)%c(c) ) - minval( node(:,:,:)%c(c) ) )
+    enddo
+    law%amp   = 1.0e-4_R8 * ext * [ 1.0_R8, 0.7_R8, 0.4_R8 ]
+    law%kx    = [ 2.0_R8, 0.5_R8, 1.0_R8 ] / ext
+    law%ky    = [ 1.0_R8, 2.0_R8, 0.5_R8 ] / ext
+    law%kz    = [ 0.5_R8, 1.0_R8, 2.0_R8 ] / ext
+    law%omega = 1.2_R8
+    law%taper_to_boundary = .true.
+    call Morph_Init ( node, [N,N,N], geom, st )
+    call check ( st%ok(), 'leg F: the uniform block accepted' )
+    if ( .not. st%ok() ) return
+    call Morph_Update ( node, node_old, [N,N,N], 0.25_R8, 0.0625_R8, law, geom, st )
+    call check ( st%ok(), 'leg F: the update accepted' )
+    if ( .not. st%ok() ) return
+    worst = 0.0_R8
+    fin   = .true.
+    do k = 1, N ; do j = 1, N ; do i = 1, N
+      r = ( geom%vol(i,j,k) - geom%vol_old(i,j,k) ) - sum( geom%dV_swept(1:6,i,j,k) )
+      q = abs(r) / spacing( abs( geom%vol(i,j,k) ) )
+      fin = fin .and. finite( q )
+      worst = max( worst, q )
+    enddo ; enddo ; enddo
+    write(*,'(A,F8.2,A)') '   leg F: largest |(vol - vol_old) - sum dV_swept| ', worst, ' ulp of |vol|'
+    call check ( worst <= 8.0_R8, 'leg F: the conservation defect far from the origin within 8 ulp of |vol|' )
+    call check ( fin, 'leg F: the conservation defect of every cell finite' )
+  end subroutine leg_f
 
 
   !> Whether the volume and the six faces' areas and normals of a one-cell block are finite
