@@ -14,7 +14,7 @@ module Morph_Output_m
   implicit none
   private
 
-  public :: morph_output_t, Fail
+  public :: morph_output_t, Fail, Warn_Not_Written, Clean_Output_Parts
 
   !> The driver's observer: the gcl-log is open from step 0 to close_log.
   type, extends(morph_run_observer_t) :: morph_output_t
@@ -40,7 +40,7 @@ contains
     ! Local
     character(len=4096) :: message
     character(len=llen) :: snapshot
-    integer(I4)         :: ios
+    integer(I4)         :: ios, status
 
     if ( info%step == 0 ) then
       open( newunit=self%ulog, file=trim(obj_io%gcl_log), status='replace', action='write', iostat=ios )
@@ -73,8 +73,14 @@ contains
     if ( obj_io%out_diter > 0 ) then
       if ( mod(info%step, obj_io%out_diter) == 0 .and. info%step < obj_time%steps ) then
         snapshot = Snapshot_Name ( obj_io%mesh_out, info%step )
-        call Write_Mesh ( snapshot, obj_io%mesh_format, domain, message )
-        if ( len_trim(message) > 0 ) call Fail ( 1, message )
+        call Write_Mesh ( snapshot, obj_io%mesh_format, domain, message, trim(obj_io%atomic_output), status )
+        ! A snapshot that cannot be written leaves the previous file, and the run goes on; an input that refuses the
+        ! write (format, name) stops it
+        if ( status > 0 ) then
+          call Warn_Not_Written ( snapshot, status )
+        elseif ( len_trim(message) > 0 ) then
+          call Fail ( 1, message )
+        endif
       endif
     endif
 
@@ -100,6 +106,32 @@ contains
     if ( self%opened ) close( self%ulog )
     self%opened = .false.
   end subroutine output_close_log
+
+
+  !> The warning of a mesh file that was not written.
+  subroutine Warn_Not_Written ( file, status )
+    character(len=*), intent(in) :: file
+    integer(I4),      intent(in) :: status
+    write(*,'(A,I0,A)') ' [WARNING] '//trim(file)//' was not written (status ', status, ')'
+    flush(output_unit)
+  end subroutine Warn_Not_Written
+
+
+  !> Remove the temporary files that a killed run left for mesh-out and its
+  !> snapshots, the files whose names begin with mesh-out without its extension
+  !> (Snapshot_Name), in the directory of mesh-out. Called at the start and at
+  !> the normal end of a run, when no mesh is being written.
+  subroutine Clean_Output_Parts ()
+    use Lib_AtomicFile, only: atomic_clean
+    integer(I4) :: dot, slash
+    dot   = index( trim(obj_io%mesh_out), '.', back=.true. )
+    slash = index( trim(obj_io%mesh_out), '/', back=.true. )
+    if ( dot > slash + 1 ) then
+      call atomic_clean ( obj_io%mesh_out(1:dot-1) )
+    else
+      call atomic_clean ( trim(obj_io%mesh_out) )
+    endif
+  end subroutine Clean_Output_Parts
 
 
   !> mesh-out with _<step> before the extension.

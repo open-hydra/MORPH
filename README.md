@@ -86,7 +86,7 @@ See the [Quick Start](https://open-hydra.github.io/MORPH/getting-started/quick-s
 ### Run the Test Suite
 
 ```bash
-ctest --test-dir build -j 4         # 102 tests in an OpenMP build: unit programs, architecture guards, driver cases
+ctest --test-dir build -j 4         # 104 tests in an OpenMP build: unit programs, architecture guards, driver cases
 ctest --test-dir build -L driver    # or -L unit, -L guard
 ```
 

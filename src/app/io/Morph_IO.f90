@@ -120,18 +120,25 @@ contains
 
 
   !> Write the domain's current nodes, mesh only, in `format`. The directory of
-  !> `filename` is created when it does not exist.
-  subroutine Write_Mesh ( filename, format, domain, message )
-    character(len=*),     intent(in)  :: filename
-    character(len=*),     intent(in)  :: format
-    type(morph_domain_t), intent(in)  :: domain
-    character(len=*),     intent(out) :: message
+  !> `filename` is created when it does not exist. `mode` is the value of
+  !> atomic-output, as ORION's writers take it (default true: a temporary file
+  !> renamed over the previous one). `status` is 0, or the status of the write
+  !> that failed (ORION's, or that of the creation of the directory), or -1 when
+  !> the format or the name refuse the write before it starts; `message` says why.
+  subroutine Write_Mesh ( filename, format, domain, message, mode, status )
+    character(len=*),     intent(in)            :: filename
+    character(len=*),     intent(in)            :: format
+    type(morph_domain_t), intent(in)            :: domain
+    character(len=*),     intent(out)           :: message
+    character(len=*),     intent(in),  optional :: mode
+    integer(I4),          intent(out), optional :: status
     ! Local
     type(orion_data)  :: orion
     integer(I4)       :: b, i, j, k, d, err, slash, stat
     character(len=16) :: sb
 
     message = ''
+    if ( present(status) ) status = -1
 
     select case ( trim(format) )
     case ( 'p3d' )
@@ -150,6 +157,7 @@ contains
       call execute_command_line( 'mkdir -p "'//filename(1:slash-1)//'"', exitstat=stat )
       if ( stat /= 0 ) then
         message = '[ERROR] cannot create the directory of '//trim(filename)
+        if ( present(status) ) status = stat
         return
       endif
     endif
@@ -175,12 +183,13 @@ contains
     select case ( trim(format) )
     case ( 'p3d' )
       orion%p3d%format = 'ascii'
-      err = p3d_write_multiblock( orion, trim(filename) )
+      err = p3d_write_multiblock( orion, trim(filename), mode )
     case default
       orion%tec%format = 'ascii'
-      err = tec_write_structured_multiblock( orion=orion, filename=trim(filename) )
+      err = tec_write_structured_multiblock( orion=orion, filename=trim(filename), mode=mode )
     end select
 
+    if ( present(status) ) status = err
     if ( err /= 0 ) then
       write(sb,'(I0)') err
       message = '[ERROR] writing '//trim(filename)//' failed (ORION error '//trim(sb)//')'

@@ -42,6 +42,9 @@ contains
                   '>= 0', .false. )
     call reg%add( trim(section), 'shell-diter', obj_io%shell_diter, '1', &
                   'Print a step line every shell-diter steps (0: never)', '>= 0', .false. )
+    call reg%add( trim(section), 'atomic-output', obj_io%atomic_output, 'true', &
+                  'How a mesh file replaces the previous one: true, a temporary file forced to the disk and renamed '// &
+                  'over it; nosync, the same not forced; false, written in place', 'true, nosync, false', .false. )
 
     !! ------------------------------------------------------
     !! Time -------------------------------------------------
