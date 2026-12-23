@@ -13,13 +13,38 @@
 !>     not yet in a chain starts one, walked back to its open start (an open
 !>     chain); a closed chain starts at its least segment;
 !>  3. the extension: at each open end of a chain whose end segment is
-!>     BURNING, a segment on its line, outward, of length
-!>     Lext = (|p - c| + R) + (m_off + t0), p the end, c the centre and R the
+!>     BURNING, a segment from the end p along e (below), of length
+!>     Lext = (|p - c| + R) + (m_off + t0), c the centre and R the
 !>     half diagonal of the grid's box: it ends beyond the box by more than
 !>     m_off + t0. front0 = the BURNING segments in segment order; the
 !>     extended front = front0, then the extensions in chain order (the start
 !>     before the end); a vertex between two segments of different materials
 !>     breaks the slope; the wall front = every segment;
+!>     THE DIRECTION e. d = the end segment's unit tangent, outward. e = d,
+!>     the segment's line, unless the propellant's wedge between the wall
+!>     and the inert body the end sits on is wider than 90 degrees: there
+!>     the line would run nearer to the propellant beside the body than the
+!>     end itself (its distance sin(angle) times the true one), and e = the
+!>     body's unit normal out of the propellant's region, which leaves the
+!>     end the nearest point of the front for every point of that region.
+!>     With rp the unit normal of the end segment toward the propellant
+!>     (the right of its own direction), a body gives directions w from p
+!>     along its surface:
+!>      * a casing segment a -> b (the propellant on its left) within
+!>        ONBODY h of p (Morph_LS_Seg_Closest, d2 <= (ONBODY h)^2):
+!>        w = tu where |p - b|^2 > (ONBODY h)^2, w = -tu where
+!>        |p - a|^2 > (ONBODY h)^2; its normal out, (tu_y, -tu_x);
+!>      * a plane k with |(p - p_k).u_k| <= ONBODY h, u_k its unit normal
+!>        (Morph_LS_Inert_Unit): w = (-u_y, u_x), then (u_y, -u_x); its
+!>        normal out, -u_k.
+!>     w is on the propellant's side when w.rp > OBTUSE, or |w.rp| <= OBTUSE
+!>     and w.d > 0 (the body goes on along the wall's line: a burning face
+!>     flush with an inert one). Of those, in the order casing segments then
+!>     planes, the one of least w.d bounds the wedge (the first among equal
+!>     ones): cos(angle) = -w.d. e = its body's normal out when
+!>     w.d > OBTUSE, else d. Without a body on the end, e = d; planes whose
+!>     shapes step 6 will refuse are not read, and a plane without a unit
+!>     normal (of length zero, or after one) gives no direction;
 !>  4. refused: a wall vertex outside [x0 + 3 h, x0 + (N - 4) h] on an axis;
 !>  5. the band: block b active when Morph_LS_Band_Block on the extended
 !>     front with thr = M h + t0 wants it (every rank decides every block);
@@ -49,11 +74,12 @@ module Morph_Regression
   use Morph_Types_m
   use Morph_Exchange,    only: morph_exchange_t
   use Morph_LS_Grid,     only: morph_ls_grid_t, Morph_LS_Grid_Init
-  use Morph_LS_Distance, only: morph_ls_front_t, Morph_LS_Front_Init, Morph_LS_Signed_Value, Morph_LS_Share_Verdict
+  use Morph_LS_Distance, only: morph_ls_front_t, Morph_LS_Front_Init, Morph_LS_Signed_Value, Morph_LS_Share_Verdict, &
+                               Morph_LS_Seg_Closest
   use Morph_AABB,        only: morph_aabb_t, Morph_AABB_Build, Morph_AABB_Nearest
   use Morph_LS_Band,     only: Morph_LS_Band_Block
   use Morph_LS_Velocity, only: Morph_LS_Velocity_Vertex
-  use Morph_LS_Inert,    only: Morph_LS_Inert_Field
+  use Morph_LS_Inert,    only: Morph_LS_Inert_Field, Morph_LS_Inert_Unit
   use Morph_LS_Nodes,    only: morph_ls_nodes_t, Morph_LS_Nodes_Init
 
   implicit none
@@ -61,6 +87,10 @@ module Morph_Regression
 
   integer(I4), parameter, public :: MORPH_FACE_BURNING   = 1
   integer(I4), parameter, public :: MORPH_FACE_INHIBITED = 2
+
+  real(R8), parameter :: ONBODY = 1.0e-3_R8        ! an end on a body: within this (in h), as Morph_LS_Nodes
+  real(R8), parameter :: OBTUSE = 2.0_R8**(-26)    ! a wedge wider than 90 degrees: w.d above this; under it the line of
+                                                   ! the end segment is wrong by less than a rounding, 1 - cos < 2**(-53)
 
   type, public :: morph_wall2d_t
     real(R8),    allocatable :: x(:,:)      !> (2, nv)
@@ -118,12 +148,13 @@ contains
     real(R8),                       intent(in), optional :: plane_p(:,:), plane_n(:,:)
     integer(I4), allocatable :: cfirst(:), cseg(:), ext_end(:), ext_seg(:), vmap(:), sg(:,:), smat(:), nfirst(:)
     logical,     allocatable :: cclosed(:), want(:), anc(:), nclosed(:)
-    real(R8),    allocatable :: xv(:,:), got(:), xn(:,:)
+    real(R8),    allocatable :: xv(:,:), got(:), xn(:,:), ppl(:,:), un(:,:)
     type(morph_ls_grid_t)    :: g0
     type(morph_aabb_t)       :: tree0, treeW
     type(morph_status_t)     :: st
-    integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, code
+    integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, code, npl, bad
     real(R8)    :: bx, by, cx, cy, rr, ex, ey, el, tx, ty, px, py, dpx, dpy, le, thr, qx, qy, t, d2, cr, dt
+    real(R8)    :: rpx, rpy, dex, dey
     real(R8)    :: tix, tiy, tox, toy, pxq, pyq
     logical     :: wanted, exact, ok
     character(len=MORPH_MSGLEN) :: msg
@@ -193,6 +224,15 @@ contains
         ext_seg(ne) = ks
       enddo
     enddo
+    npl = 0                                    ! the planes an end may sit on, where their shapes are those of step 6
+    if ( present(plane_p) .and. present(plane_n) ) then
+      if ( size(plane_p,1) == 2 .and. size(plane_n,1) == 2 .and. size(plane_p,2) == size(plane_n,2) ) npl = size(plane_p,2)
+    endif
+    allocate( ppl(2,npl), un(2,npl) )
+    if ( npl > 0 ) then
+      ppl = plane_p
+      call Morph_LS_Inert_Unit ( plane_n, un, bad )   ! from a normal of length zero on, un = 0: no direction
+    endif
     nbs = count( wall%kind == MORPH_FACE_BURNING )
     ! the extended front's vertices: the wall's, then one per extension
     allocate( xv(2, nv + ne), sg(2, nbs + ne), smat(nbs + ne) )
@@ -220,11 +260,19 @@ contains
       endif
       px  = wall%x(1,a)
       py  = wall%x(2,a)
+      if ( ext_end(k) == 0 ) then
+        rpx = -ty
+        rpy = tx
+      else
+        rpx = ty
+        rpy = -tx
+      endif
+      call end_direction ( px, py, tx, ty, rpx, rpy, h, ppl, un, dex, dey, casing )
       dpx = px - cx
       dpy = py - cy
       le  = (sqrt(dpx*dpx + dpy*dpy) + rr) + (par%m_off + par%t0)
-      xv(1,nv+k) = px + le*tx
-      xv(2,nv+k) = py + le*ty
+      xv(1,nv+k) = px + le*dex
+      xv(2,nv+k) = py + le*dey
       if ( ext_end(k) == 0 ) then
         sg(:,nbs+k) = [ nv+k, a ]
       else
@@ -368,6 +416,70 @@ contains
     reg%par = par
     reg%ready = .true.
   end subroutine Morph_Regression_Init
+
+
+  !> The direction (ex, ey) of the extension at the open end (px, py) (module
+  !> header, step 3): (dx, dy) the end segment's unit tangent, outward,
+  !> (rx, ry) its unit normal toward the propellant, pp and un the planes'
+  !> points and unit normals.
+  subroutine end_direction ( px, py, dx, dy, rx, ry, h, pp, un, ex, ey, casing )
+    real(R8),               intent(in)           :: px, py, dx, dy, rx, ry, h, pp(:,:), un(:,:)
+    real(R8),               intent(out)          :: ex, ey
+    type(morph_ls_front_t), intent(in), optional :: casing
+    integer(I4) :: k
+    real(R8)    :: r2, z, ax, ay, bx, by, t, qx, qy, d2, least, ox, oy
+    logical     :: found
+
+    ex = dx
+    ey = dy
+    found = .false.
+    least = 0.0_R8
+    ox = 0.0_R8
+    oy = 0.0_R8
+    r2 = (ONBODY*h)*(ONBODY*h)
+    if ( present(casing) ) then
+      do k = 1, casing%ns
+        ax = casing%x(1,casing%seg(1,k))
+        ay = casing%x(2,casing%seg(1,k))
+        bx = casing%x(1,casing%seg(2,k))
+        by = casing%x(2,casing%seg(2,k))
+        call Morph_LS_Seg_Closest ( px, py, ax, ay, bx, by, t, qx, qy, d2 )
+        if ( .not. ( d2 <= r2 ) ) cycle
+        if ( (px - bx)*(px - bx) + (py - by)*(py - by) > r2 ) &
+          call take (  casing%tu(1,k),  casing%tu(2,k), casing%tu(2,k), -casing%tu(1,k) )
+        if ( (px - ax)*(px - ax) + (py - ay)*(py - ay) > r2 ) &
+          call take ( -casing%tu(1,k), -casing%tu(2,k), casing%tu(2,k), -casing%tu(1,k) )
+      enddo
+    endif
+    do k = 1, size(pp,2)
+      z = (px - pp(1,k))*un(1,k) + (py - pp(2,k))*un(2,k)
+      if ( .not. ( abs(z) <= ONBODY*h ) ) cycle
+      call take ( -un(2,k),  un(1,k), -un(1,k), -un(2,k) )
+      call take (  un(2,k), -un(1,k), -un(1,k), -un(2,k) )
+    enddo
+    if ( found .and. least > OBTUSE ) then
+      ex = ox
+      ey = oy
+    endif
+
+  contains
+
+    !> The direction (wx, wy) along a body from the end, (nx, ny) the body's
+    !> normal out: kept when on the propellant's side and nearer to the wall
+    !> than those before it.
+    subroutine take ( wx, wy, nx, ny )
+      real(R8), intent(in) :: wx, wy, nx, ny
+      real(R8) :: side, along
+      side  = wx*rx + wy*ry
+      along = wx*dx + wy*dy
+      if ( .not. ( side > OBTUSE .or. ( abs(side) <= OBTUSE .and. along > 0.0_R8 ) ) ) return
+      if ( found .and. .not. ( along < least ) ) return
+      found = .true.
+      least = along
+      ox = nx
+      oy = ny
+    end subroutine take
+  end subroutine end_direction
 
 
   !> The chains of the wall's segments (module header, step 2): chain c is
