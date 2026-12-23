@@ -127,7 +127,7 @@ Measured with gfortran 13.3 on x86_64. Each program built on its own with the bo
 `-O2 -ffp-contract=off`, with `-O2` without OpenMP and with the release flags: the 155 checks of `test_morph_ls_nodes` and
 the 121 of `test_morph_ls_nodes_end` pass at 1 and 8 threads, with the same output.
 
-In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 102 of 102
+In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 105 of 105
 tests passed), both programs pass at 1 and 8 threads and the two outputs of each are the same bytes, with the closed
 chain's places, $u$ and $r_0$ folded to `BFB87662AEEA056A` in both.
 
@@ -210,7 +210,7 @@ threads. 3 are among the 479 caught, in these runs of 20 over 3 rounds:
 | the lost flag shared | 20, 20, 20 |
 
 No other test of the suite can see the 71 others. With the module's four public routines made to stop at their first
-statement, 92 of the suite's 102 tests and the guards of the other pieces still pass: they call none of them, and no change
+statement, 95 of the suite's 105 tests and the guards of the other pieces still pass: they call none of them, and no change
 inside the module's procedures can show there. The 10 that do not are the three unit programs that use the wall nodes, the two of
 this page and `test_morph_regression_init`, which calls the start through `Morph_Regression_Init`, each at 1 and 8
 threads with the comparison of its two outputs, and the guard that forbids a stop in the library, which reads the

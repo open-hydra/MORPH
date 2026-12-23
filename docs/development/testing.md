@@ -1,10 +1,10 @@
 # Testing
 
 `test/CMakeLists.txt` registers the whole suite with ctest under three labels: the unit programs, the architecture
-guards and the driver cases. An OpenMP build registers 102 tests; the CI runs them all on every pull request.
+guards and the driver cases. An OpenMP build registers 105 tests; the CI runs them all on every pull request.
 
 ```bash
-ctest --test-dir build -j 4              # 102 tests in an OpenMP build
+ctest --test-dir build -j 4              # 105 tests in an OpenMP build
 ctest --test-dir build -L unit           # or -L guard, -L driver
 ctest --test-dir build -R test_morph_ls  # one family, by name
 ./test/run_morph_guards.sh --build build # the guards without ctest, and the unit programs built standalone
@@ -13,7 +13,7 @@ ctest --test-dir build -R test_morph_ls  # one family, by name
 
 | Label | Tests | What they check |
 |-------|-------|-----------------|
-| `unit` | 66 | The 22 unit programs at 1 and 8 threads, and the two outputs of each compared byte for byte |
+| `unit` | 69 | The 23 unit programs at 1 and 8 threads, and the two outputs of each compared byte for byte |
 | `guard` | 8 | The architecture of the library, the build configuration, the library embedded in another project |
 | `driver` | 28 | `bin/MORPH` on three warped blocks, one run per law and per `nodeshift` variant at 1 and 8 threads, the two outputs compared, and seven runs that must be refused |
 
@@ -113,7 +113,7 @@ merge queue, and by hand:
    Python and the distribution's `gfortran`;
 2. ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub;
 3. `./install.sh build --compilers=gnu --use-openmp` against them;
-4. a check that at least 102 tests are registered: without Python 3.6 or newer CMake would drop the 28 driver tests
+4. a check that at least 105 tests are registered: without Python 3.6 or newer CMake would drop the 28 driver tests
    with only a warning. **Raise that floor when tests are added**;
 5. `ctest --test-dir build --output-on-failure --timeout 600 -j $(nproc)`.
 

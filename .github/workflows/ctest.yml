@@ -62,13 +62,13 @@ jobs:
             --include-orion="$RUNNER_TEMP/ORION" --include-finer="$RUNNER_TEMP/FiNeR"
 
       - name: Check the tests registered
-        # 102 in an OpenMP build (docs/development/testing.md). Without python3 >= 3.6 CMake
+        # 105 in an OpenMP build (docs/development/testing.md). Without python3 >= 3.6 CMake
         # drops the 28 driver tests with only a warning; this step fails then.
         # Raise the floor when tests are added.
         run: |
           n=$(ctest --test-dir build -N | sed -n 's/^Total Tests: //p')
           echo "tests registered: $n"
-          test "$n" -ge 102
+          test "$n" -ge 105
 
       - name: Run tests
         # Every test the build registers: unit, guard and driver
