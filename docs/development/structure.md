@@ -199,7 +199,7 @@ Any failure stops the driver with exit status 1, 2 or 3 ([Run a Case](../user/ru
 | Type | Where | Holds |
 |------|-------|-------|
 | `morph_vec3_t`, `morph_tens3_t` | `Morph_Types_m` | A point or vector `c(3)`; a tensor `c(3,3)` |
-| `morph_geom_t` | `Morph_Types_m` | The geometry of a block: `vol`, `vol_old`, `dV_swept(6,i,j,k)`, `M`, `dl`, `dir(3)` |
+| `morph_geom_t` | `Morph_Types_m` | The geometry of a block: `vol`, `vol_old`, `dV_swept(6,i,j,k)` (times `orient`), `M`, `dl`, `dir(3)` (normals times `orient`), `orient` (the block's sign) |
 | `morph_status_t` | `Morph_Types_m` | `code`, `message`, `i`, `j`, `k`, `b` |
 | `morph_block_t` | `Morph_Domain_m` | `dim`, `node`, `node_old`, `geom`, `law` |
 | `morph_domain_t` | `Morph_Domain_m` | `nblocks`, `blk(:)`, `t`, `step`; `conns`, `bfaces`, `planes`, `fixed`, `frozen`, `surf` |

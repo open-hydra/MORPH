@@ -119,12 +119,12 @@ MORPH runs in the directory that holds `input.ini`. The run takes a fraction of 
  -  Mesh              --> 3 block(s) from INPUT/mesh.p3d
  -  Motion law        --> prescribed
  -  Steps             --> 20 of  1.00000E-03 s
- step        5  t =  5.0000000E-03  GCL rel =  3.222E-16  outflow =  5.374E-03
- step       10  t =  1.0000000E-02  GCL rel =  3.560E-16  outflow =  5.057E-03
- step       15  t =  1.5000000E-02  GCL rel =  3.720E-16  outflow =  4.713E-03
- step       20  t =  2.0000000E-02  GCL rel =  2.904E-16  outflow =  5.114E-03
+ step        5  t =  5.0000000E-03  GCL rel =  5.671E-16  outflow =  5.374E-03
+ step       10  t =  1.0000000E-02  GCL rel =  5.744E-16  outflow =  5.057E-03
+ step       15  t =  1.5000000E-02  GCL rel =  4.651E-16  outflow =  4.713E-03
+ step       20  t =  2.0000000E-02  GCL rel =  5.679E-16  outflow =  5.114E-03
  MORPH: 20 steps, t =  2.0000000E-02 s
- MORPH: largest discrete GCL residual  4.140E-16 relative,  4.673E-20 m^3 absolute
+ MORPH: largest discrete GCL residual  6.390E-16 relative,  8.242E-20 m^3 absolute
  MORPH: mesh written to OUTPUT/mesh.p3d
  MORPH: done
 ```
@@ -146,9 +146,9 @@ swept, to the last bits. See [The Log](../user/log.md).
 #   |(V_new - V_old) - sum_f dV_swept(f)|, absolute [m^3] and relative to the cell volume,
 #   the block of the relative maximum, and the largest volume fraction a cell swept out
 # step  t_end  gcl_abs  gcl_rel  block  outflow_ratio
-       1  1.0000000000000000E-003 2.75286E-020 2.72975E-016     3 1.22297E-001
-       2  2.0000000000000000E-003 3.68195E-020 3.61136E-016     1 5.56018E-003
-       3  3.0000000000000001E-003 3.09167E-020 3.18977E-016     3 5.51208E-003
+       1  1.0000000000000000E-003 5.97158E-020 5.09477E-016     3 1.22297E-001
+       2  2.0000000000000000E-003 5.76512E-020 5.09788E-016     3 5.56018E-003
+       3  3.0000000000000001E-003 6.65318E-020 6.39015E-016     2 5.51208E-003
 ```
 
 The first step sweeps out up to 12 % of a cell, the later ones about 0.5 %. The `prescribed` law displaces the nodes
@@ -169,8 +169,8 @@ verify.py: law prescribed, 20 steps of 0.001 s, in .
   PASS  run.log ends with ' MORPH: done' and holds no [ERROR
   PASS  gcl.dat has one row per step, 1..20
   PASS  gcl.dat times are t0 + dt summed step by step, to the last bit
-  PASS  GATE per-step discrete-GCL residual <= 1.0e-14: max 4.140e-16 (step 9)
-        max absolute residual 4.673e-20 m^3
+  PASS  GATE per-step discrete-GCL residual <= 1.0e-14: max 6.390e-16 (step 3)
+        max absolute residual 8.242e-20 m^3
   PASS  mesh-out has the blocks and the dimensions of mesh-in (3 blocks)
   PASS  prescribed: nodes within 1.0e-15 m of x_ref + amp*sin(k.x_ref + omega*t_N + phase): max 5.55e-17 m (1.0 ulp)
   PASS  the 75 interface nodes (3 interfaces) are the same bits in the blocks that share them

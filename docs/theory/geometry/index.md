@@ -44,20 +44,39 @@ $$
 
 Splitting about the centroid rather than along a diagonal makes the result independent of any choice of diagonal. The
 corner order of the faces in the code is inward right-handed (it gives $-1$ for a unit cube); one global sign,
-`ORIENT = -1`, corrects it for the cell volume and the swept volumes alike.
+`ORIENT = -1`, corrects it in the swept volumes, which the code sums this way ([Geometric Conservation Law](gcl.md)).
 
-The volume is **signed**: positive for an untangled, right-handed cell, not positive for an inverted one. It is exact
-for trilinear hexahedra, it is the volume the solver uses, and it is the volume that telescopes against the swept
-volumes of the [Geometric Conservation Law](gcl.md): one volume, one definition.
+The code evaluates this volume with FUSS's grouped expression of the volume of the trilinear cell,
+$V = \tfrac{1}{6}\sum_{d} \mathbf{e}_d\cdot(\mathbf{S}_{d-} + \mathbf{S}_{d+})$, $\mathbf{e}_d$ the mean edge of
+direction $d$ and $\mathbf{S}_{d\mp}$ the area vectors (half the cross product of the diagonals) of its two faces: the
+same exact number as the sum over the triangles above, on every cell, computed on the nodes taken relative to the first
+one ($N_1$), so that its terms have the size of the cell and not of its coordinates. The differences $N_k - N_1$ are
+stored in a `volatile` array and read back, so that a compiler allowed to reassociate cannot bring the coordinates
+back into the sums. `Morph_Cell_Volume_Signed` is therefore not a `pure` function, and neither are
+`Morph_Metric_Tensor`, `Morph_Block_Orientation` and `Morph_GCL_Volume_Gap`, which call it.
+
+The volume is **signed**: positive for a right-handed cell, negative for a left-handed one. A block takes the sign of
+its first cell, `geom%orient` ($+1$ right-handed, $-1$ left-handed), set by `Morph_Init` and kept by every
+`Morph_Update`: a cell is valid when its volume and the determinant of its metric matrix both have the block's sign,
+and `geom%vol` holds the volume times that sign, positive on every valid cell. A block numbered left-handed throughout
+is therefore accepted, with the same stored volumes as its mirror image; a cell turned against its block, or one whose
+volume and determinant disagree, is refused (`MORPH_ERR_NEGVOL`, "cell turned against its block", with the first such
+cell in $k$, $j$, $i$ order). Since the sign is the first cell's, a block whose first cell is the inverted one takes
+the other sign, and the report names the first cell that disagrees with it: the block is refused all the same. A cell
+whose volume or determinant is not finite (an infinity or a NaN, read from its bits) is refused before the rule, with
+the same status and a message of its own, "cell volume or determinant not finite": the rule's two comparisons, both
+false for a NaN, would refuse a NaN only through their form, and would accept an infinity of the block's sign. The
+face normals take the same sign ([Face normals and areas](#face-normals-and-areas)).
+The volume is exact for trilinear hexahedra, it is the volume the solver uses, and it is the volume that telescopes
+against the swept volumes of the [Geometric Conservation Law](gcl.md): one volume, one definition.
 
 !!! note "The volume FUSS had"
     FUSS's original formula summed five tetrahedra, taking the absolute value of each. It was exact only for cells
     with planar faces: for a unit cell with one corner displaced by $d$ it returned $1 + d/3$ instead of the
     trilinear $1 + d/4$, an error of 0.8 % at $d = 0.1$, systematic wherever the mesh is warped. Being unsigned it
-    reported a positive volume for a tangled cell, and it could not telescope against signed swept volumes. The
-    signed volume removes the three problems at once. It changes the results on any mesh whose faces are not planar,
-    so FUSS's baseline was regenerated when it landed, as a correction. `Morph_GCL_Volume_Gap` compares the two
-    formulas, as a diagnostic.
+    reported a positive volume for a tangled cell, and it could not telescope against signed swept volumes. FUSS's
+    kernel computes the exact trilinear volume with the grouped expression above, which MORPH uses;
+    `Morph_GCL_Volume_Gap` compares the signed volume with any other formula, as a diagnostic.
 
 ## The metric tensor and the cell lengths
 
@@ -90,17 +109,22 @@ A\,\hat{\mathbf{n}} = \tfrac{1}{2}\,\mathbf{d}_1 \times \mathbf{d}_2,
 \mathbf{d}_2 = \mathbf{x}_{i,j-1,k} - \mathbf{x}_{i,j,k-1},
 $$
 
-and likewise in $j$ and $k$. The sign is fixed once per block and direction, from the first cell, so that every
-normal points along increasing index. A face of zero area (the collapsed faces of a 2-D mesh) gets a zero normal: the
+and likewise in $j$ and $k$, times the block's orientation `geom%orient`. The vector $\tfrac{1}{2}\mathbf{d}_1 \times
+\mathbf{d}_2$ is the face's area vector in the orientation of the cell numbering, the orientation in which the cell
+volume is integrated ([The signed volume](#the-signed-volume)): the volume's sign is the sign that turns it outward. So
+every normal points along increasing index on every cell of a valid block, right- or left-handed, with no test on the
+shape of a cell: a strongly distorted first cell, or one with a face of zero area, orients its block as any other.
+A face of zero area (the collapsed faces of a 2-D mesh) gets a zero normal: the
 test of the area comes before the division, so no IEEE divide-by-zero is raised, which a build that traps them
 (`-ffpe-trap`) would stop on.
 
 | Array | Index range | Content |
 |-------|-------------|---------|
-| `geom%vol`, `geom%vol_old` | `(0:Ni+1, 0:Nj+1, 0:Nk+1)` | Signed volume, now and at the start of the step |
+| `geom%vol`, `geom%vol_old` | `(0:Ni+1, 0:Nj+1, 0:Nk+1)` | Signed volume times the block's sign (positive on a valid cell), now and at the start of the step |
 | `geom%M`, `geom%dl` | `(0:Ni+1, 0:Nj+1, 0:Nk+1)` | Metric tensor, cell lengths |
 | `geom%dir(1)%f` | `(0:Ni, 1:Nj, 1:Nk)` | Normals and areas of the $i$ interfaces (likewise $j$, $k$) |
-| `geom%dV_swept` | `(6, 1:Ni, 1:Nj, 1:Nk)` | Volume swept by each face of each cell in the step ([GCL](gcl.md)) |
+| `geom%dV_swept` | `(6, 1:Ni, 1:Nj, 1:Nk)` | Volume swept by each face of each cell in the step, times the block's sign ([GCL](gcl.md)) |
+| `geom%orient` | scalar | The block's sign: $+1$ right-handed, $-1$ left-handed (`Morph_Init`) |
 
 The cell arrays carry one ghost layer, as FUSS's do, but MORPH fills the cells `1..N` only: the ghost-cell metrics
 need the block connectivity, which belongs to the solver (in FUSS, `BC_Connect_Metrics`, `BC_Symmetry_Metrics` and
@@ -118,13 +142,16 @@ writing them into the solver's globals.
 ## Differences from FUSS's kernels
 
 The kernels were moved from FUSS's `Lib_Metrics.f90` (`Compute_Metric_Tensor`, `Compute_Norm_Area`,
-`Check_Mesh_Type`) with three deliberate differences:
+`Check_Mesh_Type`) with four deliberate differences:
 
 1. failures return a `morph_status_t` instead of calling `stop` (the originals aborted on a singular metric tensor
    and on a non-positive volume);
 2. the test of a zero area comes before the division by it (the original divided first and overwrote the result:
    the same numbers, but a spurious divide-by-zero);
-3. the cell volume is signed and exact.
+3. the cell volume is signed and exact, and a block has an orientation ([The signed volume](#the-signed-volume));
+4. the face normals take the block's orientation, not the sign of a test on the first cell's face centroids, which
+   reverses every normal of a direction when that cell is valid but strongly distorted, and is not mirrored when one
+   of the cell's faces has zero area ([Face normals and areas](#face-normals-and-areas)).
 
 See also: [Geometric Conservation Law](gcl.md), [Mesh Quality](quality.md), and the tests in
 [Geometry and GCL](../../vv/geometry.md).

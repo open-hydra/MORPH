@@ -9,7 +9,7 @@
 module Morph_Block_m
   use iso_fortran_env, only: I4 => int32, R8 => real64
   use Morph_Types_m
-  use Morph_Metrics,  only: Morph_Metrics_Block
+  use Morph_Metrics,  only: Morph_Metrics_Block, Morph_Block_Orientation
   use Morph_GCL,      only: Morph_Swept_Volumes_Cell
   use Morph_Quality,  only: Morph_Quality_Check
   use Morph_Motion_m, only: morph_motion_t
@@ -23,7 +23,9 @@ contains
 
   !> Build the geometry for a mesh that is not moving yet. Call once at setup.
   !> Leaves vol_old == vol and dV_swept == 0, so a GCL residual taken straight
-  !> after Morph_Init is exactly zero.
+  !> after Morph_Init is exactly zero. The block's sign is taken from its first
+  !> cell, so when that cell is the inverted one the report names the first cell
+  !> that disagrees with it (the block is refused all the same).
   subroutine Morph_Init ( node, dim, geom, status )
     type(morph_vec3_t),   intent(in)    :: node(0:,0:,0:)
     integer(I4),          intent(in)    :: dim(3)
@@ -32,6 +34,8 @@ contains
 
     call status%clear()
 
+    ! The block's orientation, from its first cell; Morph_Update keeps it (morph_geom_t)
+    geom%orient = Morph_Block_Orientation ( node )
     call Morph_Metrics_Block ( node, dim, geom, status )
 
     geom%vol_old  = geom%vol
@@ -83,7 +87,7 @@ contains
 
     ! Validity. Reported, never fatal here -- the caller decides.
     if ( status%ok() ) then
-      call Morph_Quality_Check ( node, dim, min_vol, min_jac, status )
+      call Morph_Quality_Check ( node, dim, min_vol, min_jac, status, geom%orient )
     endif
 
   end subroutine Morph_Update
@@ -122,6 +126,7 @@ contains
         geom%dV_swept(1:6,i,j,k) = 0.0_R8
       else
         call Morph_Swept_Volumes_Cell ( xo, xn, dV )
+        dV = geom%orient * dV                              ! the block's sign: > 0 outward from the cell (exact)
         geom%dV_swept(1:6,i,j,k) = dV
       endif
     enddo; enddo; enddo

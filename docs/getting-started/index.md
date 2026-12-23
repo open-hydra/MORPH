@@ -45,7 +45,7 @@ solver needs, and it advances those nodes under a motion law. It knows nothing o
 - It **moves the nodes** of each block under a motion law: `static`, `translation`, `prescribed`, `nodeshift` (one
   face recedes, the nodes behind it follow their grid line or an elliptic smoothing), or `given` (the positions are
   decided by the caller).
-- It **rebuilds the geometry** of every cell: the signed volume (divergence theorem, four triangles per face), the
+- It **rebuilds the geometry** of every cell: the signed volume (the exact volume of the trilinear cell), the
   metric tensor, the face normals and areas, and the cell lengths `dl`.
 - It returns the **volume each face swept** during the step, and the residual of the discrete geometric conservation
   law (GCL), which is round-off, about $10^{-16}$ relative.

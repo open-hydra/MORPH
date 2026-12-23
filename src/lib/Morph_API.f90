@@ -11,6 +11,11 @@
 !>   call Morph_Update ( node, node_old, dim, t, dt, law, geom, status )   ! each step
 !>   call Morph_GCL_Residual ( geom, dim, r_abs, r_rel )        ! assert r_rel ~ 1e-15
 !>
+!> After a failed status the geometry and the nodes are those of the refused step:
+!> nothing is restored, geom, node and node_old are left as the refused step made
+!> them, and geom may hold NaN. To retry, the caller restores its nodes and calls
+!> Morph_Init again.
+!>
 !> Or, to let MORPH hold the mesh (morph_domain_t) and run it, one call: the
 !> law installed, every step taken and checked, each one shown to the caller's
 !> observer (src/lib/run/Morph_Run.f90):

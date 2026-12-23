@@ -76,5 +76,8 @@ message and exit status 1, everything ORION would stop on:
 | `cannot create the directory of <file>` | The output directory cannot be made |
 | `writing <file> failed (ORION error <n>)` | ORION could not write the file |
 
-At the start the library checks every cell: a cell whose signed volume is not positive (inverted) or whose metric
-tensor is singular stops the set-up with exit status 2 ([Run a Case](run-a-case.md)).
+At the start the library checks every cell: a cell whose signed volume or metric determinant has the sign opposite
+to its block's (a cell turned over), or is not finite, or whose metric tensor is singular, stops the set-up with exit
+status 2 ([Run a Case](run-a-case.md)). A block takes the sign of its first cell: a block numbered left-handed
+throughout is accepted and gives the same geometry as its mirror image; when the first cell is the inverted one, the
+report names the first cell that disagrees with it.
