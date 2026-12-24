@@ -11,7 +11,7 @@ event stops it.
 ## A call
 
 ```fortran
-call Morph_Regression_Advance ( reg, disp, exch, events, fraction, status )
+call Morph_Regression_Advance ( reg, disp, exch, events, fraction, status, material_at )
 ```
 
 | Argument | | |
@@ -22,6 +22,7 @@ call Morph_Regression_Advance ( reg, disp, exch, events, fraction, status )
 | `events` | inout | the list of events: those of the call are added after the ones it holds |
 | `fraction` | out | the part of `disp` the call applied, between 0 and 1 |
 | `status` | out | `MORPH_OK`, or why the call was refused or failed |
+| `material_at` | in, optional | the caller's function that gives the material at a point, as the start takes it; needed by a call whose first sub-step is of the start ([A sub-step of the start](#a-sub-step-of-the-start)) |
 
 Let $d_\max$ be the largest displacement asked. With $d_\max = 0$ nothing moves and the fraction is 1. Otherwise the
 call makes
@@ -76,7 +77,36 @@ $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `
     (`Morph_LS_Checks_Spans`) and the events of the touches and of the ends (`Morph_LS_Checks_Events`).
 11. **The sums** of the regression ([What the regression keeps](#what-the-regression-keeps)).
 
-The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step.
+The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step that is not of the
+start.
+
+### A sub-step of the start
+
+A regression started with a start's stroke $t_0 > 0$ ([Regression Start](start.md)) begins with sub-steps of the
+start. Sub-step $k$ is one while the start's fields are there and the largest accumulated displacement at its end,
+$\max_s D_s$, is within $t_0$ (equal to it included). In it steps 2 to 7 give way to the start's field
+([Inert Bodies and Start-Up](startup.md)):
+
+- $\phi = \phi_0 + D_n$ at every node (`Morph_LS_Startup_Field`), with the $D$ of the end of the sub-step on the
+  segments of the initial front (segment $s$ of `front0` is wall segment $s$), their slopes
+  (`Morph_LS_Velocity_Slopes`) and the materials of the wall. A rank that refuses the field is taken by all;
+- the fluid: `Morph_LS_Checks_Fluid` on the $\psi$ of step 1 and $\psi$ now;
+- no step, no band and no reinitialisation: the band of the start covers $M h + t_0$ from the initial front.
+  `nreinit`, `nfall` and `e_last` stay as they are, and `nfell` adds the fallbacks of the field.
+
+Steps 8 to 11 follow as in any sub-step, but for the field the wall nodes read. At their places they take the
+start's field itself and its gradient (`Morph_LS_Startup_Point`, with the material that `material_at` gives at the
+point), not the bicubic of its values at the grid's nodes: the gather carries the field to them
+([Fill of New Blocks](fill.md)). The nodes are then on the zero level of the start's field to the rounding, wherever
+the grid's nodes fall: where the wall moves by one displacement, at that distance from the initial wall.
+
+The first sub-step that ends beyond $t_0$ is an ordinary one, from the $\phi$ of the start. It frees the start's
+fields, and no sub-step of the start follows it: $D$ only grows. From there on the nodes read the bicubic of the
+grid's values ([Regression Sub-Steps](../../vv/regression/substep.md) measures the difference on a round port). A
+call whose first sub-step is of the start needs `material_at`; one that begins beyond $t_0$ does not.
+
+`t0` is read at every call, as the other parameters. The band of the start was made for the $t_0$ given to it: a
+larger one set later may take the front to the edge of the band, where the contour refuses.
 
 ### The speed on the front
 
@@ -124,7 +154,7 @@ nodes; the difference does not accumulate.
 | `reinit_iters` | 4 | the iterations of a reinitialisation; $4\,\texttt{reinit\_iters} \le M - 2$ |
 | `reinit_beta` | 0.5 | its $\beta$ |
 | `axisym` | false | the volumes in the meridian plane $(x, r)$, about the axis $r = 0$ |
-| `t0` | 0 | [m] the start's stroke; a call is refused while it is above 0 |
+| `t0` | 0 | [m] the start's stroke: the sub-steps are of the start while the largest accumulated displacement is within it |
 
 The defaults of `M` and `m_off` are those of the start: a caller sets `m_off`, and with 4 iterations of the
 reinitialisation an `M` of at least 18. The bound on `reinit_iters` keeps the reinitialisation, whose every iteration
@@ -140,6 +170,7 @@ Beside the fields and the wall nodes, each sub-step updates in `reg`:
 | `vol_fluid`, `vol_swept` | the volume the fluid gained and the volume the burning sides swept, since the start |
 | `nsub`, `nreinit` | the sub-steps made, and those that reinitialised |
 | `nfall` | the nodes the band's fill gave by its fallback |
+| `nfell` | the nodes the start's field gave by its fallback, in the sub-steps of the start |
 | `nback` | the nodes that went back from fluid to solid |
 | `e_last` | the eikonal error $E$ of the last sub-step |
 | `cnt` | what fired in the wall nodes' steps (`morph_ls_nodes_count_t`) |
@@ -172,17 +203,18 @@ The contract that all the level-set modules share is on the [Surface Regression]
 | a `reinit_thr` that is a NaN | `MORPH_ERR_INPUT` |
 | $4\,\texttt{reinit\_iters} > M - 2$ | `MORPH_ERR_INPUT` |
 | an open chain of wall nodes with neither a casing nor a plane for its ends | `MORPH_ERR_INPUT` |
-| a start's stroke `t0` above 0 | `MORPH_ERR_INPUT` |
+| a start's stroke `t0` negative or not finite | `MORPH_ERR_INPUT` |
 | more sub-steps than half the largest integer | `MORPH_ERR_INPUT` |
+| `material_at` not given, where the first sub-step of the call is of the start | `MORPH_ERR_INPUT` |
 | ranks that ask different largest displacements | `MORPH_ERR_INPUT` |
 | an exchange that fails | its status |
 
 - **A failure in a sub-step.** A status that is not `MORPH_OK` from a piece of a sub-step returns at once: an exchange
   that fails, a zero level at the edge of the band or none left, a block just activated beyond an open end of the
-  casing, a wall node within 3 nodes of the grid's edge. The fraction is the part the sub-steps before it applied.
-  Once the step of that sub-step has changed $\phi$ the regression is left not ready, its fields those of a sub-step
-  half done: the caller frees it, and a further call is refused. A failure before the step (the first front of a call)
-  leaves it ready and untouched.
+  casing, a wall node within 3 nodes of the grid's edge, a start's field refused. The fraction is the part the
+  sub-steps before it applied. Once the step of that sub-step, or the start's field, has changed $\phi$ the regression
+  is left not ready, its fields those of a sub-step half done: the caller frees it, and a further call is refused. A
+  failure before that (the first front of a call) leaves it ready and untouched.
 
 ## Public routines
 

@@ -57,8 +57,29 @@
 !>     steps 5, 7 and 10: their balance is read on the whole, never on one
 !>     sub-step), nsub, nreinit, nfall (the band's fallbacks), nback, e_last
 !>     (the E of step 7), cnt (what fired in the nodes' steps).
-!> The fields of the start alone (phi0, cps, cpt, nmat) are freed at the
-!> first sub-step.
+!>
+!> A SUB-STEP OF THE START. While the start's fields are there and the
+!> largest D at the end of the sub-step is within the start's stroke t0
+!> (never with t0 = 0: a sub-step moves some segment), steps 2 to 7 give
+!> way to the start's field: phi = phi0 + Dn
+!> (Morph_LS_Startup_Field) with the D of the end of the sub-step on the
+!> segments of the initial front (segment s of front0 is wall segment s),
+!> their slopes (Morph_LS_Velocity_Slopes) and the materials of the wall;
+!> then the fluid, Morph_LS_Checks_Fluid on the psi of step 1 and psi now.
+!> No step, no band (the start's band covers M h + t0), no
+!> reinitialisation: nreinit, nfall and e_last stay, and nfell adds the
+!> fallbacks of the field, summed over the ranks. Steps 8 to 11 follow as
+!> above, but that the wall nodes read the field itself at their places,
+!> Morph_LS_Startup_Point with the material that material_at gives there,
+!> and not the bicubic of its nodes (the gather carries it: Morph_LS_Fill's
+!> exact): they are on the zero level of the start's field to the
+!> rounding, wherever the grid's nodes fall. The first sub-step that ends
+!> beyond t0 is a sub-step as above, from the phi of the start; it frees
+!> the fields of the start alone (phi0, cps, cpt, nmat), and no sub-step of
+!> the start follows it (D only grows, and the fields are gone). t0 is read
+!> at every call, as the other parameters; the start's band was made for
+!> the t0 given at the start: a larger one may take the front to the
+!> band's edge, where Morph_LS_Contour refuses.
 !>
 !> THE SPEED ON THE FRONT. Side sd of the chains of wall nodes, in chain
 !> order (an open chain node k to k+1, a closed one also its last to its
@@ -86,8 +107,9 @@
 !> not finite and positive, a reinit_thr that is a NaN, 4 reinit_iters >
 !> M - 2 (the reinitialisation would reach the nodes within 2 h of the front
 !> from the edge of the band), an open chain without casing and planes, a
-!> start's stroke t0 > 0 (no rule yet for the sub-steps of the start)
-!> (MORPH_ERR_INPUT). A status that is not MORPH_OK from a sub-step (an
+!> start's stroke t0 negative or not finite, material_at not given where
+!> the call's first sub-step is of the start (MORPH_ERR_INPUT). A status
+!> that is not MORPH_OK from a sub-step (an
 !> exchange that fails, the zero level at the edge of the band or none left,
 !> a block just activated beyond an open end of the casing, a wall node
 !> within 3 nodes of the grid's edge) leaves the regression not ready once
@@ -105,41 +127,70 @@ module Morph_Regression_Substep
   use Morph_AABB,        only: morph_aabb_t, Morph_AABB_Build, Morph_AABB_Nearest
   use Morph_LS_Velocity, only: Morph_LS_Velocity_Slopes, Morph_LS_Velocity_Extend
   use Morph_LS_Band,     only: Morph_LS_Band_Follow
-  use Morph_LS_Fill,     only: morph_ls_fill_gather_t, Morph_LS_Fill_Gather
+  use Morph_LS_Fill,     only: morph_ls_fill_gather_t, morph_ls_field_t, Morph_LS_Fill_Gather
   use Morph_LS_Reinit,   only: Morph_LS_Reinit_If_Needed_Grid
   use Morph_LS_Inert,    only: Morph_LS_Inert_Value, Morph_LS_Inert_Unit, Morph_LS_Psi
+  use Morph_LS_Startup,  only: Morph_LS_Startup_Field, Morph_LS_Startup_Point
   use Morph_LS_Nodes,    only: Morph_LS_Nodes_Step
   use Morph_LS_Checks,   only: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, &
                                Morph_LS_Checks_Events
-  use Morph_Regression,  only: morph_regression_t, MORPH_FACE_BURNING
+  use Morph_Regression,  only: morph_regression_t, morph_material_at_i, MORPH_FACE_BURNING
 
   implicit none
   private
 
   public :: Morph_Regression_Advance
 
+  !> The start's field at a point (Morph_LS_Startup_Point) for the wall
+  !> nodes of a sub-step of the start: the fronts and trees of the
+  !> regression, the D of the end of the sub-step with its slopes, the
+  !> materials of the wall and the caller's material function.
+  type, extends(morph_ls_field_t) :: start_field_t
+    type(morph_ls_front_t), pointer :: front0 => null(), frontE => null()
+    type(morph_aabb_t),     pointer :: tree0 => null(), treeE => null()
+    integer(I4),            pointer :: smat(:) => null()
+    real(R8), allocatable :: dval(:), dg(:)
+    procedure(morph_material_at_i), pointer, nopass :: mat => null()
+  contains
+    procedure :: at => start_field_at
+  end type start_field_t
+
 contains
+
+  !> The start's field and its gradient at (px, py).
+  pure subroutine start_field_at ( this, px, py, v, gx, gy )
+    class(start_field_t), intent(in)  :: this
+    real(R8),             intent(in)  :: px, py
+    real(R8),             intent(out) :: v, gx, gy
+    call Morph_LS_Startup_Point ( this%frontE, this%treeE, this%front0, this%tree0, this%dval, this%dg, this%smat, &
+                                  this%mat ( px, py ), px, py, v, gx, gy )
+  end subroutine start_field_at
+
 
   !> One call (module header): the regression moved by disp(ns), the events
   !> appended to events, fraction the part of disp applied. A collective.
-  subroutine Morph_Regression_Advance ( reg, disp, exch, events, fraction, status )
-    type(morph_regression_t), intent(inout) :: reg
+  !> material_at, as given to the start: the material at a point, for the
+  !> sub-steps of the start.
+  subroutine Morph_Regression_Advance ( reg, disp, exch, events, fraction, status, material_at )
+    type(morph_regression_t), intent(inout), target :: reg
     real(R8),                 intent(in)    :: disp(:)
     class(morph_exchange_t),  intent(inout) :: exch
     type(morph_event_list_t), intent(inout) :: events
     real(R8),                 intent(out)   :: fraction
     type(morph_status_t),     intent(out)   :: status
+    procedure(morph_material_at_i), optional :: material_at
     type(morph_ls_front_t)       :: front
     type(morph_aabb_t)           :: tree
     type(morph_ls_fill_gather_t) :: gath
     type(morph_status_t)         :: st
+    type(start_field_t), target  :: sfield
     real(R8),    allocatable :: got(:), d0(:), val(:), g(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:)
     real(R8),    allocatable :: xp(:,:), dside(:)
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burning(:)
-    integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0
+    integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0, nfell
     real(R8)    :: dmax, q, dt, fk, ds, m_on, eik, dvol, swept, stroke, lo, hi
-    logical     :: ok, have, done, halt, touched
+    logical     :: ok, have, done, halt, touched, start, instart
     character(len=MORPH_MSGLEN) :: msg
 
     call status%clear()
@@ -191,16 +242,21 @@ contains
     else if ( .not. reg%has_casing .and. size(reg%plane_p,2) == 0 .and. .not. all( reg%nodes%closed ) ) then
       code = MORPH_ERR_INPUT
       msg  = 'regression advance: an open chain needs the casing or a plane for its ends'
-    else if ( reg%par%t0 > 0.0_R8 ) then
+    else if ( .not. ( reg%par%t0 >= 0.0_R8 .and. reg%par%t0 <= huge(1.0_R8) ) ) then
       code = MORPH_ERR_INPUT
       write(msg,'(A,ES10.3,A)') 'regression advance: the start''s stroke t0 is ', reg%par%t0, &
-            ' (no rule yet for the sub-steps of the start)'
+            ' (finite and >= 0)'
     else
       dmax = maxval(disp)
       q    = dmax/(reg%par%ds_sub*reg%grid%h)
       if ( .not. ( q <= 0.5_R8*real(huge(1_I4), R8) ) ) then
         code = MORPH_ERR_INPUT
         write(msg,'(A,ES10.3,A)') 'regression advance: ', q, ' sub-steps asked (the displacement over ds_sub h)'
+      else if ( dmax > 0.0_R8 .and. allocated(reg%phi0) .and. .not. present(material_at) ) then
+        if ( maxval( reg%D + disp*(real(1, R8)/real(max( 1, ceiling(q) ), R8)) ) <= reg%par%t0 ) then
+          code = MORPH_ERR_INPUT
+          msg  = 'regression advance: the first sub-step is of the start, and material_at is not given'
+        endif
       endif
     endif
     call Morph_LS_Share_Verdict ( exch, 'regression advance', code, msg, [ dmax ], got, status, ok )
@@ -222,9 +278,88 @@ contains
     burning = reg%face_kind(reg%cseg) == MORPH_FACE_BURNING
     dside   = disp(reg%cseg)*dt
     have    = .false.
+    start   = allocated(reg%phi0)
+    if ( start ) then
+      sfield%front0 => reg%front0
+      sfield%frontE => reg%frontE
+      sfield%tree0  => reg%tree0
+      sfield%treeE  => reg%treeE
+      sfield%smat   => reg%face_mat
+      if ( present(material_at) ) sfield%mat => material_at
+    endif
     do k = 1, n
       touched = .false.
       psi0 = Morph_LS_Psi ( reg%phi, reg%phiP0, reg%phiI )              ! 1
+      instart = .false.
+      if ( start ) instart = maxval( d0 + disp*(real(k, R8)/real(n, R8)) ) <= reg%par%t0
+      nfell = 0
+      if ( instart ) then
+        call start_field ()                                             ! the start's field in place of 2 to 7
+      else
+        call evolve ()                                                  ! 2 to 7
+      endif
+      if ( .not. status%ok() ) return
+      call Morph_LS_Contour ( reg%grid, exch, reg%phi, front, st )      ! 8
+      if ( failed () ) return
+      call Morph_AABB_Build ( tree, front, st )
+      call Morph_LS_Fill_Gather ( reg%grid, exch, reg%phi, gath, st )
+      if ( failed () ) return
+      have = .true.
+      if ( instart ) gath%exact => sfield
+      xp   = reg%nodes%x                                                ! 9
+      alp  = reg%nodes%alive
+      if ( reg%has_casing ) then
+        call Morph_LS_Nodes_Step ( reg%nodes, gath, front, tree, ds, .true., reg%cnt, st, casing=reg%casing, &
+                                   plane_p=reg%plane_p, plane_n=reg%plane_n, plane_mirror=reg%plane_mirror, &
+                                   hold=reg%hold )
+      else
+        call Morph_LS_Nodes_Step ( reg%nodes, gath, front, tree, ds, .true., reg%cnt, st, &
+                                   plane_p=reg%plane_p, plane_n=reg%plane_n, plane_mirror=reg%plane_mirror, &
+                                   hold=reg%hold )
+      endif
+      if ( failed () ) return
+      do a = 1, 2
+        lo = reg%grid%x0(a) + 3.0_R8*reg%grid%h
+        hi = reg%grid%x0(a) + real(reg%grid%nblk(a)*reg%grid%nbn - 4, R8)*reg%grid%h
+        if ( .not. all( lo <= reg%nodes%x(a,:) .and. reg%nodes%x(a,:) <= hi ) ) &
+          call st%fail ( MORPH_ERR_INPUT, 'regression advance: a wall node within 3 nodes of the grid''s edge or beyond' )
+      enddo
+      if ( failed () ) return
+      call Morph_LS_Checks_Swept ( xp, reg%nodes%x, reg%nodes%first, reg%nodes%closed, burning, dside, &            ! 10
+                                   reg%par%axisym, swept, st )
+      if ( failed () ) return
+      fk     = real(k, R8)/real(n, R8)
+      reg%D  = d0 + disp*fk
+      stroke = maxval(reg%D)
+      ne0    = events%n
+      call Morph_LS_Checks_Spans ( reg%nodes%x, reg%x_ref, reg%nodes%first, reg%nodes%closed, reg%nodes%anchor, &
+                                   reg%hold, stroke, events, st )
+      if ( failed () ) return
+      do e = ne0 + 1, events%n
+        events%ev(e)%face = reg%cseg(events%ev(e)%face)
+      enddo
+      call Morph_LS_Checks_Events ( ntouch, ngone, alp, reg%nodes%alive, reg%end_face, stroke, events, st )
+      if ( failed () ) return
+      reg%vol_fluid = reg%vol_fluid + dvol                              ! 11
+      reg%vol_swept = reg%vol_swept + swept
+      reg%nsub      = reg%nsub + 1
+      reg%nfall     = reg%nfall + nfall
+      reg%nback     = reg%nback + nback
+      reg%nfell     = reg%nfell + nfell
+      if ( done ) reg%nreinit = reg%nreinit + 1
+      reg%e_last    = eik
+      fraction      = fk
+      halt = .false.
+      do e = ne0 + 1, events%n
+        if ( events%ev(e)%stops ) halt = .true.
+      enddo
+      if ( halt ) exit
+    enddo
+
+  contains
+
+    !> Steps 2 to 7 of a sub-step (module header).
+    subroutine evolve ()
       if ( .not. have ) then                                            ! 2
         call Morph_LS_Contour ( reg%grid, exch, reg%phi, front, st )
         if ( failed () ) return
@@ -273,62 +408,34 @@ contains
         call fluid ()
         if ( failed () ) return
       endif
-      call Morph_LS_Contour ( reg%grid, exch, reg%phi, front, st )      ! 8
-      if ( failed () ) return
-      call Morph_AABB_Build ( tree, front, st )
-      call Morph_LS_Fill_Gather ( reg%grid, exch, reg%phi, gath, st )
-      if ( failed () ) return
-      have = .true.
-      xp   = reg%nodes%x                                                ! 9
-      alp  = reg%nodes%alive
-      if ( reg%has_casing ) then
-        call Morph_LS_Nodes_Step ( reg%nodes, gath, front, tree, ds, .true., reg%cnt, st, casing=reg%casing, &
-                                   plane_p=reg%plane_p, plane_n=reg%plane_n, plane_mirror=reg%plane_mirror, &
-                                   hold=reg%hold )
-      else
-        call Morph_LS_Nodes_Step ( reg%nodes, gath, front, tree, ds, .true., reg%cnt, st, &
-                                   plane_p=reg%plane_p, plane_n=reg%plane_n, plane_mirror=reg%plane_mirror, &
-                                   hold=reg%hold )
-      endif
-      if ( failed () ) return
-      do a = 1, 2
-        lo = reg%grid%x0(a) + 3.0_R8*reg%grid%h
-        hi = reg%grid%x0(a) + real(reg%grid%nblk(a)*reg%grid%nbn - 4, R8)*reg%grid%h
-        if ( .not. all( lo <= reg%nodes%x(a,:) .and. reg%nodes%x(a,:) <= hi ) ) &
-          call st%fail ( MORPH_ERR_INPUT, 'regression advance: a wall node within 3 nodes of the grid''s edge or beyond' )
-      enddo
-      if ( failed () ) return
-      call Morph_LS_Checks_Swept ( xp, reg%nodes%x, reg%nodes%first, reg%nodes%closed, burning, dside, &            ! 10
-                                   reg%par%axisym, swept, st )
-      if ( failed () ) return
-      fk     = real(k, R8)/real(n, R8)
-      reg%D  = d0 + disp*fk
-      stroke = maxval(reg%D)
-      ne0    = events%n
-      call Morph_LS_Checks_Spans ( reg%nodes%x, reg%x_ref, reg%nodes%first, reg%nodes%closed, reg%nodes%anchor, &
-                                   reg%hold, stroke, events, st )
-      if ( failed () ) return
-      do e = ne0 + 1, events%n
-        events%ev(e)%face = reg%cseg(events%ev(e)%face)
-      enddo
-      call Morph_LS_Checks_Events ( ntouch, ngone, alp, reg%nodes%alive, reg%end_face, stroke, events, st )
-      if ( failed () ) return
-      reg%vol_fluid = reg%vol_fluid + dvol                              ! 11
-      reg%vol_swept = reg%vol_swept + swept
-      reg%nsub      = reg%nsub + 1
-      reg%nfall     = reg%nfall + nfall
-      reg%nback     = reg%nback + nback
-      if ( done ) reg%nreinit = reg%nreinit + 1
-      reg%e_last    = eik
-      fraction      = fk
-      halt = .false.
-      do e = ne0 + 1, events%n
-        if ( events%ev(e)%stops ) halt = .true.
-      enddo
-      if ( halt ) exit
-    enddo
+    end subroutine evolve
 
-  contains
+    !> A sub-step of the start in place of steps 2 to 7 (module header): the
+    !> start's field with the D of the end of the sub-step, and its fluid.
+    subroutine start_field ()
+      sfield%dval = d0 + disp*(real(k, R8)/real(n, R8))
+      sfield%dg   = sfield%dval
+      call Morph_LS_Velocity_Slopes ( reg%front0, sfield%dval, sfield%dg, st )
+      if ( failed () ) return
+      touched = .true.
+      call Morph_LS_Startup_Field ( reg%grid, reg%front0, sfield%dval, sfield%dg, reg%face_mat, reg%cps, reg%cpt, &
+                                    reg%nmat, reg%phi0, reg%phi, nfell, st )
+      code = st%code
+      msg  = st%message
+      call Morph_LS_Share_Verdict ( exch, 'regression advance, start field', code, msg, [ real(nfell, R8) ], got, st, ok )
+      if ( failed () ) return
+      nfell  = nint( sum( got(2::2) ), I4 )
+      nfall  = 0
+      done   = .false.
+      eik    = reg%e_last
+      ntouch = 0
+      ngone  = 0
+      nback  = 0
+      dvol   = 0.0_R8
+      psi1   = Morph_LS_Psi ( reg%phi, reg%phiP0, reg%phiI )
+      call fluid ()
+      if ( failed () ) return
+    end subroutine start_field
 
     !> True when the last call failed: its status returned, and the
     !> regression not ready once the sub-step has changed it.

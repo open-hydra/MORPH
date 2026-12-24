@@ -9,9 +9,8 @@ give the mesh its new boundary.
 
 !!! warning "The loop after the start"
     The library holds the pieces of the regression, each tested on its own, its start (`Morph_Regression_Init`) and
-    the sub-steps that chain the pieces (`Morph_Regression_Advance`). Not written yet: the sub-steps of the start's
-    stroke (a start with `t0` above 0 is refused by the sub-steps), the state for a restart, and the law that moves
-    the interior nodes of the mesh with the wall.
+    the sub-steps that chain the pieces (`Morph_Regression_Advance`), through the start's stroke and after it. Not
+    written yet: the state for a restart, and the law that moves the interior nodes of the mesh with the wall.
 
 ## The fields
 

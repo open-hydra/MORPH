@@ -42,6 +42,10 @@ that is not gathered, far from the zero level, $\phi$ takes the signed distance 
 the tree built from it: $\phi$ only grows at a fixed point, so its sign there is the front's). That value serves only
 to tell inert nodes.
 
+Where the gather carries a field given at any point (its `exact`, [Fill of New Blocks](fill.md)), the nodes read that
+field and its gradient at their places in place of the bicubic, and no node is missing: the sub-steps of the start
+give them the start's field so ([Regression Sub-Steps](substep.md)).
+
 ## The start
 
 `Morph_LS_Nodes_Init` takes the places `x(2, nn)`, the chains (`first(nch + 1)`, `closed(nch)`), the anchor

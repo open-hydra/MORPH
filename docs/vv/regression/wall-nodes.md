@@ -201,13 +201,17 @@ chain's start taken without the chain's length, after which the resampling write
 write hits depends on the build and on where the output goes.
 
 The 6 changes that drop a variable from a loop's private list or remove a reduction were each run 20 times at 8
-threads. 3 are among the 479 caught, in these runs of 20 over 3 rounds:
+threads. 3 are among the 479 caught, in these runs of 20 over 4 rounds:
 
-| Change | Rounds 1 to 3: runs of 20 that fail |
+| Change | Rounds 1 to 4: runs of 20 that fail |
 |---|---|
-| the capped flag shared | 10, 18, 19 |
-| the first loop's counts not reduced | 20, 20, 20 |
-| the lost flag shared | 20, 20, 20 |
+| the capped flag shared | 10, 18, 19, 20 |
+| the first loop's counts not reduced | 20, 20, 20, 20 |
+| the lost flag shared | 20, 20, 20, 20 |
+
+Where the gather carries a field given at any point (the sub-steps of the start), the module reads it in place of
+the bicubic. The two programs of this page give none: the 5 deliberate changes of those lines are in the list of the
+sub-steps' program, where each fails a check ([Regression Sub-Steps](substep.md#strength-of-the-test)).
 
 Two other programs of the suite reach the module. With its four public routines made to stop at their first
 statement, 95 of the suite's 108 tests and the guards of the other pieces still pass: they call none of them, and no change
@@ -219,17 +223,17 @@ stop itself. Each of the 71 passes the two programs of this page and the start's
 unchanged module; the three sharing changes among them were also run 20 times at 8 threads with each of the three, and failed no run.
 
 The sub-steps' program, which takes the wall nodes through whole regressions, catches 4 of the 71. Each was run 20 times at 8
-threads, over 4 rounds:
+threads, over 6 rounds, the first 5 on the program as it was before the sub-steps of the start:
 
-| Change | Rounds 1 to 4: runs of 20 that fail | What fails |
+| Change | Rounds 1 to 6: runs of 20 that fail | What fails |
 |---|---|---|
-| the missed flag shared in the first loop | 18, 20, 20, 16 | checks of its island: while the island burns out, nodes miss the gather in that loop. In the two programs of this page one node of `test_morph_ls_nodes_end` misses it there, and no run of 3 rounds of 20 failed |
-| the missed flag shared in the loop after the spread | 20, 20, 20, 20 | checks of its island: nodes miss the gather in that loop too, which no node of the two programs of this page does (a stop put there is never reached) |
-| the count of the nodes missed in that loop not reduced | 20, 20, 20, 20 | the same checks |
-| the spread without the lost nodes, the span's last node left out with them | 14, 9, 18, 14 | checks fail, the program crashes or the ranks wait for each other until the time limit: where every node of a span after the first is left out, the polyline has one point and the step reads a second, never set. At 1 thread, in rounds 2 to 4: 20, 20, 20 runs of 20 |
+| the missed flag shared in the first loop | 18, 20, 20, 16, 19, 18 | checks of its island: while the island burns out, nodes miss the gather in that loop. In the two programs of this page one node of `test_morph_ls_nodes_end` misses it there, and no run of 4 rounds of 20 failed |
+| the missed flag shared in the loop after the spread | 20, 20, 20, 20, 20, 20 | checks of its island: nodes miss the gather in that loop too, which no node of the two programs of this page does (a stop put there is never reached) |
+| the count of the nodes missed in that loop not reduced | 20, 20, 20, 20, 20, 20 | the same checks |
+| the spread without the lost nodes, the span's last node left out with them | 14, 9, 18, 14, 14, 20 | checks fail, the program crashes or the ranks wait for each other until the time limit: where every node of a span after the first is left out, the polyline has one point and the step reads a second, never set. At 1 thread, in rounds 2 to 4: 20, 20, 20 runs of 20 |
 
 The other 67 pass the whole suite. In the sub-steps' program 65 of them give the output of the unchanged module; the other 2, of the tip of the
-front, fail no check and change one line of it, the bits of half the grain that it prints folded.
+front, fail no check and change only bits that it prints folded: those of half the grain, and one of them also those of the grain with a start's stroke.
 
 Of the 67, 7 are changes of the rules before the end of a wall, which the emulation's cases do not catch either:
 

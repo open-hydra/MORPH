@@ -148,6 +148,10 @@ block $b$ (0 when none of its nodes is gathered), and `v(nbn, nbn, place)`: $\ph
 the others. A gathered value is finite, since the gather refuses the others. The routines that read a gather check
 its grid, not its arrays. The wall nodes use the same gather and its bicubic ([Wall Nodes](wall-nodes.md)).
 
+The gather also holds `exact`, a pointer to a field given at any point (`morph_ls_field_t`: its `at` gives the value
+and the gradient at a point), null after every gather. Where the caller sets it, the wall nodes read that field in
+place of the bicubic: the sub-steps of the start do ([Regression Sub-Steps](substep.md)).
+
 ## The fill of the blocks
 
 `Morph_LS_Fill_Blocks` fills the rank's slots $s$ with `which(s)` true, after `Morph_LS_Grid_Update` and

@@ -131,6 +131,33 @@ The value $D_n$ at a node follows three rules.
 Then $\phi = \phi_0 + D_n$ at every node. With a displacement uniform per material ($g = 0$), $D_n$ is the $\bar D$
 of the segment chosen, to the bit: the value of the node's own material wherever the walk reaches it.
 
+### The field at a point
+
+`Morph_LS_Startup_Point` gives the same field and its gradient at any point $\mathbf p$, of material $m$: what the
+wall nodes read in the sub-steps of the start ([Regression Sub-Steps](substep.md)). It takes the extended front and
+the initial front with their trees, and $\bar D$, $g$ and the materials of the initial front's segments.
+
+- $\phi_0$ is the signed distance of $\mathbf p$ from the extended front (`Morph_AABB_Nearest`,
+  `Morph_LS_Signed_Value`), $\mathbf c$ its nearest point there and $d$ its distance. Its gradient is
+  $(\mathbf p - \mathbf c)/d$, reversed where $\phi_0 < 0$. On the front ($d = 0$) it is the left normal
+  $(-\tau_y, \tau_x)$ of the nearest segment, $\boldsymbol\tau$ its unit tangent; at a vertex of the front, the
+  vertex's pseudo-normal over its length, or the segment's normal where that length is 0.
+- $D_n$ comes from the nearest point on the initial front, segment $s$ and parameter $t$ after the vertex rule
+  (`Morph_LS_Velocity_Vertex`), by the three rules above with the material $m$. With it comes the slope $g$ of the
+  line that gave it: that of segment $s$, or of the segment the walk reached.
+- The value is $\phi_0 + D_n$. Where $0 < t < 1$ the gradient adds $g\,\boldsymbol\tau_s$, $\boldsymbol\tau_s$ the
+  unit tangent of segment $s$: along the segment the nearest point moves with $\mathbf p$. Where the nearest point is
+  a vertex of the initial front no slope is added: in the fan of a vertex $D_n$ does not change with the point, and
+  on the line through a vertex of a straight stretch, where the gradient is one-sided, that of $\phi_0$ alone is
+  given.
+
+$D_n$ does not change along the normals of the initial front, so a step from $\mathbf p$ of length $\phi$ against
+the gradient of $\phi_0$ alone lands on the zero level of the field. The slope's term serves the nodes that move
+along a body, whose step takes the derivative of the field along the body's tangent ([Wall Nodes](wall-nodes.md)).
+
+With an empty extended front $\phi_0$ is `huge` and its gradient 0; with an empty initial front the value is
+$\phi_0$.
+
 ## The contract
 
 The contract that all the level-set modules share is on the [Surface Regression](index.md) page. For these two
@@ -164,8 +191,8 @@ modules:
 | | a nearest-point parameter not in $[0, 1]$ | `MORPH_ERR_INPUT` |
 | | a negative material | `MORPH_ERR_INPUT` |
 
-`Morph_LS_Inert_Value` and `Morph_LS_Startup_Value` do not check their arguments: the field routines (and the
-wall nodes' step) check them first. The status codes are listed in
+`Morph_LS_Inert_Value`, `Morph_LS_Startup_Value` and `Morph_LS_Startup_Point` do not check their arguments: the
+field routines (and the wall nodes' step) check them first. The status codes are listed in
 [Status Codes and Events](../../user/reference/status-codes.md).
 
 ## Public routines
@@ -177,6 +204,7 @@ wall nodes' step) check them first. The status codes are listed in
 | `Morph_LS_Inert_Unit` | the unit normals of the planes, and the first plane whose normal has length zero |
 | `Morph_LS_Psi` | $\min(\max(\phi_{P0}, \phi), \phi_I)$ at a node (elemental) |
 | `Morph_LS_Startup_Field` | $\phi = \phi_0 + D_n$ at the nodes of this rank's active blocks, and the fallbacks |
-| `Morph_LS_Startup_Value` | $D_n$ at one node, and whether it fell back |
+| `Morph_LS_Startup_Value` | $D_n$ at one node, whether it fell back and, where asked, the slope of the line that gave it |
+| `Morph_LS_Startup_Point` | $\phi_0 + D_n$ and its gradient at one point |
 
 Verification: [Inert Field and Start-Up](../../vv/regression/startup.md).

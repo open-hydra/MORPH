@@ -50,10 +50,64 @@
 !>     D = 9 h but for the nodes' error at the corner (under half a cell:
 !>     not derived), count 1, its face the wall segment of the span's first
 !>     side, the last one (28), not the side's own number (1).
+!>   * The start's stroke t0 > 0: while the largest D at the end of a
+!>     sub-step is within t0, phi is phi0 + D at the nearest point of the
+!>     initial front and the wall nodes read that field itself. The strip
+!>     with t0 = 2.5 h, four calls of 0.7 h in 3 sub-steps: the 10th
+!>     sub-step ends at 2.33 h, the 11th at 2.57 h. After each of the first
+!>     three calls the start's fields are there and phi is phi0 + D to the
+!>     bit; the fourth frees them; the nodes are on y = 1/2 - D and the
+!>     volumes are the strip's above, all through; a fifth call needs no
+!>     material_at, nor a sixth with t0 raised to 100 h: the start does not
+!>     come back. With t0 = h and calls of h/2 in 2 sub-steps (every D
+!>     dyadic): D = t0 to the bit at the end of the second call, whose
+!>     last sub-step is still of the start; the third call, without
+!>     material_at, is two ordinary sub-steps.
+!>   * The strip in the start with a displacement linear along the wall,
+!>     a + b x at the middle of each wall segment (a = 1/64, b = 1/128:
+!>     0.38 h to 0.62 h a call, every value dyadic), t0 = 2.5 h: the start
+!>     lasts four calls. After each, phi is phi0 + c (a + b x) at every
+!>     node to the bit, x that of the nearest point of the wall (the
+!>     slopes of the start's field); the wall nodes are on the line
+!>     y = 1/2 - c (a + b x), each at its x, within 1e-15; the volume
+!>     swept is, over the 12 sub-steps, the displacement times the mean
+!>     of the line's lengths before and after (the rule of
+!>     Morph_LS_Checks_Swept), within 2e-14. Printed: the largest offset
+!>     of a node from its line in the start, and after the call that
+!>     follows it.
+!>   * The start at an obtuse end: the strip's wall with its right end on
+!>     an inert plane that leans away from it (unit normal (-4/5, -3/5):
+!>     the propellant's wedge there is 126.87 degrees), t0 = 2 h, 0.5 h a
+!>     call on every side. The front turns round the wall's end on an arc
+!>     and meets the plane at 90 degrees: after each of the four calls
+!>     every node is at distance D from the wall, and the end is on the
+!>     plane at (1/2 + 3 D/5, 1/2 - 4 D/5), D from the wall's end along it,
+!>     within 1e-15.
+!>   * The port in the start, t0 = 2 h, 0.5 h a call on every side: the
+!>     start's field is the distance from the 64-gon less D, linear along
+!>     its own gradient, so a Newton step lands on its zero: after each of
+!>     the four calls of the start every node is at distance D from the
+!>     64-gon within 1e-15 (ten roundings of values under 1). The bicubic
+!>     of the grid's values leaves them 1e-2 h away: printed, after the
+!>     two calls that follow the start.
+!>   * The island in the start, t0 = 4 h, 0.7 h a call on every side: its
+!>     last solid node is its centre, at the 16 sides' inradius
+!>     3 h cos(pi/16) = 2.942 h from the wall, so phi0 + D passes 0 there
+!>     between the 12th sub-step (D = 2.8 h) and the 13th (3.03 h):
+!>     PATCH_CONSUMED with face 0, count 1, in the first sub-step of the
+!>     fifth call, the fraction 1/3, its stroke that D to the bit; the
+!>     start's fields still there.
+!>   * The grain in the start, t0 = 2 h, 0.5 h a call on every side, under
+!>     its casing: the two sides and the bottom burn parallel to
+!>     themselves and meet at the two crests (-+(1/2 - D), 3/8 + D), the
+!>     ends on the casing at (-+(1/2 - D), 3/4). After each of the four
+!>     calls every node is at distance D from the wall, the two anchors on
+!>     the crests and the two ends at their places, within TOL_CREST.
 !>   * The chain made here: the sub-steps composed in this program from
 !>     the public routines in the order of the module's header, on its own
 !>     copies of the fields and of the nodes. It takes nothing from the
-!>     regression but the start: the wall side of each wall segment is
+!>     regression but the start (its fields, its two fronts, the nearest
+!>     points and the materials of the nodes): the wall side of each wall segment is
 !>     found from the places, phiP0 and phi_I are computed again on every
 !>     block of each new set (Morph_LS_Inert_Field; the distance from the
 !>     wall as a front of its own) where the module moves them, psi by its
@@ -68,12 +122,26 @@
 !>     (the half island also under a casing: the plane a mirror beside a
 !>     casing), on the grain with its held corner through its event, with
 !>     its casing and with an inert plane in its place, and on half the
-!>     grain, its casing and a mirror plane.
+!>     grain, its casing and a mirror plane. With a start's stroke (the
+!>     sub-steps of the start made here from Morph_LS_Velocity_Slopes,
+!>     Morph_LS_Startup_Field and the fluid's check, the nodes on
+!>     Morph_LS_Startup_Point through a field of this program's own): the
+!>     port through the end of the start inside a call (also with a
+!>     material function that gives, at x > 0, a material no segment has:
+!>     the fallbacks of the start's field counted the same), the strip of
+!>     two materials with a material function that changes 3 h past the
+!>     wall's own change (the places between take the D of their material
+!>     from its nearest segment back along the wall, not from the nearest
+!>     segment), the grain with its held corner, the island and the half
+!>     island under a casing through their events in the start.
 !>   * Its refusals, each by its own message, the regression untouched
 !>     (a value at 0, infinite and a NaN where one must be finite and
 !>     positive); the limits that pass: no displacement (fraction 1,
 !>     nothing moves), the least one above 0, an off margin equal to M h, a
-!>     beta of 0.
+!>     beta of 0. The start's stroke: below 0, a NaN and infinite refused;
+!>     material_at not given where the first sub-step is of the start
+!>     (also where it ends at t0 to the bit) refused; not given where the
+!>     first sub-step ends beyond t0, or where nothing is asked, accepted.
 !>   * The strip 6 h above the grid's lower edge, asked 5 h in 17
 !>     sub-steps: the nodes are within 3 nodes of the edge at the end of the
 !>     11th, 6 h - 11 (5/17) h = 2.76 h above it. The call fails there, the
@@ -102,6 +170,16 @@
 !>     its rank elsewhere), ranks that ask different displacements are all
 !>     refused, and nothing moves; then each rank's blocks, the nodes, D,
 !>     the sums, the events and the fractions have the bits of one rank.
+!>     The port again with a start of 2 h and a material function that
+!>     gives, at x > 0, a material no segment has: the fallbacks of the
+!>     start's field, summed over the ranks, are those of one rank, above
+!>     0; then a start's field refused on one rank alone (its nearest
+!>     segment of a node put out of range) is refused by all, the
+!>     regression not ready.
+!>   * The failing exchange again in the sub-steps of the start (t0 = 2 h):
+!>     only the verdict at entry comes before the field, and a call of two
+!>     sub-steps makes the exchange's calls of two calls of one less that
+!>     verdict.
 !> Built without OpenMP, the simulated ranks are skipped.
 !> The bits of phi and of the nodes are printed folded, so the 1- and
 !> 8-thread outputs, which the suite compares byte for byte, compare them.
@@ -172,7 +250,54 @@ contains
     mat_at = 1
     if ( x /= x .or. y /= y ) mat_at = 0
   end function mat_at
+  !> Material 2 at x > 0: on a wall of material 1 alone, one no segment has.
+  pure integer(I4) function mat_two ( x, y )
+    real(R8), intent(in) :: x, y
+    mat_two = 1
+    if ( x > 0.0_R8 ) mat_two = 2
+    if ( x /= x .or. y /= y ) mat_two = 0
+  end function mat_two
+  !> Material 1 at x < 3/32, 2 from there: the change 3 h past x = 0.
+  pure integer(I4) function mat_past ( x, y )
+    real(R8), intent(in) :: x, y
+    mat_past = 2
+    if ( x < 0.09375_R8 ) mat_past = 1
+    if ( x /= x .or. y /= y ) mat_past = 0
+  end function mat_past
 end module test_morph_regression_advance_mat
+
+
+!> The start's field at a point for the chain made here: the kernel
+!> Morph_LS_Startup_Point on this program's copies of the two fronts, with
+!> their trees built here, the D and the slopes of the sub-step, the
+!> materials of the wall and the scene's material function.
+module test_morph_regression_advance_fld
+  use iso_fortran_env,   only: I4 => int32, R8 => real64
+  use Morph_LS_Distance, only: morph_ls_front_t
+  use Morph_AABB,        only: morph_aabb_t
+  use Morph_LS_Fill,     only: morph_ls_field_t
+  use Morph_LS_Startup,  only: Morph_LS_Startup_Point
+  use Morph_Regression,  only: morph_material_at_i
+  implicit none
+  private
+  type, public, extends(morph_ls_field_t) :: own_field_t
+    type(morph_ls_front_t)   :: f0, fe
+    type(morph_aabb_t)       :: t0, te
+    real(R8),    allocatable :: dval(:), dg(:)
+    integer(I4), allocatable :: smat(:)
+    procedure(morph_material_at_i), pointer, nopass :: mat => null()
+  contains
+    procedure :: at => own_at
+  end type own_field_t
+contains
+  pure subroutine own_at ( this, px, py, v, gx, gy )
+    class(own_field_t), intent(in)  :: this
+    real(R8),           intent(in)  :: px, py
+    real(R8),           intent(out) :: v, gx, gy
+    call Morph_LS_Startup_Point ( this%fe, this%te, this%f0, this%t0, this%dval, this%dg, this%smat, this%mat ( px, py ), &
+                                  px, py, v, gx, gy )
+  end subroutine own_at
+end module test_morph_regression_advance_fld
 
 program test_morph_regression_advance
   use iso_fortran_env,     only: I4 => int32, I8 => int64, R8 => real64
@@ -188,11 +313,13 @@ program test_morph_regression_advance
   use Morph_LS_Fill
   use Morph_LS_Reinit
   use Morph_LS_Inert
+  use Morph_LS_Startup
   use Morph_LS_Nodes
   use Morph_LS_Checks
   use Morph_Regression
   use Morph_Regression_Substep
   use test_morph_regression_advance_mat
+  use test_morph_regression_advance_fld
   use test_morph_regression_advance_fex
   !$ use omp_lib
 
@@ -211,6 +338,19 @@ program test_morph_regression_advance
   !> the strip's volumes: a sub-step sums at most 2048 cells and 16 sides,
   !> each within 3 roundings of a value under h^2 (2.2e-19 each); 12 sub-steps
   real(R8),    parameter :: TOL_VOL  = 2.0e-14_R8
+  !> a node on the start's field: its two coordinates are rounded (1.1e-16
+  !> each, values under 1), Newton's last step leaves a few roundings of the
+  !> field (values under 1), and the distance computed here adds three:
+  !> under ten roundings
+  real(R8),    parameter :: TOL_GON   = 1.0e-15_R8
+  !> the grain's crests in the start: the crossing of two least-squares
+  !> lines, at right angles, each through nodes within TOL_GON of a straight
+  !> offset. Nodes spread evenly over a window of length L give a line off
+  !> by at most 1 + sqrt(12) (1/2 + a/L) times their error at a beyond the
+  !> window's end: 6.2 times with a <= L (the window starts 3 h from the
+  !> crest and is at least 3 h long). The ends on the casing are zeros of
+  !> the field along it, as the nodes
+  real(R8),    parameter :: TOL_CREST = 1.0e-14_R8
 
   !> The test's own regression: what the chain made here carries from call
   !> to call.
@@ -224,7 +364,12 @@ program test_morph_regression_advance
     integer(I4), allocatable     :: sseg(:), endf(:,:)
     logical,     allocatable     :: hold(:)
     real(R8)    :: vf = 0.0_R8, vs = 0.0_R8, e = 0.0_R8
-    integer(I4) :: nsub = 0, nre = 0, nfall = 0, nback = 0
+    integer(I4) :: nsub = 0, nre = 0, nfall = 0, nback = 0, nfell = 0
+    !> the start: its fields while they are there (has0), the field at a point
+    real(R8),    allocatable     :: phi0(:,:,:), cpt(:,:,:)
+    integer(I4), allocatable     :: cps(:,:,:), nmat(:,:,:)
+    logical                      :: has0 = .false.
+    type(own_field_t)            :: fld
   end type own_t
 
   type(morph_exchange_serial_t) :: ex
@@ -238,20 +383,29 @@ program test_morph_regression_advance
   call island ()
   call half_island ()
   call corner ()
+  call start_stroke ()
+  call start_tilt ()
+  call start_obtuse ()
+  call start_gon ()
+  call start_island ()
+  call start_grain ()
   call chains ()
+  call chains_start ()
   call refusals ()
   call midway ()
   call edges ()
   call short_casing ()
-  call exchange_fails ()
+  call exchange_fails ( 0.0_R8 )
+  call exchange_fails ( 2.0_R8*H )
   n = 1
   !$ n = 0
   if ( n == 1 ) then
     write(*,'(A)') '   SKIP the simulated ranks: built without OpenMP'
   else
     do n = 2, 4
-      call ranks ( n, .false. )
-      call ranks ( n, .true. )
+      call ranks ( n, .false., 0.0_R8 )
+      call ranks ( n, .true., 0.0_R8 )
+      call ranks ( n, .false., 2.0_R8*H )
     enddo
   endif
   if ( nfail == 0 ) then
@@ -302,12 +456,15 @@ contains
   end function params
 
 
-  !> The strip started: its wall at y = yw between the two mirror planes.
-  subroutine start_strip ( reg, yw, st )
+  !> The strip started: its wall at y = yw between the two mirror planes;
+  !> with the start's stroke t0 where given.
+  subroutine start_strip ( reg, yw, st, t0 )
     type(morph_regression_t), intent(inout) :: reg
     real(R8),                 intent(in)    :: yw
     type(morph_status_t),     intent(out)   :: st
-    type(morph_wall2d_t) :: wall
+    real(R8), optional,       intent(in)    :: t0
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
     real(R8)    :: pp(2,2), pn(2,2)
     integer(I4) :: i
     call strip_wall ( wall, yw )
@@ -315,7 +472,9 @@ contains
     pn(:,1) = [  1.0_R8, 0.0_R8 ]
     pp(:,2) = [  0.5_R8, yw ]
     pn(:,2) = [ -1.0_R8, 0.0_R8 ]
-    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+    par = params()
+    if ( present(t0) ) par%t0 = t0
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
                                  plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
   end subroutine start_strip
 
@@ -406,6 +565,350 @@ contains
   end subroutine flat
 
 
+  !> The distance of p from the wall's polyline, by its own arithmetic.
+  real(R8) function dist_wall ( wall, p ) result ( dm )
+    type(morph_wall2d_t), intent(in) :: wall
+    real(R8),             intent(in) :: p(2)
+    real(R8)    :: a(2), b(2), q(2), t
+    integer(I4) :: s
+    dm = huge(1.0_R8)
+    do s = 1, size(wall%seg,2)
+      a = wall%x(:,wall%seg(1,s))
+      b = wall%x(:,wall%seg(2,s))
+      t = dot_product(p - a, b - a)/dot_product(b - a, b - a)
+      t = min( 1.0_R8, max( 0.0_R8, t ) )
+      q = a + t*(b - a)
+      dm = min( dm, sqrt(dot_product(p - q, p - q)) )
+    enddo
+  end function dist_wall
+
+
+  !> The largest |distance from the wall - dd| of a node.
+  real(R8) function off_wall ( reg, wall, dd ) result ( e )
+    type(morph_regression_t), intent(in) :: reg
+    type(morph_wall2d_t),     intent(in) :: wall
+    real(R8),                 intent(in) :: dd
+    integer(I4) :: q
+    e = 0.0_R8
+    do q = 1, reg%nodes%nn
+      e = max( e, abs(dist_wall ( wall, reg%nodes%x(:,q) ) - dd) )
+    enddo
+  end function off_wall
+
+
+  !> The start's stroke on the strip: t0 = 2.5 h passed inside the fourth
+  !> call of 0.7 h; t0 = h reached to the bit by two calls of h/2.
+  subroutine start_stroke ()
+    type(morph_regression_t) :: reg
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(16), frac, dd, f
+    integer(I4) :: c
+    logical     :: ok, okk, okf, okn
+
+    call start_strip ( reg, 0.5_R8, st, 2.5_R8*H )
+    ok  = st%ok() .and. reg%ready
+    okk = .true.
+    okf = .true.
+    okn = .true.
+    d   = 0.7_R8*H
+    dd  = 0.0_R8
+    do c = 1, 4
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      dd  = dd + d(1)
+      ok  = ok .and. st%ok() .and. reg%ready .and. frac == 1.0_R8 .and. reg%nsub == 3*c .and. all( reg%D == dd )
+      okk = okk .and. ( allocated(reg%phi0) .eqv. ( c <= 3 ) )
+      if ( allocated(reg%phi0) ) then
+        if ( .not. all( reg%phi == reg%phi0 + dd ) ) okf = .false.
+      endif
+      okn = okn .and. maxval(abs(reg%nodes%x(2,:) - (0.5_R8 - dd))) <= TOL_FLAT .and. &
+            maxval(abs(reg%nodes%x(1,:) - reg%x_ref(1,:))) <= TOL_FLAT
+    enddo
+    call check ( ok, 'the strip with a start of 2.5 h: four calls of 0.7 h with material_at, each OK, fraction 1, ' // &
+                 '3 sub-steps, D the sum of the displacements bit for bit' )
+    call check ( okk, 'the strip in the start: its fields there after each of the first three calls (D up to 2.1 h), ' // &
+                 'freed by the fourth (its second sub-step ends at 2.57 h)' )
+    call check ( okf, 'the strip in the start: phi is phi0 + D at every node, bit for bit, after each of the three calls' )
+    call check ( okn, 'the strip through the start: the nodes on y = 1/2 - D, each at its x, within 1.4e-14, after every call' )
+    f = dd/H - aint(dd/H)
+    call check ( abs(reg%vol_swept - dd) <= TOL_VOL .and. abs(reg%vol_fluid - (dd + (1.0_R8 - f)*H*H)) <= TOL_VOL, &
+                 'the strip through the start: the volume swept D times the width 1, the fluid gained D + (1 - f) h^2, ' // &
+                 'within 2e-14' )
+    call check ( reg%nback == 0 .and. reg%nfall == 0 .and. reg%nfell == 0 .and. reg%nreinit == 0 .and. ev%n == 0 .and. &
+                 reg%cnt%missing == 0 .and. reg%cnt%capped == 0 .and. all( reg%nodes%alive ), &
+                 'the strip through the start: no node back to solid, no fallback of the fill nor of the start''s field, ' // &
+                 'no reinitialisation, no event, nothing fired in the nodes'' steps' )
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 15, 'the strip after the start: a call without ' // &
+                 'material_at accepted, 3 sub-steps' )
+    reg%par%t0 = 100.0_R8*H
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 18 .and. .not. allocated(reg%phi0) .and. &
+                 maxval(abs(reg%nodes%x(2,:) - (0.5_R8 - reg%D(1)))) <= 1.5_R8*TOL_FLAT, &
+                 'the strip after the start: with t0 raised to 100 h the start does not come back (a call without ' // &
+                 'material_at, 3 ordinary sub-steps, the nodes on their line within 2.1e-14)' )
+    write(*,'(A,Z16.16)') '   # the strip through a start of 2.5 h, phi and nodes after the six calls, their bits folded: ', &
+          folded(reg)
+    call Morph_Regression_Free ( reg )
+
+    call start_strip ( reg, 0.5_R8, st, H )
+    d  = 0.5_R8*H
+    ok = st%ok()
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+    ok = ok .and. st%ok() .and. reg%nsub == 2 .and. allocated(reg%phi0)
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+    ok = ok .and. st%ok() .and. reg%nsub == 4 .and. all( reg%D == H ) .and. reg%par%t0 == H .and. allocated(reg%phi0)
+    if ( ok ) ok = all( reg%phi == reg%phi0 + H )
+    call check ( ok, 'a start of h, calls of h/2 in 2 sub-steps: D = t0 to the bit after the second call, whose last ' // &
+                 'sub-step is of the start (its fields there, phi = phi0 + t0 bit for bit)' )
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 6 .and. .not. allocated(reg%phi0), &
+                 'a start of h: the third call, its first sub-step beyond t0, needs no material_at: two ordinary ' // &
+                 'sub-steps, the start''s fields freed' )
+    call Morph_Regression_Free ( reg )
+  end subroutine start_stroke
+
+
+  !> The strip in the start with a displacement linear along the wall: the
+  !> front is the line y = 1/2 - c (a + b x) after c calls.
+  subroutine start_tilt ()
+    real(R8), parameter :: SLA = 1.0_R8/64.0_R8, SLB = 1.0_R8/128.0_R8
+    type(morph_regression_t) :: reg
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(16), frac, cc, qx, e, e5, vs, q0, q1
+    integer(I4) :: c, k, sl, i0, i
+    logical     :: ok, okf, okv
+
+    call start_strip ( reg, 0.5_R8, st, 2.5_R8*H )
+    ok  = st%ok() .and. reg%ready
+    okf = .true.
+    okv = .false.
+    do k = 1, 16
+      d(k) = SLA + SLB*(-0.5_R8 + real(2*k-1, R8)/32.0_R8)
+    enddo
+    e  = 0.0_R8
+    e5 = -1.0_R8
+    vs = 0.0_R8
+    do c = 1, 5
+      if ( .not. ok ) exit
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      cc = real(c, R8)
+      ok = st%ok() .and. reg%ready .and. frac == 1.0_R8 .and. reg%nsub == 3*c .and. all( reg%D == cc*d ) .and. &
+           ( allocated(reg%phi0) .eqv. ( c <= 4 ) ) .and. ev%n == 0
+      if ( .not. ok ) exit
+      if ( c == 5 ) then
+        e5 = maxval(abs(reg%nodes%x(2,:) - (0.5_R8 - cc*(SLA + SLB*reg%nodes%x(1,:)))))
+        exit
+      endif
+      do sl = 1, size(reg%grid%blk)
+        i0 = mod(reg%grid%blk(sl)-1, NBLK(1))*NBN
+        do i = 1, NBN
+          qx = min( max( X0(1) + real(i0+i-1, R8)*H, -0.5_R8 ), 0.5_R8 )
+          if ( .not. all( reg%phi(i,:,sl) == reg%phi0(i,:,sl) + cc*(SLA + SLB*qx) ) ) okf = .false.
+        enddo
+      enddo
+      e = max( e, maxval(abs(reg%nodes%x(2,:) - (0.5_R8 - cc*(SLA + SLB*reg%nodes%x(1,:))))) )
+      do k = 1, 3
+        q0 = (real(3*(c-1)+k-1, R8)/3.0_R8)*SLB
+        q1 = (real(3*(c-1)+k, R8)/3.0_R8)*SLB
+        vs = vs + (SLA/3.0_R8)*(0.5_R8*(sqrt(1.0_R8 + q0*q0) + sqrt(1.0_R8 + q1*q1)))
+      enddo
+      if ( c == 4 ) okv = abs(reg%vol_swept - vs) <= TOL_VOL .and. reg%nfell == 0 .and. reg%nback == 0
+    enddo
+    call check ( ok, 'the strip in a start of 2.5 h, a displacement a + b x along the wall (0.38 h to 0.62 h a call): ' // &
+                 'five calls, each OK, fraction 1, 3 sub-steps, D the sum bit for bit, no event; the start''s fields ' // &
+                 'there through the fourth' )
+    call check ( ok .and. okf, 'the tilted strip in the start: phi is phi0 + c (a + b x) at every node, x that of the ' // &
+                 'nearest point of the wall, bit for bit, after each of the four calls' )
+    call check ( ok .and. e <= TOL_GON, 'the tilted strip in the start: after each call the nodes on the line ' // &
+                 'y = 1/2 - c (a + b x), each at its x, within 1e-15' )
+    call check ( ok .and. okv, 'the tilted strip in the start: the volume swept is, over the 12 sub-steps, the ' // &
+                 'displacement times the mean of the line''s lengths before and after, within 2e-14; no fallback, ' // &
+                 'no node back to solid' )
+    write(*,'(A,ES9.1,A,ES9.1)') '   # the tilted strip: the largest offset of a node from its line, in h, in the start: ', &
+          e/H, '; after the call that follows: ', e5/H
+    call Morph_Regression_Free ( reg )
+  end subroutine start_tilt
+
+
+  !> The start at an obtuse end: the front turns round the wall's end on an
+  !> arc and meets the inert plane at 90 degrees.
+  subroutine start_obtuse ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(16), frac, dd, pp(2,2), pn(2,2), e, ee
+    integer(I4) :: i, c
+    logical     :: ok
+
+    call strip_wall ( wall, 0.5_R8 )
+    pp(:,1) = [ -0.5_R8, 0.5_R8 ]
+    pn(:,1) = [  1.0_R8, 0.0_R8 ]
+    pp(:,2) = [  0.5_R8, 0.5_R8 ]
+    pn(:,2) = [ -0.8_R8, -0.6_R8 ]
+    par     = params()
+    par%t0  = 2.0_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .false. ] )
+    ok = st%ok()
+    if ( ok ) ok = reg%nodes%nn == 17 .and. all( reg%nodes%x(:,17) == [ 0.5_R8, 0.5_R8 ] )
+    call check ( ok, 'the strip with its right end on an inert plane that leans away (a wedge of 126.87 degrees), a ' // &
+                 'start of 2 h: started, 17 nodes, the last on the wall''s end' )
+    d  = 0.5_R8*H
+    dd = 0.0_R8
+    e  = 0.0_R8
+    ee = 0.0_R8
+    do c = 1, 4
+      if ( .not. ok ) exit
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      dd = dd + d(1)
+      ok = st%ok() .and. frac == 1.0_R8 .and. allocated(reg%phi0) .and. all( reg%D == dd ) .and. ev%n == 0 .and. &
+           all( reg%nodes%alive )
+      if ( .not. ok ) exit
+      e  = max( e, off_wall ( reg, wall, dd ) )
+      ee = max( ee, maxval(abs(reg%nodes%x(:,17) - [ 0.5_R8 + 0.6_R8*dd, 0.5_R8 - 0.8_R8*dd ])) )
+    enddo
+    call check ( ok, 'the obtuse end in the start: four calls of 0.5 h, each OK, D the sum, no event, every node alive, ' // &
+                 'the start''s fields there' )
+    call check ( ok .and. e <= TOL_GON, 'the obtuse end in the start: after each call every node at distance D from the ' // &
+                 'wall within 1e-15' )
+    call check ( ok .and. ee <= TOL_GON, 'the obtuse end in the start: after each call the end on the plane at ' // &
+                 '(1/2 + 3 D/5, 1/2 - 4 D/5), D from the wall''s end, within 1e-15' )
+    write(*,'(A,2ES9.1)') '   # the obtuse end in the start: the largest |distance from the wall - D| of a node and the ' // &
+          'largest offset of the end from its place, in h: ', e/H, ee/H
+    if ( .not. ok ) write(*,'(A,I0,1X,A)') '   # status ', st%code, trim(st%message)
+    call Morph_Regression_Free ( reg )
+  end subroutine start_obtuse
+
+
+  !> The port in the start: the nodes on the offset of the 64-gon.
+  subroutine start_gon ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(64), frac, e(6)
+    integer(I4) :: i, c
+    logical     :: ok
+
+    call port_wall ( wall, 0.0_R8, 0.2_R8, 0.2_R8, 64 )
+    par    = params()
+    par%t0 = 2.0_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
+    ok = st%ok()
+    d  = 0.5_R8*H
+    e  = -1.0_R8
+    do c = 1, 6
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      ok   = ok .and. st%ok() .and. frac == 1.0_R8 .and. ( allocated(reg%phi0) .eqv. ( c <= 4 ) )
+      e(c) = off_wall ( reg, wall, reg%D(1) )
+    enddo
+    call check ( ok .and. reg%nsub == 12 .and. ev%n == 0, 'the port with a start of 2 h: six calls of 0.5 h, the start''s ' // &
+                 'fields there through the fourth (D = t0), freed by the fifth' )
+    call check ( all( e(1:4) >= 0.0_R8 .and. e(1:4) <= TOL_GON ), 'the port in the start: after each of its four calls ' // &
+                 'every node at distance D from the 64-gon within 1e-15' )
+    write(*,'(A,4ES9.1,A,2ES9.1)') '   # the port: the largest |distance from the 64-gon - D| of a node, in h, after ' // &
+          'each call of the start: ', e(1:4)/H, '; after the two that follow: ', e(5:6)/H
+    call Morph_Regression_Free ( reg )
+  end subroutine start_gon
+
+
+  !> The island in the start: gone when D passes the 16 sides' inradius.
+  subroutine start_island ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(32), frac, d13, pp(2,2), pn(2,2)
+    integer(I4) :: i, made
+    logical     :: ok
+
+    call island_wall ( wall, pp, pn )
+    par    = params()
+    par%t0 = 4.0_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    d  = 0.7_R8*H
+    call run ( reg, d, 8, ev, made, frac, st, .true. )
+    d13 = (((d(1) + d(1)) + d(1)) + d(1)) + d(1)*(real(1, R8)/real(3, R8))
+    ok  = ok .and. st%ok() .and. reg%ready .and. ev%n == 1 .and. made == 5 .and. reg%nsub == 13 .and. &
+          frac == real(1, R8)/real(3, R8) .and. allocated(reg%phi0)
+    if ( ok ) ok = ev%ev(1)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(1)%stops .and. ev%ev(1)%count == 1 .and. &
+                   ev%ev(1)%face == 0 .and. ev%ev(1)%stroke == d13 .and. all( reg%D == d13 )
+    call check ( ok .and. 12.0_R8*(0.7_R8/3.0_R8) < 3.0_R8*cos(PI/16.0_R8) .and. &
+                 3.0_R8*cos(PI/16.0_R8) < 13.0_R8*(0.7_R8/3.0_R8), &
+                 'the island in a start of 4 h: gone in the 13th sub-step, the first whose D (3.03 h) is past the ' // &
+                 'inradius 2.942 h: PATCH_CONSUMED, face 0, count 1, in the fifth call, fraction 1/3, its stroke that ' // &
+                 'D to the bit, the start''s fields there' )
+    if ( .not. ok ) write(*,'(A,I0,A,I0,A,I0,A,ES12.4,1X,I0,1X,A)') '   # events ', ev%n, ', calls ', made, ', sub-steps ', &
+                                                                   reg%nsub, ', fraction ', frac, st%code, trim(st%message)
+    call Morph_Regression_Free ( reg )
+  end subroutine start_island
+
+
+  !> The grain in the start: the crests where the offsets of its sides meet.
+  subroutine start_grain ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_ls_front_t)   :: fc
+    type(morph_reg_params_t) :: par
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(28), frac, dd, e, ea, ee
+    integer(I4) :: i, c, q, na
+    logical     :: ok
+
+    call grain_wall ( wall, .false. )
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.75_R8, -2.0_R8, 0.75_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), fc, st )
+    par    = params()
+    par%t0 = 2.0_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    ok = st%ok()
+    na = 0
+    if ( ok ) na = count(reg%nodes%anchor)
+    ok = ok .and. na == 2 .and. reg%nodes%nn == 29
+    if ( ok ) ok = reg%nodes%anchor(7) .and. reg%nodes%anchor(23)
+    call check ( ok, 'the grain under its casing with a start of 2 h: started, 29 nodes, its two convex corners (nodes 7 ' // &
+                 'and 23) the anchors' )
+    d  = 0.5_R8*H
+    dd = 0.0_R8
+    e  = 0.0_R8
+    ea = 0.0_R8
+    ee = 0.0_R8
+    do c = 1, 4
+      if ( .not. ok ) exit
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      dd = dd + d(1)
+      ok = st%ok() .and. frac == 1.0_R8 .and. allocated(reg%phi0) .and. all( reg%D == dd ) .and. ev%n == 0
+      if ( .not. ok ) exit
+      e  = max( e, off_wall ( reg, wall, dd ) )
+      ea = max( ea, maxval(abs(reg%nodes%x(:,7)  - [   0.5_R8 - dd,  0.375_R8 + dd ])), &
+                    maxval(abs(reg%nodes%x(:,23) - [ -(0.5_R8 - dd), 0.375_R8 + dd ])) )
+      ee = max( ee, maxval(abs(reg%nodes%x(:,1)  - [   0.5_R8 - dd,  0.75_R8 ])), &
+                    maxval(abs(reg%nodes%x(:,29) - [ -(0.5_R8 - dd), 0.75_R8 ])) )
+    enddo
+    call check ( ok, 'the grain in the start: four calls of 0.5 h, each OK, D the sum, no event, the start''s fields there' )
+    call check ( ok .and. e <= TOL_GON, 'the grain in the start: after each call every node at distance D from the wall ' // &
+                 'within 1e-15' )
+    call check ( ok .and. ea <= TOL_CREST .and. ee <= TOL_CREST, 'the grain in the start: after each call the two ' // &
+                 'anchors on the crests (-+(1/2 - D), 3/8 + D) and the two ends at (-+(1/2 - D), 3/4) on the casing' )
+    do q = 1, reg%nodes%nn
+      if ( q == 7 .or. q == 23 ) cycle
+      if ( reg%nodes%anchor(q) ) ok = .false.
+    enddo
+    call check ( ok, 'the grain in the start: no other anchor' )
+    write(*,'(A,3ES9.1)') '   # the grain in the start: the largest |distance from the wall - D| of a node, the largest ' // &
+          'offsets of an anchor from its crest and of an end from its place, in h: ', e/H, ea/H, ee/H
+    call Morph_Regression_Free ( reg )
+  end subroutine start_grain
+
+
   !> The port started: 64 sides, radius 0.2 about (0, 0.2).
   subroutine start_port ( reg, st )
     type(morph_regression_t), intent(inout) :: reg
@@ -464,8 +967,8 @@ contains
 
 
   !> Calls of d (ns) until an event or ncalls: the calls made, the last
-  !> status and fraction.
-  subroutine run ( reg, d, ncalls, ev, made, frac, st )
+  !> status and fraction. With mat_at as material_at where given is true.
+  subroutine run ( reg, d, ncalls, ev, made, frac, st, given )
     type(morph_regression_t), intent(inout) :: reg
     real(R8),                 intent(in)    :: d(:)
     integer(I4),              intent(in)    :: ncalls
@@ -473,10 +976,18 @@ contains
     integer(I4),              intent(out)   :: made
     real(R8),                 intent(out)   :: frac
     type(morph_status_t),     intent(out)   :: st
+    logical, optional,        intent(in)    :: given
+    logical :: withmat
+    withmat = .false.
+    if ( present(given) ) withmat = given
     made = 0
     frac = 0.0_R8
     do while ( made < ncalls )
-      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+      if ( withmat ) then
+        call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      else
+        call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+      endif
       made = made + 1
       if ( .not. st%ok() .or. ev%n > 0 ) exit
     enddo
@@ -664,7 +1175,8 @@ contains
 
 
   !> The test's own regression from one just started on wall: its copies of
-  !> the grid, the fields and the nodes; the wall as a front and its tree;
+  !> the grid, the fields (the start's too, with its two fronts, their trees
+  !> built here) and the nodes; the wall as a front and its tree;
   !> sseg, the wall segment of each side of the chains, endf, that of the
   !> first and last side of each open chain, and hold, from the places.
   subroutine own_start ( o, reg, wall, hv )
@@ -681,6 +1193,16 @@ contains
     o%phiI  = reg%phiI
     o%nodes = reg%nodes
     o%xref  = reg%nodes%x
+    o%phi0  = reg%phi0
+    o%cps   = reg%cps
+    o%cpt   = reg%cpt
+    o%nmat  = reg%nmat
+    o%has0  = .true.
+    o%fld%f0   = reg%front0
+    o%fld%fe   = reg%frontE
+    o%fld%smat = wall%mat
+    call Morph_AABB_Build ( o%fld%t0, o%fld%f0, st )
+    call Morph_AABB_Build ( o%fld%te, o%fld%fe, st )
     allocate( o%D(size(wall%seg,2)), o%sseg(size(wall%seg,2)), o%endf(2,reg%nodes%nch), o%hold(reg%nodes%nn) )
     o%D    = 0.0_R8
     o%sseg = 0
@@ -717,8 +1239,10 @@ contains
 
   !> One call of the chain made here (the module header's order) on o: the
   !> displacements d by wall segment, the casing fc where hasc, the planes.
+  !> A sub-step is of the start with t0 > 0, while the start's fields are
+  !> there and the largest D at its end is within t0.
   subroutine own_call ( o, par, d, hasc, fc, pp, pn, mir, ev, frac, st )
-    type(own_t),              intent(inout) :: o
+    type(own_t), target,      intent(inout) :: o
     type(morph_reg_params_t), intent(in)    :: par
     real(R8),                 intent(in)    :: d(:), pp(:,:), pn(:,:)
     logical,                  intent(in)    :: hasc, mir(:)
@@ -732,9 +1256,9 @@ contains
     real(R8),    allocatable :: d0(:), val(:), g(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:), phib(:,:,:), xp(:,:)
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burn(:)
-    integer(I4) :: n, k, s, c, ka, kb, sd, best, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e
+    integer(I4) :: n, k, s, c, ka, kb, sd, best, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl
     real(R8)    :: dmax, mx, my, t, px, py, d2, least, qx, qy, dv, dv2, sw, eik, stroke
-    logical     :: done, halt
+    logical     :: done, halt, instart
 
     call st%clear()
     frac = 1.0_R8
@@ -742,95 +1266,116 @@ contains
     if ( .not. dmax > 0.0_R8 ) return
     n  = ceiling(dmax/(par%ds_sub*H))
     d0 = o%D
-    allocate( burn(size(d)) )
+    allocate( burn(size(d)), phib(0,0,0) )
     burn = .true.
     do k = 1, n
       psi0 = min( max(o%phiP0, o%phi), o%phiI )
-      call Morph_LS_Contour ( o%grid, ex, o%phi, front, st )
-      if ( .not. st%ok() ) return
-      call Morph_AABB_Build ( tree, front, st )
-      if ( allocated(val) ) deallocate( val )
-      allocate( val(front%ns) )
-      do s = 1, front%ns
-        mx = 0.5_R8*(front%x(1,front%seg(1,s)) + front%x(1,front%seg(2,s)))
-        my = 0.5_R8*(front%x(2,front%seg(1,s)) + front%x(2,front%seg(2,s)))
-        best  = 0
-        least = huge(1.0_R8)
-        sd    = 0
-        do c = 1, o%nodes%nch
-          do ka = o%nodes%first(c), o%nodes%first(c+1) - 1
-            kb = ka + 1
-            if ( ka == o%nodes%first(c+1) - 1 ) then
-              if ( .not. o%nodes%closed(c) ) cycle
-              kb = o%nodes%first(c)
-            endif
-            sd = sd + 1
-            if ( all( o%nodes%x(:,ka) == o%nodes%x(:,kb) ) ) cycle
-            call Morph_LS_Seg_Closest ( mx, my, o%nodes%x(1,ka), o%nodes%x(2,ka), o%nodes%x(1,kb), o%nodes%x(2,kb), &
-                                        t, px, py, d2 )
-            if ( d2 < least ) then
-              least = d2
-              best  = sd
-            endif
-          enddo
-        enddo
-        val(s) = d(o%sseg(best))
-      enddo
-      g = val
-      call Morph_LS_Velocity_Slopes ( front, val, g, st )
-      if ( allocated(vls) ) deallocate( vls )
-      allocate( vls(NBN, NBN, size(o%grid%blk)) )
-      call Morph_LS_Velocity_Extend ( o%grid, front, tree, val, g, vls, st )
-      vls = min( vls, 0.0_R8 )
-      call Morph_LS_HJ_Step ( o%grid, ex, o%phi, vls, 1.0_R8/real(n, R8), st )
-      if ( .not. st%ok() ) return
-      psi1 = min( max(o%phiP0, o%phi), o%phiI )
-      call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st )
-      if ( .not. st%ok() ) return
-      call Morph_LS_Band_Follow ( o%grid, ex, o%phi, par%M*H, par%m_off, from, nf, st )
-      if ( .not. st%ok() ) return
-      deallocate( o%phiP0, o%phiI )
-      allocate( o%phiP0(NBN, NBN, size(o%grid%blk)), o%phiI(NBN, NBN, size(o%grid%blk)) )
-      do sl = 1, size(o%grid%blk)
-        b  = o%grid%blk(sl)
-        i0 = mod(b-1, NBLK(1))*NBN
-        j0 = ((b-1)/NBLK(1))*NBN
-        do j = 1, NBN
-          do i = 1, NBN
-            qx = X0(1) + real(i0+i-1, R8)*H
-            qy = X0(2) + real(j0+j-1, R8)*H
-            call Morph_AABB_Nearest ( o%tw, o%fw, qx, qy, s, t, px, py, d2 )
-            o%phiP0(i,j,sl) = Morph_LS_Signed_Value ( o%fw, qx, qy, s, t, px, py, d2 )
-          enddo
-        enddo
-      enddo
-      o%phiI = huge(1.0_R8)
-      if ( hasc ) then
-        call Morph_LS_Inert_Field ( o%grid, o%phiI, st, casing=fc, plane_p=pp, plane_n=pn )
-      else if ( size(pp,2) > 0 ) then
-        call Morph_LS_Inert_Field ( o%grid, o%phiI, st, plane_p=pp, plane_n=pn )
-      endif
-      if ( .not. st%ok() ) return
-      phib = o%phi
-      call Morph_LS_Reinit_If_Needed_Grid ( o%grid, ex, o%phi, par%reinit_band*H, par%reinit_thr, par%reinit_iters, &
-                                            par%reinit_beta, done, eik, st )
-      if ( .not. st%ok() ) return
-      if ( done ) then
-        psi0 = min( max(o%phiP0, phib), o%phiI )
-        psi1 = min( max(o%phiP0, o%phi), o%phiI )
-        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt2, ng2, dv2, nb2, st )
+      instart = par%t0 > 0.0_R8 .and. o%has0
+      if ( instart ) instart = maxval( d0 + d*(real(k, R8)/real(n, R8)) ) <= par%t0
+      nfl = 0
+      if ( instart ) then
+        o%fld%dval = d0 + d*(real(k, R8)/real(n, R8))
+        o%fld%dg   = o%fld%dval
+        call Morph_LS_Velocity_Slopes ( o%fld%f0, o%fld%dval, o%fld%dg, st )
         if ( .not. st%ok() ) return
-        nt = nt + nt2
-        ng = ng + ng2
-        dv = dv + dv2
-        nb = nb + nb2
-        o%nre = o%nre + 1
+        call Morph_LS_Startup_Field ( o%grid, o%fld%f0, o%fld%dval, o%fld%dg, o%fld%smat, o%cps, o%cpt, o%nmat, o%phi0, &
+                                      o%phi, nfl, st )
+        if ( .not. st%ok() ) return
+        psi1 = min( max(o%phiP0, o%phi), o%phiI )
+        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st )
+        if ( .not. st%ok() ) return
+        nf   = 0
+        done = .false.
+        eik  = o%e
+      else
+        o%has0 = .false.
+        call Morph_LS_Contour ( o%grid, ex, o%phi, front, st )
+        if ( .not. st%ok() ) return
+        call Morph_AABB_Build ( tree, front, st )
+        if ( allocated(val) ) deallocate( val )
+        allocate( val(front%ns) )
+        do s = 1, front%ns
+          mx = 0.5_R8*(front%x(1,front%seg(1,s)) + front%x(1,front%seg(2,s)))
+          my = 0.5_R8*(front%x(2,front%seg(1,s)) + front%x(2,front%seg(2,s)))
+          best  = 0
+          least = huge(1.0_R8)
+          sd    = 0
+          do c = 1, o%nodes%nch
+            do ka = o%nodes%first(c), o%nodes%first(c+1) - 1
+              kb = ka + 1
+              if ( ka == o%nodes%first(c+1) - 1 ) then
+                if ( .not. o%nodes%closed(c) ) cycle
+                kb = o%nodes%first(c)
+              endif
+              sd = sd + 1
+              if ( all( o%nodes%x(:,ka) == o%nodes%x(:,kb) ) ) cycle
+              call Morph_LS_Seg_Closest ( mx, my, o%nodes%x(1,ka), o%nodes%x(2,ka), o%nodes%x(1,kb), o%nodes%x(2,kb), &
+                                          t, px, py, d2 )
+              if ( d2 < least ) then
+                least = d2
+                best  = sd
+              endif
+            enddo
+          enddo
+          val(s) = d(o%sseg(best))
+        enddo
+        g = val
+        call Morph_LS_Velocity_Slopes ( front, val, g, st )
+        if ( allocated(vls) ) deallocate( vls )
+        allocate( vls(NBN, NBN, size(o%grid%blk)) )
+        call Morph_LS_Velocity_Extend ( o%grid, front, tree, val, g, vls, st )
+        where ( vls > 0.0_R8 ) vls = 0.0_R8
+        call Morph_LS_HJ_Step ( o%grid, ex, o%phi, vls, 1.0_R8/real(n, R8), st )
+        if ( .not. st%ok() ) return
+        psi1 = min( max(o%phiP0, o%phi), o%phiI )
+        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st )
+        if ( .not. st%ok() ) return
+        call Morph_LS_Band_Follow ( o%grid, ex, o%phi, par%M*H, par%m_off, from, nf, st )
+        if ( .not. st%ok() ) return
+        deallocate( o%phiP0, o%phiI )
+        allocate( o%phiP0(NBN, NBN, size(o%grid%blk)), o%phiI(NBN, NBN, size(o%grid%blk)) )
+        do sl = 1, size(o%grid%blk)
+          b  = o%grid%blk(sl)
+          i0 = mod(b-1, NBLK(1))*NBN
+          j0 = ((b-1)/NBLK(1))*NBN
+          do j = 1, NBN
+            do i = 1, NBN
+              qx = X0(1) + real(i0+i-1, R8)*H
+              qy = X0(2) + real(j0+j-1, R8)*H
+              call Morph_AABB_Nearest ( o%tw, o%fw, qx, qy, s, t, px, py, d2 )
+              o%phiP0(i,j,sl) = Morph_LS_Signed_Value ( o%fw, qx, qy, s, t, px, py, d2 )
+            enddo
+          enddo
+        enddo
+        o%phiI = huge(1.0_R8)
+        if ( hasc ) then
+          call Morph_LS_Inert_Field ( o%grid, o%phiI, st, casing=fc, plane_p=pp, plane_n=pn )
+        else if ( size(pp,2) > 0 ) then
+          call Morph_LS_Inert_Field ( o%grid, o%phiI, st, plane_p=pp, plane_n=pn )
+        endif
+        if ( .not. st%ok() ) return
+        phib = o%phi
+        call Morph_LS_Reinit_If_Needed_Grid ( o%grid, ex, o%phi, par%reinit_band*H, par%reinit_thr, par%reinit_iters, &
+                                              par%reinit_beta, done, eik, st )
+        if ( .not. st%ok() ) return
+        if ( done ) then
+          psi0 = min( max(o%phiP0, phib), o%phiI )
+          psi1 = min( max(o%phiP0, o%phi), o%phiI )
+          call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt2, ng2, dv2, nb2, st )
+          if ( .not. st%ok() ) return
+          nt = nt + nt2
+          ng = ng + ng2
+          dv = dv + dv2
+          nb = nb + nb2
+          o%nre = o%nre + 1
+        endif
       endif
       call Morph_LS_Contour ( o%grid, ex, o%phi, front, st )
       if ( .not. st%ok() ) return
       call Morph_AABB_Build ( tree, front, st )
       call Morph_LS_Fill_Gather ( o%grid, ex, o%phi, gath, st )
       if ( .not. st%ok() ) return
+      if ( instart ) gath%exact => o%fld
       xp  = o%nodes%x
       alp = o%nodes%alive
       if ( hasc ) then
@@ -859,6 +1404,7 @@ contains
       o%nsub  = o%nsub + 1
       o%nfall = o%nfall + nf
       o%nback = o%nback + nb
+      o%nfell = o%nfell + nfl
       o%e     = eik
       frac    = real(k, R8)/real(n, R8)
       halt = .false.
@@ -883,6 +1429,7 @@ contains
                    all( reg%nodes%inert .eqv. o%nodes%inert )
     if ( ok ) ok = all( reg%D == o%D ) .and. reg%vol_fluid == o%vf .and. reg%vol_swept == o%vs .and. reg%e_last == o%e
     if ( ok ) ok = reg%nsub == o%nsub .and. reg%nreinit == o%nre .and. reg%nfall == o%nfall .and. reg%nback == o%nback
+    if ( ok ) ok = reg%nfell == o%nfell .and. ( allocated(reg%phi0) .eqv. o%has0 )
     if ( ok ) ok = reg%cnt%missing == o%cnt%missing .and. reg%cnt%capped == o%cnt%capped .and. &
                    reg%cnt%consumed == o%cnt%consumed .and. reg%cnt%merged == o%cnt%merged .and. &
                    reg%cnt%passed == o%cnt%passed .and. reg%cnt%crossed == o%cnt%crossed .and. &
@@ -906,8 +1453,10 @@ contains
 
 
   !> A regression started on wall and the test's own, moved by ncalls calls
-  !> of d (until an event): compared after every call.
-  subroutine both ( what, wall, par, d, ncalls, hasc, fc, pp, pn, mir, hv, nev )
+  !> of d (until an event): compared after every call. The material
+  !> function mfun where given, else mat_at; passed to the calls where the
+  !> parameters have a start's stroke.
+  subroutine both ( what, wall, par, d, ncalls, hasc, fc, pp, pn, mir, hv, nev, mfun )
     character(len=*),         intent(in) :: what
     type(morph_wall2d_t),     intent(in) :: wall
     type(morph_reg_params_t), intent(in) :: par
@@ -915,26 +1464,31 @@ contains
     integer(I4),              intent(in) :: ncalls, nev
     logical,                  intent(in) :: hasc, mir(:), hv(:)
     type(morph_ls_front_t),   intent(in) :: fc
+    procedure(morph_material_at_i), optional :: mfun
+    procedure(morph_material_at_i), pointer  :: mf
     type(morph_regression_t) :: reg
-    type(own_t)              :: o
+    type(own_t), target      :: o
     type(morph_event_list_t) :: ev, evo
     type(morph_status_t)     :: st, sto
     real(R8)    :: frac, fraco
     integer(I4) :: i, c, n0
     logical     :: ok
 
+    mf => mat_at
+    if ( present(mfun) ) mf => mfun
     if ( hasc ) then
-      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc, &
+      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, ex, st, casing=fc, &
                                    plane_p=pp, plane_n=pn, plane_mirror=mir, hold_vertex=hv )
     else if ( size(pp,2) > 0 ) then
-      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, ex, st, &
                                    plane_p=pp, plane_n=pn, plane_mirror=mir, hold_vertex=hv )
     else
-      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, hold_vertex=hv )
+      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, ex, st, hold_vertex=hv )
     endif
     ok = st%ok()
     if ( ok ) then
       call own_start ( o, reg, wall, hv )
+      o%fld%mat => mf
       ok = all( o%sseg > 0 ) .and. all( o%sseg == reg%cseg ) .and. all( o%endf == reg%end_face ) .and. &
            all( o%hold .eqv. reg%hold )
     endif
@@ -943,7 +1497,11 @@ contains
     if ( .not. ok ) return
     n0 = count(reg%grid%active)
     do c = 1, ncalls
-      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+      if ( par%t0 > 0.0_R8 ) then
+        call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mf )
+      else
+        call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+      endif
       call own_call ( o, par, d, hasc, fc, pp, pn, mir, evo, fraco, sto )
       ok = ok .and. st%ok() .and. sto%ok() .and. frac == fraco
       if ( ok ) ok = agree ( reg, o ) .and. same_events ( ev, evo )
@@ -954,6 +1512,8 @@ contains
     write(*,'(A,A,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,Z16.16)') '   # ', what, ': calls ', min(c, ncalls), ', sub-steps ', &
           reg%nsub, ', reinitialised ', reg%nreinit, ', active blocks ', n0, ' then ', count(reg%grid%active), ', events ', &
           ev%n, ', nodes passed ', reg%cnt%passed, ', bits folded ', folded(reg)
+    if ( par%t0 > 0.0_R8 ) write(*,'(A,A,A,I0,A,L1)') '   # ', what, ': fallbacks of the start''s field ', reg%nfell, &
+          ', the start''s fields still there ', allocated(reg%phi0)
     if ( nev > 0 ) call check ( ev%n == nev, 'the chain made here, ' // what // ': through its event' )
     if ( nev == 0 .and. ev%n /= 0 ) call check ( .false., 'the chain made here, ' // what // ': no event' )
     call Morph_Regression_Free ( reg )
@@ -1028,20 +1588,87 @@ contains
   end subroutine chains
 
 
+  !> The chain made here with a start's stroke: the scenes of the header.
+  subroutine chains_start ()
+    type(morph_wall2d_t)     :: wall
+    type(morph_ls_front_t)   :: fc, fp, none
+    type(morph_reg_params_t) :: par
+    type(morph_status_t)     :: st
+    real(R8)    :: d(64), d2(32), d3(28), pp(2,2), pn(2,2), p1(2,1), n1(2,1), nop(2,0)
+    logical     :: nomir(0), hv(64)
+    integer(I4) :: k
+
+    hv = .false.
+    do k = 1, 64
+      d(k) = (0.9_R8*H)*(1.0_R8 + 0.25_R8*cos(2.0_R8*PI*(real(k, R8) - 0.5_R8)/64.0_R8))
+    enddo
+    call port_wall ( wall, 0.0_R8, 0.2_R8, 0.2_R8, 64 )
+    par = params()
+    par%t0 = 2.0_R8*H
+    call both ( 'the port, a start of 2 h', wall, par, d, 5, .false., none, nop, nop, nomir, hv(1:64), 0 )
+    call both ( 'the port, a start of 2 h, a material no segment has', wall, par, d, 3, .false., none, nop, nop, nomir, &
+                hv(1:64), 0, mat_two )
+    deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+
+    call strip_wall ( wall, 0.5_R8 )
+    wall%mat(9:16) = 2
+    pp(:,1) = [ -0.5_R8, 0.5_R8 ]
+    pn(:,1) = [  1.0_R8, 0.0_R8 ]
+    pp(:,2) = [  0.5_R8, 0.5_R8 ]
+    pn(:,2) = [ -1.0_R8, 0.0_R8 ]
+    d2(1:8)  = 0.8_R8*H
+    d2(9:16) = 0.9_R8*H
+    call both ( 'the strip of two materials, a start of 2 h', wall, par, d2(1:16), 5, .false., none, pp, pn, &
+                [ .true., .true. ], hv(1:17), 0, mat_past )
+    deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+
+    call island_wall ( wall, pp, pn )
+    do k = 1, 32
+      d2(k) = (0.7_R8*H)*(1.0_R8 + 0.2_R8*sin(real(k, R8)))
+    enddo
+    par%t0 = 4.0_R8*H
+    call both ( 'the island, a start of 4 h', wall, par, d2, 8, .false., none, pp, pn, [ .true., .true. ], hv(1:33), 1 )
+    deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.9_R8, -2.0_R8, 0.9_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), fp, st )
+    call bumps_wall ( wall, p1, n1 )
+    call both ( 'half an island under a casing, a start of 4 h', wall, par, d2, 8, .true., fp, p1, n1, [ .true. ], &
+                hv(1:34), 1 )
+    deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+
+    call grain_wall ( wall, .false. )
+    hv(7) = .true.
+    do k = 1, 28
+      d3(k) = (0.8_R8*H)*(1.0_R8 + 0.1_R8*cos(real(k, R8)))
+    enddo
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.75_R8, -2.0_R8, 0.75_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), fc, st )
+    par%t0 = 2.0_R8*H
+    call both ( 'the grain, a start of 2 h', wall, par, d3, 6, .true., fc, nop, nop, nomir, hv(1:29), 0 )
+  end subroutine chains_start
+
+
   !> Morph_Regression_Advance refuses: the code, a word of the message,
-  !> fraction 0, the regression as it was (r0) and ready.
-  subroutine refused ( reg, r0, d, code, what, word )
+  !> fraction 0, the regression as it was (r0) and ready. With mat_at as
+  !> material_at where given is true.
+  subroutine refused ( reg, r0, d, code, what, word, given )
     type(morph_regression_t), intent(inout) :: reg
     type(morph_regression_t), intent(in)    :: r0
     real(R8),                 intent(in)    :: d(:)
     integer(I4),              intent(in)    :: code
     character(len=*),         intent(in)    :: what, word
+    logical, optional,        intent(in)    :: given
     type(morph_event_list_t) :: ev
     type(morph_status_t)     :: st
     real(R8) :: frac
-    logical  :: ok
+    logical  :: ok, withmat
+    withmat = .false.
+    if ( present(given) ) withmat = given
     frac = -1.0_R8
-    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    if ( withmat ) then
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+    else
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    endif
     ok = st%code == code .and. index(st%message, word) > 0 .and. frac == 0.0_R8 .and. ev%n == 0 .and. reg%ready
     if ( ok ) ok = same3(reg%phi, r0%phi) .and. same(reg%nodes%x, r0%nodes%x) .and. all( reg%D == r0%D ) .and. &
                    reg%nsub == r0%nsub .and. allocated(reg%phi0)
@@ -1126,8 +1753,21 @@ contains
     reg%par%M = 9.5_R8
     call refused ( reg, r0, d, MORPH_ERR_INPUT, '2 iterations in a band of M = 9.5 (8 > 7.5, where M - 1 would pass)', &
                    '2 iterations' )
+    reg%par%t0 = -1.0e-12_R8
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a start''s stroke t0 below 0', 'stroke t0 is' )
+    reg%par%t0 = nan
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a start''s stroke t0 that is a NaN', 'stroke t0 is' )
+    reg%par%t0 = inf
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a start''s stroke t0 that is infinite (material_at given)', 'stroke t0 is', &
+                   .true. )
     reg%par%t0 = H
-    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a start''s stroke t0 above 0', 'no rule yet' )
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a first sub-step of the start (t0 = h, 0.7 h in 3 sub-steps) without ' // &
+                   'material_at', 'material_at is not given' )
+    reg%par%t0 = 0.25_R8*H
+    d = 0.5_R8*H
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a first sub-step that ends at t0 to the bit (t0 = h/4, h/2 in 2 ' // &
+                   'sub-steps) without material_at', 'material_at is not given' )
+    d = 0.7_R8*H
     d = 1.0e9_R8
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a displacement of more sub-steps than half the largest integer', &
                    'sub-steps asked' )
@@ -1153,6 +1793,22 @@ contains
     frac = -1.0_R8
     call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
     call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 1, 'a reinitialisation''s beta of 0: accepted, one sub-step' )
+    reg = r0
+    reg%par%t0 = H
+    d    = 0.0_R8
+    frac = -1.0_R8
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 0 .and. allocated(reg%phi0), &
+                 'no displacement with a start''s stroke and without material_at: fraction 1, nothing moves' )
+    reg = r0
+    reg%par%t0 = 0.2_R8*H
+    d    = 0.7_R8*H
+    frac = -1.0_R8
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 3 .and. .not. allocated(reg%phi0), &
+                 'a first sub-step beyond t0 (t0 = 0.2 h, 0.7 h in 3 sub-steps) without material_at: accepted, three ' // &
+                 'ordinary sub-steps, the start''s fields freed' )
+    d = 0.25_R8*H
     call Morph_Regression_Free ( reg )
     call strip_wall ( wall, 0.5_R8 )
     call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st )
@@ -1250,25 +1906,49 @@ contains
   end subroutine grain_wall
 
 
-  !> n simulated ranks against one: the port (isl false) or the island.
+  !> One call of Morph_Regression_Advance on any exchange: with mat_two as
+  !> material_at where withmat.
+  subroutine adv ( reg, d, xch, ev, frac, st, withmat )
+    type(morph_regression_t), intent(inout) :: reg
+    real(R8),                 intent(in)    :: d(:)
+    class(morph_exchange_t),  intent(inout) :: xch
+    type(morph_event_list_t), intent(inout) :: ev
+    real(R8),                 intent(out)   :: frac
+    type(morph_status_t),     intent(out)   :: st
+    logical,                  intent(in)    :: withmat
+    if ( withmat ) then
+      call Morph_Regression_Advance ( reg, d, xch, ev, frac, st, material_at=mat_two )
+    else
+      call Morph_Regression_Advance ( reg, d, xch, ev, frac, st )
+    endif
+  end subroutine adv
+
+
+  !> n simulated ranks against one: the port (isl false) or the island; with
+  !> t0 > 0 (the port) a start of t0 and the material function mat_two.
   !> Block b on rank 5 b mod min(n, 3): every rank but the fourth has blocks.
-  subroutine ranks ( n, isl )
+  subroutine ranks ( n, isl, t0 )
     integer(I4), intent(in) :: n
     logical,     intent(in) :: isl
+    real(R8),    intent(in) :: t0
     type(morph_sim_world_t), target :: world
     type(morph_regression_t) :: r1
     type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
     type(morph_event_list_t) :: ev1
     type(morph_status_t)     :: st, st1
     real(R8), allocatable    :: d(:)
     real(R8)    :: pp(2,2), pn(2,2), f1(8), frac
-    integer(I4) :: own(NB), b, nbr(0:n-1), i, k, nc, c
-    logical     :: oks(0:n-1), okr(0:n-1), ok1(0:n-1)
+    integer(I4) :: own(NB), b, nbr(0:n-1), i, k, nc, c, bad
+    logical     :: oks(0:n-1), okr(0:n-1), ok1(0:n-1), okb(0:n-1), wm
     character(len=24) :: what
 
     do b = 1, NB
       own(b) = mod(5*b, min(n, 3))
     enddo
+    par    = params()
+    par%t0 = t0
+    wm     = t0 > 0.0_R8
     if ( isl ) then
       what = 'the island'
       call island_wall ( wall, pp, pn )
@@ -1276,21 +1956,26 @@ contains
       do k = 1, 32
         d(k) = (0.7_R8*H)*(1.0_R8 + 0.2_R8*sin(real(k, R8)))
       enddo
-      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st1, &
+      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st1, &
                                    plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
     else
       what = 'the port'
+      if ( wm ) what = 'the port in a start'
       call port_wall ( wall, 0.0_R8, 0.2_R8, 0.2_R8, 64 )
       allocate( d(64) )
       do k = 1, 64
         d(k) = (0.9_R8*H)*(1.0_R8 + 0.25_R8*cos(2.0_R8*PI*(real(k, R8) - 0.5_R8)/64.0_R8))
       enddo
-      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st1 )
+      if ( wm ) then
+        call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_two, ex, st1 )
+      else
+        call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st1 )
+      endif
     endif
     nc = 0
     f1 = -1.0_R8
     do c = 1, 5
-      call Morph_Regression_Advance ( r1, d, ex, ev1, frac, st )
+      call adv ( r1, d, ex, ev1, frac, st, wm )
       st1%code = max(st1%code, st%code)
       nc     = c
       f1(c)  = frac
@@ -1300,7 +1985,9 @@ contains
     oks = .false.
     okr = .false.
     ok1 = .false.
+    okb = .true.
     nbr = -1
+    bad = min(n, 3) - 1
     !$omp parallel num_threads(n)
     block
       type(morph_exchange_sim_t) :: xs
@@ -1315,29 +2002,31 @@ contains
       xs%me = tt
       xs%world => world
       if ( isl ) then
-        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, params(), mat_at, xs, s, &
+        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, par, mat_at, xs, s, &
                                      plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+      else if ( wm ) then
+        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, par, mat_two, xs, s )
       else
-        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, params(), mat_at, xs, s )
+        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, par, mat_at, xs, s )
       endif
       ok = s%ok() .and. rg%ready
       fr = -1.0_R8
       if ( tt == n - 1 ) then
-        call Morph_Regression_Advance ( rg, -d, xs, evr, fr, s )
+        call adv ( rg, -d, xs, evr, fr, s, wm )
         ok1(tt) = index(s%message, 'negative') > 0
       else
-        call Morph_Regression_Advance ( rg, d, xs, evr, fr, s )
+        call adv ( rg, d, xs, evr, fr, s, wm )
         ok1(tt) = index(s%message, 'refused on rank ' // achar(48 + n - 1)) > 0
       endif
       ok1(tt) = ok1(tt) .and. ok .and. s%code == MORPH_ERR_INPUT .and. fr == 0.0_R8 .and. rg%ready .and. rg%nsub == 0 .and. &
                 all( rg%D == 0.0_R8 ) .and. evr%n == 0
       fr = -1.0_R8
-      call Morph_Regression_Advance ( rg, real(1 + min(tt, 1), R8)*d, xs, evr, fr, s )
+      call adv ( rg, real(1 + min(tt, 1), R8)*d, xs, evr, fr, s, wm )
       okr(tt) = ok .and. s%code == MORPH_ERR_INPUT .and. fr == 0.0_R8 .and. rg%ready .and. rg%nsub == 0 .and. &
                 all( rg%D == 0.0_R8 ) .and. evr%n == 0
       if ( tt == 0 ) okr(tt) = okr(tt) .and. index(s%message, 'different displacements') > 0
       do cc = 1, nc
-        call Morph_Regression_Advance ( rg, d, xs, evr, fr, s )
+        call adv ( rg, d, xs, evr, fr, s, wm )
         ok = ok .and. s%ok() .and. fr == f1(cc)
       enddo
       if ( ok ) ok = all( rg%grid%active .eqv. r1%grid%active )
@@ -1351,8 +2040,8 @@ contains
              all( rg%nodes%anchor .eqv. r1%nodes%anchor ) .and. all( rg%nodes%alive .eqv. r1%nodes%alive )
         ok = ok .and. all( rg%D == r1%D ) .and. rg%vol_fluid == r1%vol_fluid .and. rg%vol_swept == r1%vol_swept .and. &
              rg%e_last == r1%e_last .and. rg%nsub == r1%nsub .and. rg%nreinit == r1%nreinit .and. &
-             rg%nfall == r1%nfall .and. rg%nback == r1%nback .and. rg%cnt%missing == r1%cnt%missing .and. &
-             rg%cnt%lost == r1%cnt%lost .and. evr%n == ev1%n
+             rg%nfall == r1%nfall .and. rg%nback == r1%nback .and. rg%nfell == r1%nfell .and. &
+             rg%cnt%missing == r1%cnt%missing .and. rg%cnt%lost == r1%cnt%lost .and. evr%n == ev1%n
         if ( ok ) then
           do e = 1, ev1%n
             ok = ok .and. evr%ev(e)%code == ev1%ev(e)%code .and. evr%ev(e)%face == ev1%ev(e)%face .and. &
@@ -1362,6 +2051,22 @@ contains
         nbr(tt) = size(rg%grid%blk)
       endif
       oks(tt) = ok
+      if ( wm ) then
+        ! a start's field refused on rank bad alone: the nearest segment of one of its nodes out of range
+        call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, par, mat_two, xs, s )
+        ok = s%ok() .and. rg%ready
+        if ( ok .and. tt == bad ) ok = size(rg%cps) > 0
+        if ( ok .and. tt == bad ) rg%cps(1,1,1) = 0
+        fr = -1.0_R8
+        call adv ( rg, d, xs, evr, fr, s, wm )
+        ok = ok .and. s%code == MORPH_ERR_INPUT .and. fr == 0.0_R8 .and. .not. rg%ready .and. rg%nsub == 0
+        if ( tt == bad ) then
+          ok = ok .and. index(s%message, 'nearest segment out of') > 0
+        else
+          ok = ok .and. index(s%message, 'start field: refused on rank ' // achar(48 + bad)) > 0
+        endif
+        okb(tt) = ok
+      endif
       call Morph_Regression_Free ( rg )
     end block
     !$omp end parallel
@@ -1373,6 +2078,15 @@ contains
     call check ( st1%ok() .and. all( oks ) .and. sum(nbr) == count(r1%grid%active) .and. &
                  ( ev1%n == 1 .eqv. isl ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                  ': each rank''s blocks, the nodes, D, the sums, the events and the fractions have the bits of one rank' )
+    if ( wm ) then
+      call check ( r1%nfell > 0 .and. .not. allocated(r1%phi0), achar(48+n) // ' simulated ranks, ' // trim(what) // &
+                   ': the fallbacks of the start''s field (a material no segment has, at x > 0) above 0, the start passed' )
+      call check ( all( okb ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
+                   ': a start''s field refused on one rank alone (a nearest segment out of range), all refuse (its ' // &
+                   'message there, its code and rank elsewhere), not ready' )
+      if ( n == 2 ) write(*,'(A,I0,A,I0)') '   # the port in a start: fallbacks of the start''s field ', r1%nfell, &
+            ', sub-steps ', r1%nsub
+    endif
     call Morph_Regression_Free ( r1 )
   end subroutine ranks
 
@@ -1461,46 +2175,65 @@ contains
 
 
   !> One rank, the port. A call of one sub-step: the exchange's calls counted
-  !> (and those of a front made alone, the calls before the step with the
-  !> verdict at entry), then each made to fail in turn; one call past the
-  !> last. A call of two sub-steps: the last call of each kind fails.
-  subroutine exchange_fails ()
+  !> (and those before the step: the verdict at entry and a front made
+  !> alone), then each made to fail in turn; one call past the last. A call
+  !> of two sub-steps: the last call of each kind fails. With t0 > 0 the
+  !> sub-steps are of the start, and only the verdict at entry comes before
+  !> the field.
+  subroutine exchange_fails ( t0 )
+    real(R8), intent(in) :: t0
     type(failing_exchange_t) :: fx
     type(morph_regression_t) :: reg, r1
     type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
     type(morph_ls_front_t)   :: front
     type(morph_event_list_t) :: ev
     type(morph_status_t)     :: st, s2
     real(R8), allocatable    :: pb(:,:,:)
     real(R8)    :: d(64), frac
     integer(I4) :: i, k, kind, calls(3), pre(3), ca(3), cb(3), nkept, nnot
-    logical     :: ok, unch
+    logical     :: ok, unch, wm
     character(len=12) :: what(3)
+    character(len=24) :: tag
+    procedure(morph_material_at_i), pointer :: mf
 
     what = [ character(len=12) :: 'allgather', 'swap', 'ordered sum' ]
+    par    = params()
+    par%t0 = t0
+    wm     = t0 > 0.0_R8
+    tag    = 'the port'
+    mf     => mat_at
+    if ( wm ) tag = 'the port in a start'
+    if ( wm ) mf => mat_two
     call port_wall ( wall, 0.0_R8, 0.2_R8, 0.2_R8, 64 )
     d = 0.25_R8*H
-    call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+    call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
+    ok = st%ok()
+    if ( wm ) then
+      pre = [ 1, 0, 0 ]
+    else
+      fx%calls = 0
+      call Morph_LS_Contour ( r1%grid, fx, r1%phi, front, s2 )
+      pre    = fx%calls
+      pre(1) = pre(1) + 1
+      ok = ok .and. s2%ok()
+    endif
     fx%calls = 0
-    call Morph_LS_Contour ( r1%grid, fx, r1%phi, front, s2 )
-    pre    = fx%calls
-    pre(1) = pre(1) + 1
-    ok = st%ok() .and. s2%ok()
-    fx%calls = 0
-    call Morph_Regression_Advance ( r1, d, fx, ev, frac, s2 )
+    call adv ( r1, d, fx, ev, frac, s2, wm )
     calls = fx%calls
-    ok = ok .and. s2%ok() .and. frac == 1.0_R8 .and. r1%nsub == 1 .and. all( calls >= pre ) .and. sum(calls) > sum(pre)
+    ok = ok .and. s2%ok() .and. frac == 1.0_R8 .and. r1%nsub == 1 .and. all( calls >= pre ) .and. sum(calls) > sum(pre) &
+            .and. ( allocated(r1%phi0) .eqv. wm )
     nkept = 0
     nnot  = 0
     do kind = 1, 3
       do k = 1, calls(kind)
         fx%fail = 0
-        call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+        call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
         pb = reg%phi
         fx%calls = 0
         fx%fail(kind) = k
         frac = -1.0_R8
-        call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+        call adv ( reg, d, fx, ev, frac, s2, wm )
         if ( .not. ( st%ok() .and. s2%code == MORPH_ERR_EXCHANGE .and. index(s2%message, trim(what(kind))) > 0 .and. &
                      frac == 0.0_R8 .and. ev%n == 0 ) ) ok = .false.
         if ( reg%ready .neqv. ( k <= pre(kind) ) ) ok = .false.
@@ -1512,69 +2245,93 @@ contains
         else
           nnot = nnot + 1
           fx%fail = 0
-          call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+          call adv ( reg, d, fx, ev, frac, s2, wm )
           if ( s2%code /= MORPH_ERR_SHAPE ) ok = .false.
         endif
         call Morph_Regression_Free ( reg )
       enddo
     enddo
     fx%fail = 0
-    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
     fx%calls = 0
     fx%fail  = calls + 1
-    call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+    call adv ( reg, d, fx, ev, frac, s2, wm )
     if ( ok ) ok = st%ok() .and. s2%ok() .and. frac == 1.0_R8 .and. all( shape(reg%phi) == shape(r1%phi) )
     if ( ok ) ok = same3(reg%phi, r1%phi) .and. same(reg%nodes%x, r1%nodes%x) .and. all( reg%D == r1%D ) .and. &
                    nkept == sum(pre) .and. nnot == sum(calls) - sum(pre)
-    call check ( ok, 'an exchange that fails at each call in turn (the port, one sub-step): its status, the fraction 0; ' // &
-                 'ready and untouched where it failed before the step, else not ready and the next call refused; one ' // &
-                 'call past the last, the bits of the reference' )
-    write(*,'(A,3(I0,1X),A,3(I0,1X),A,I0,A,I0)') '   # the exchange''s calls in that call (allgathers, swaps, ordered sums): ', &
-          calls, '; before the step: ', pre, '; left ready by ', nkept, ' failures, not ready by ', nnot
+    call check ( ok, 'an exchange that fails at each call in turn (' // trim(tag) // ', one sub-step): its status, the ' // &
+                 'fraction 0; ready and untouched where it failed before the step, else not ready and the next call ' // &
+                 'refused; one call past the last, the bits of the reference' )
+    if ( wm ) then
+      write(*,'(A,3(I0,1X),A,3(I0,1X),A,I0,A,I0)') '   # the exchange''s calls in that call of the start (allgathers, ' // &
+            'swaps, ordered sums): ', calls, '; before the field: ', pre, '; left ready by ', nkept, &
+            ' failures, not ready by ', nnot
+    else
+      write(*,'(A,3(I0,1X),A,3(I0,1X),A,I0,A,I0)') '   # the exchange''s calls in that call (allgathers, swaps, ' // &
+            'ordered sums): ', calls, '; before the step: ', pre, '; left ready by ', nkept, ' failures, not ready by ', nnot
+    endif
     call Morph_Regression_Free ( reg )
     call Morph_Regression_Free ( r1 )
 
     d = 0.5_R8*H
     fx%fail = 0
-    call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+    call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
     fx%calls = 0
-    call Morph_Regression_Advance ( r1, d, fx, ev, frac, s2 )
+    call adv ( r1, d, fx, ev, frac, s2, wm )
     calls = fx%calls
     ok = st%ok() .and. s2%ok() .and. r1%nsub == 2
     do kind = 1, 3
       fx%fail = 0
-      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
       fx%calls = 0
       fx%fail(kind) = calls(kind)
       frac = -1.0_R8
-      call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+      call adv ( reg, d, fx, ev, frac, s2, wm )
       if ( .not. ( st%ok() .and. s2%code == MORPH_ERR_EXCHANGE .and. frac == 0.5_R8 .and. .not. reg%ready .and. &
                    reg%nsub == 1 ) ) ok = .false.
       call Morph_Regression_Free ( reg )
     enddo
-    call check ( ok, 'an exchange that fails at its last call of each kind in a call of two sub-steps: the fraction 1/2, ' // &
-                 'one sub-step counted, not ready' )
+    if ( wm ) then
+      call check ( ok, 'an exchange that fails at its last call of each kind in a call of two sub-steps of the start: ' // &
+                   'the fraction 1/2, one sub-step counted, not ready' )
+    else
+      call check ( ok, 'an exchange that fails at its last call of each kind in a call of two sub-steps: the fraction ' // &
+                   '1/2, one sub-step counted, not ready' )
+    endif
     d = 0.25_R8*H
     fx%fail = 0
-    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, fx, st )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mf, fx, st )
     fx%calls = 0
-    call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+    call adv ( reg, d, fx, ev, frac, s2, wm )
     ca = fx%calls
     ok = st%ok() .and. s2%ok()
+    if ( .not. wm ) then
+      fx%calls = 0
+      call Morph_LS_Contour ( reg%grid, fx, reg%phi, front, s2 )
+      pre    = fx%calls
+      pre(1) = pre(1) + 1
+      ok = ok .and. s2%ok()
+    endif
     fx%calls = 0
-    call Morph_LS_Contour ( reg%grid, fx, reg%phi, front, s2 )
-    pre    = fx%calls
-    pre(1) = pre(1) + 1
-    ok = ok .and. s2%ok()
-    fx%calls = 0
-    call Morph_Regression_Advance ( reg, d, fx, ev, frac, s2 )
+    call adv ( reg, d, fx, ev, frac, s2, wm )
     cb = fx%calls
     ok = ok .and. s2%ok() .and. reg%nsub == 2 .and. all( shape(reg%phi) == shape(r1%phi) )
     if ( ok ) ok = same3(reg%phi, r1%phi) .and. same(reg%nodes%x, r1%nodes%x)
-    call check ( ok .and. all( calls == ca + cb - pre ), 'a call of two sub-steps: the bits of two calls of one, and their ' // &
-                 'calls of the exchange less the verdict and the front of the second (the front kept between sub-steps)' )
-    write(*,'(A,3(I0,1X),A,3(I0,1X),A,3(I0,1X),A,3(I0,1X))') '   # the exchange''s calls: two sub-steps in a call ', calls, &
-          '; the two calls of one ', ca, 'and ', cb, '; a verdict and a front ', pre
+    if ( wm ) then
+      call check ( ok .and. all( calls == ca + cb - pre ), 'a call of two sub-steps of the start: the bits of two calls ' // &
+                   'of one, and their calls of the exchange less the verdict of the second' )
+    else
+      call check ( ok .and. all( calls == ca + cb - pre ), 'a call of two sub-steps: the bits of two calls of one, and ' // &
+                   'their calls of the exchange less the verdict and the front of the second (the front kept between ' // &
+                   'sub-steps)' )
+    endif
+    if ( wm ) then
+      write(*,'(A,3(I0,1X),A,3(I0,1X),A,3(I0,1X),A,3(I0,1X))') '   # the exchange''s calls in the start: two sub-steps ' // &
+            'in a call ', calls, '; the two calls of one ', ca, 'and ', cb, '; a verdict ', pre
+    else
+      write(*,'(A,3(I0,1X),A,3(I0,1X),A,3(I0,1X),A,3(I0,1X))') '   # the exchange''s calls: two sub-steps in a call ', &
+            calls, '; the two calls of one ', ca, 'and ', cb, '; a verdict and a front ', pre
+    endif
     call Morph_Regression_Free ( reg )
     call Morph_Regression_Free ( r1 )
   end subroutine exchange_fails

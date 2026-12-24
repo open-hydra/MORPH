@@ -25,7 +25,11 @@
 !> Morph_LS_Fill_Eval), the same on every rank. Where it reads a node not
 !> gathered, far from the zero level, phi takes the signed distance from the
 !> front (Morph_LS_Distance; phi only grows at a fixed point, so its sign
-!> there is the front's): used only to tell inert nodes.
+!> there is the front's): used only to tell inert nodes. Where the gather
+!> carries a field known at every point (its exact, morph_ls_field_t: the
+!> start's stroke), phi and its gradient are that field's at the point, and
+!> no stencil is missing; the front given to the step is still the zero
+!> level of the gathered phi.
 !>
 !> A STEP (Morph_LS_Nodes_Step), ds the stroke since the last step, h the
 !> grid's spacing:
@@ -735,13 +739,19 @@ contains
 
 
   !> phi and its gradient at (px, py) from the gather; miss when a stencil
-  !> node is not gathered (or the point is far, or the gather empty).
+  !> node is not gathered (or the point is far, or the gather empty). With a
+  !> field in the gather (its exact), that field's, and never a miss.
   pure subroutine phi_at ( gath, px, py, v, gx, gy, miss )
     type(morph_ls_fill_gather_t), intent(in)  :: gath
     real(R8),                     intent(in)  :: px, py
     real(R8),                     intent(out) :: v, gx, gy
     logical,                      intent(out) :: miss
     integer(I4) :: why
+    if ( associated(gath%exact) ) then
+      call gath%exact%at ( px, py, v, gx, gy )
+      miss = .false.
+      return
+    endif
     call Morph_LS_Fill_Eval ( gath, px, py, v, gx, gy, why )
     miss = why /= 0
   end subroutine phi_at
