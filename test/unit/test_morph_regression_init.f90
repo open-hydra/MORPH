@@ -37,6 +37,12 @@
 !>     beyond that, a corner of the casing ONBODY h from the end.
 !>   * The refusals, each with its code, reg not ready; planes that the
 !>     inert field refuses, through the start.
+!>   * What the start keeps for the steps that follow: the chains, the
+!>     node -> wall vertex map, the end faces, the nodes' places, the trees,
+!>     the bodies with their flags and the held nodes, on the notch numbered
+!>     from either end and on a closed square; a start on a started
+!>     regression and after a refused one, with no free between; the
+!>     refusals of the two flags.
 !>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build): the
 !>     grain in units 5/128 as three blocks joined by 101 records, in a wedge
 !>     whose sides are at (cos, sin) = (4/5, -+3/5), so that r is exact, and
@@ -68,6 +74,7 @@ program test_morph_regression_init
   use Morph_Exchange
   use Morph_Exchange_Sim
   use Morph_LS_Distance
+  use Morph_AABB,          only: Morph_AABB_Nearest
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_positive_inf
   use Morph_Regression
   use Morph_Domain_m,      only: morph_domain_t
@@ -108,6 +115,7 @@ program test_morph_regression_init
   call obtuse_thresholds ()
   call refusals ()
   call plane_refusals ()
+  call kept ()
   call from_mesh ()
   call wall_refusals ()
   n = 1
@@ -838,6 +846,166 @@ contains
                  'refused: plane points without normals' )
     call Morph_Regression_Free ( reg )
   end subroutine plane_refusals
+
+
+  !> A square of gas in the propellant, corners (-1/4, 0) and (1/4, 1/2):
+  !> one closed chain of 32 segments, counter-clockwise (the fluid on the
+  !> left).
+  subroutine square ( wall )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8)    :: c(2,5)
+    integer(I4) :: k, m, q
+    c = reshape([ -0.25_R8, 0.0_R8,  0.25_R8, 0.0_R8,  0.25_R8, 0.5_R8,  -0.25_R8, 0.5_R8,  -0.25_R8, 0.0_R8 ], [2,5])
+    allocate( wall%x(2,32), wall%seg(2,32), wall%kind(32), wall%mat(32) )
+    q = 0
+    do k = 1, 4
+      do m = 0, 7
+        q = q + 1
+        wall%x(:,q)   = c(:,k) + (c(:,k+1) - c(:,k))*(real(m, R8)/8.0_R8)
+        wall%seg(:,q) = [ q, mod(q, 32) + 1 ]
+      enddo
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+  end subroutine square
+
+
+  !> What the start keeps for the steps that follow (the module header): the
+  !> chains, the node -> wall vertex map, the end faces, the nodes' places,
+  !> the trees, the bodies with their flags, the held nodes; a start frees
+  !> the regression first; the refusals of the two flags.
+  subroutine kept ()
+    type(morph_regression_t)      :: reg
+    type(morph_wall2d_t)          :: wall, wrev
+    type(morph_ls_front_t)        :: fc
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)          :: st
+    type(morph_reg_params_t)      :: par
+    real(R8)    :: pp(2,1), pn(2,1), t, qx, qy, d2
+    logical     :: hv(11), ok
+    integer(I4) :: i, k, s
+
+    ! the notch of obtuse_planes: one open chain of 10 segments, 11 nodes; its plane a mirror, its apex held
+    call face ( wall, 5, [ 0.375_R8, 0.0_R8 ], [ 0.0_R8, 0.5_R8 ], [ -0.375_R8, 0.0_R8 ] )
+    pp(:,1) = [ 0.25_R8, 0.0_R8 ]
+    pn(:,1) = [ 0.0_R8, 3.0_R8 ]
+    par%M = 16.0_R8
+    hv = .false.
+    hv(6) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true. ], hold_vertex=hv )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'the notch with a mirror plane and its apex held: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%cfirst) == 2 .and. size(reg%cseg) == 10 .and. size(reg%cclosed) == 1
+      if ( ok ) ok = all( reg%cfirst == [ 1, 11 ] ) .and. all( reg%cseg == [ (k, k = 1, 10) ] ) .and. .not. reg%cclosed(1)
+      call check ( ok, 'kept: one open chain, the 10 segments in order' )
+      ok = size(reg%vmap) == 11 .and. all( shape(reg%x_ref) == [ 2, 11 ] )
+      if ( ok ) ok = all( reg%vmap == [ (k, k = 1, 11) ] ) .and. all( reg%x_ref == wall%x ) .and. all( reg%nodes%x == reg%x_ref )
+      call check ( ok, 'kept: node n on wall vertex n; x_ref the nodes'' places, bit for bit' )
+      ok = all( shape(reg%end_face) == [ 2, 1 ] )
+      if ( ok ) ok = all( reg%end_face(:,1) == [ 1, 10 ] )
+      call check ( ok, 'kept: the end faces, segments 1 and 10' )
+      ok = size(reg%hold) == 11
+      if ( ok ) ok = count( reg%hold ) == 1 .and. reg%hold(6)
+      call check ( ok, 'kept: the node of the held vertex, and no other' )
+      ok = all( shape(reg%plane_p) == [ 2, 1 ] ) .and. all( shape(reg%plane_n) == [ 2, 1 ] ) .and. size(reg%plane_mirror) == 1
+      if ( ok ) ok = all( reg%plane_p == pp ) .and. all( reg%plane_n == pn ) .and. reg%plane_mirror(1) .and. .not. reg%has_casing
+      call check ( ok, 'kept: the plane as given (its normal of length 3), a mirror; no casing' )
+      ok = reg%front0%ns == 10
+      if ( ok ) then
+        do k = 1, 10
+          ok = ok .and. all( reg%front0%x(:,reg%front0%seg(1,k)) == wall%x(:,wall%seg(1,k)) ) &
+                  .and. all( reg%front0%x(:,reg%front0%seg(2,k)) == wall%x(:,wall%seg(2,k)) )
+        enddo
+      endif
+      call check ( ok, 'kept: segment s of front0 is the wall''s segment s' )
+      ! beyond the right end the nearest point of front0 and of the wall front is the end itself, (3/8, 0)
+      call Morph_AABB_Nearest ( reg%tree0, reg%front0, 0.75_R8, 0.15625_R8, s, t, qx, qy, d2 )
+      ok = s == 1 .and. qx == 0.375_R8 .and. qy == 0.0_R8 .and. d2 == 0.1650390625_R8
+      call Morph_AABB_Nearest ( reg%treeW, reg%frontW, -0.75_R8, 0.15625_R8, s, t, qx, qy, d2 )
+      call check ( ok .and. s == 10 .and. qx == -0.375_R8 .and. qy == 0.0_R8 .and. d2 == 0.1650390625_R8, &
+                   'kept: the trees of front0 and of the wall front (the nearest point of (+-3/4, 5/32): the end)' )
+    endif
+
+    ! a second start on the started regression, no free between: the same wall, its vertices numbered and its
+    ! segments stored from the other end (vertex v the old 12 - v, segment j the old 11 - j); the old vertex 9 held
+    wrev = wall
+    wrev%x = wall%x(:, [ (12 - k, k = 1, 11) ])
+    do k = 1, 10
+      wrev%seg(:,k) = [ k + 1, k ]
+    enddo
+    hv = .false.
+    hv(3) = .true.
+    call Morph_Regression_Init ( reg, wrev, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, hold_vertex=hv )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'a second start with no free between: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%cseg) == 10 .and. size(reg%vmap) == 11 .and. all( shape(reg%x_ref) == [ 2, 11 ] )
+      if ( ok ) ok = all( reg%cseg == [ (11 - k, k = 1, 10) ] ) .and. all( reg%end_face(:,1) == [ 10, 1 ] )
+      call check ( ok, 'kept: segments stored from the other end, the chain from its open start; its end faces 10 and 1' )
+      if ( ok ) ok = all( reg%vmap == [ (12 - k, k = 1, 11) ] ) .and. all( reg%x_ref == wall%x )
+      call check ( ok, 'kept: vertices numbered from the other end, node n on vertex 12 - n, x_ref in chain order' )
+      ok = size(reg%hold) == 11 .and. size(reg%plane_mirror) == 1
+      if ( ok ) ok = count( reg%hold ) == 1 .and. reg%hold(9) .and. .not. reg%plane_mirror(1)
+      call check ( ok, 'kept: the held vertex 3 is node 9; without the mirror flags the plane inert' )
+    endif
+
+    ! a start refused on a started regression, then a start after the refused one, no free between
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=pp )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready, 'a start refused on a started regression: not ready' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
+    ok = st%ok() .and. reg%ready
+    if ( ok ) ok = size(reg%plane_p,2) == 0 .and. size(reg%plane_n,2) == 0 .and. size(reg%plane_mirror) == 0 &
+                   .and. size(reg%hold) == 11 .and. .not. any( reg%hold )
+    call check ( ok, 'a start after a refused one with no free between: started, no plane kept, no node held' )
+
+    ! a closed chain inside a casing, a vertex held
+    call square ( wrev )
+    call line_casing ( fc )
+    call Morph_Regression_Init ( reg, wrev, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc, &
+                                 hold_vertex=[ (k == 1, k = 1, 32) ] )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'a square of gas inside a casing, its first vertex held: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%vmap) == 32 .and. size(reg%hold) == 32
+      if ( ok ) ok = reg%cclosed(1) .and. all( reg%end_face == 0 ) .and. all( reg%vmap == [ (k, k = 1, 32) ] ) &
+                     .and. count( reg%hold ) == 1 .and. reg%hold(1)
+      call check ( ok, 'kept: a closed chain, no end face, its first vertex held' )
+      ok = reg%has_casing .and. reg%casing%ns == 1 .and. size(reg%plane_mirror) == 0
+      if ( ok ) ok = all( reg%casing%x == fc%x ) .and. all( reg%casing%seg == fc%seg )
+      call check ( ok, 'kept: the casing as given, no plane' )
+    endif
+    call Morph_Regression_Free ( reg )
+    call check ( .not. reg%ready .and. reg%nch == 0 .and. .not. reg%has_casing .and. .not. allocated(reg%cseg) &
+                 .and. .not. allocated(reg%hold) .and. .not. allocated(reg%plane_p), 'freed: nothing kept' )
+
+    ! the refusals of the two flags
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_mirror=[ .true. ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'without planes') > 0, &
+                 'refused: mirror flags without planes' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .false. ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, '2 mirror flags for 1') > 0, &
+                 'refused: two mirror flags for one plane' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 hold_vertex=[ (.false., k = 1, 12) ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, '12 hold_vertex flags for 11') > 0, &
+                 'refused: 12 hold flags for 11 wall vertices' )
+    hv = .false.
+    hv(1) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, hold_vertex=hv )
+    call check ( st%code == MORPH_ERR_INPUT .and. .not. reg%ready .and. index(st%message, 'open end of chain 1') > 0, &
+                 'refused: the vertex at the open start of a chain held' )
+    hv = .false.
+    hv(11) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, hold_vertex=hv )
+    call check ( st%code == MORPH_ERR_INPUT .and. .not. reg%ready .and. index(st%message, 'open end of chain 1') > 0, &
+                 'refused: the vertex at the open end of a chain held' )
+    call Morph_Regression_Free ( reg )
+  end subroutine kept
 
 
   subroutine refusals ()

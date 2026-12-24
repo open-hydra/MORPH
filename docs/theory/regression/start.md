@@ -31,17 +31,22 @@ The parameters (`morph_reg_params_t`):
 `Morph_Regression_Init` also takes the grid (`nblk` blocks of `nbn` $\times$ `nbn` nodes, spacing $h$, first node
 $x_0$, `owner(b)` the rank of block $b$; [Grid of Blocks](blocks.md)), the caller's `material_at`, a pure function
 that gives the material at a point $(x, y)$, the exchange, and the casing and the planes as `Morph_LS_Inert_Field`
-takes them ([Inert Bodies and Start-Up](startup.md)).
+takes them ([Inert Bodies and Start-Up](startup.md)). Two optional sets of flags go with them: `plane_mirror(n)`,
+true at a plane that is a symmetry plane (without it every plane is inert, as the casing), and `hold_vertex(nv)`,
+true at the wall vertices an anchor stays on once there ([Wall Nodes](wall-nodes.md)).
 
 ## The start
 
-The start runs in eight steps, in this order.
+The start runs in eight steps, in this order. A regression already started, or left by a refused start, is freed
+first: a start needs no `Morph_Regression_Free` before it.
 
-1. **Kinds and materials.** Refused: a kind that is not `BURNING` or `INHIBITED`, a material $\le 0$.
+1. **Kinds and materials.** Refused: a kind that is not `BURNING` or `INHIBITED`, a material $\le 0$; `plane_mirror`
+   without planes or not one flag per plane, `hold_vertex` not one flag per wall vertex.
 
 2. **The chains.** The segments are joined at shared vertices into chains; a vertex with more than one segment in or
    out is refused. The segments are taken in their order: a segment not yet in a chain starts one, walked back to its
-   open start (an open chain); a closed chain starts at its least segment.
+   open start (an open chain); a closed chain starts at its least segment. Refused: `hold_vertex` set at an open
+   end of a chain, as the wall nodes' step refuses a held node there.
 
 3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment from the end $p$ along
    the unit vector $\mathbf e$ ([The direction of the extension](#the-direction-of-the-extension)), of length
@@ -88,6 +93,21 @@ The start runs in eight steps, in this order.
    construction and are not moved.
 
 Then $\phi = \phi_0$, the accumulated displacement `D` of every wall segment is 0, and the regression is ready.
+
+Beside the fields of step 6 and the nodes, the regression keeps what the steps that follow read:
+
+| Component | What it holds |
+|---|---|
+| `nch`, `cfirst`, `cseg`, `cclosed` | the chains: chain $c$ is the wall segments `cseg(cfirst(c) .. cfirst(c+1) - 1)`, `cclosed(c)` true where it closes |
+| `vmap(nn)` | the wall vertex each node starts on |
+| `end_face(2, nch)` | the wall segment at the start and at the end of an open chain, 0 on a closed one |
+| `x_ref(2, nn)` | the nodes' places at the start |
+| `tree0`, `treeW` | the trees of `front0` and of the wall front |
+| `casing`, `has_casing` | the casing as given |
+| `plane_p`, `plane_n`, `plane_mirror` | the planes as given, and which of them are symmetry planes (none without the argument) |
+| `hold(nn)` | true at the nodes of the wall vertices marked in `hold_vertex` (none without the argument) |
+
+Every segment of a started regression is `BURNING` (step 8), so segment $s$ of `front0` is the wall's segment $s$.
 
 <figure>
   --8<-- "docs/theory/regression/images/start-extension.svg"
@@ -177,9 +197,12 @@ refusal comes at step 6 as before.
 |---|---|
 | a wall that is not `x(2, nv)`, `seg(2, ns)`, `kind(ns)`, `mat(ns)`, or has no segment | `MORPH_ERR_SHAPE` |
 | a segment to a vertex that does not exist | `MORPH_ERR_INPUT` |
+| `plane_mirror` without planes, or not one flag per plane | `MORPH_ERR_SHAPE` |
+| `hold_vertex` not one flag per wall vertex | `MORPH_ERR_SHAPE` |
 | a kind that is not `BURNING` or `INHIBITED` (step 1) | `MORPH_ERR_INPUT` |
 | a material $\le 0$ (step 1) | `MORPH_ERR_INPUT` |
 | a vertex with more than one segment in or out (step 2) | `MORPH_ERR_INPUT` |
+| `hold_vertex` set at an open end of a chain (step 2) | `MORPH_ERR_INPUT` |
 | a wall vertex within 3 nodes of the grid's edge or beyond (step 4) | `MORPH_ERR_INPUT` |
 | a front, the grid, the inert field or the nodes refused by the routine that builds them | its status |
 | a chain with an `INHIBITED` segment (step 8) | `MORPH_ERR_INPUT` |
@@ -257,7 +280,7 @@ A wall face of rate 0 gives an `INHIBITED` segment, which the start refuses for 
 
 | Routine | What it does |
 |---|---|
-| `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes; a collective |
+| `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes, and what the steps that follow read; frees the regression first; a collective |
 | `Morph_Regression_Free` | frees every component of the regression |
 | `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick |
 

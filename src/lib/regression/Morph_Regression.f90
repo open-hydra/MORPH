@@ -6,12 +6,17 @@
 !> MORPH_FACE_BURNING or MORPH_FACE_INHIBITED, and its material, > 0. The
 !> wall's vertices are the wall nodes.
 !>
-!> THE START, in this order:
+!> THE START, in this order (a regression already started, or left by a
+!> refused start, is freed first: Morph_Regression_Free):
 !>  1. refused: a kind that is not BURNING or INHIBITED, a material <= 0;
+!>     plane_mirror without planes or not one flag per plane, hold_vertex
+!>     not one flag per wall vertex;
 !>  2. the chains: segments joined at shared vertices, refused where a vertex
 !>     has more than one segment in or out. Taken in segment order: a segment
 !>     not yet in a chain starts one, walked back to its open start (an open
-!>     chain); a closed chain starts at its least segment;
+!>     chain); a closed chain starts at its least segment. Refused:
+!>     hold_vertex set at an open end of a chain (as Morph_LS_Nodes_Step
+!>     refuses a held node there);
 !>  3. the extension: at each open end of a chain whose end segment is
 !>     BURNING, a segment from the end p along e (below), of length
 !>     Lext = (|p - c| + R) + (m_off + t0), c the centre and R the
@@ -63,6 +68,20 @@
 !>     and not moved. A chain with an INHIBITED segment is refused (the
 !>     rule for their nodes is still to come).
 !>
+!> KEPT FOR THE STEPS THAT FOLLOW, beside the fields of step 6 and the nodes:
+!> the chains (nch; chain c is the wall segments
+!> cseg(cfirst(c) .. cfirst(c+1) - 1), cclosed(c) true where it closes);
+!> vmap(n), the wall vertex node n starts on; end_face(2, nch), the wall
+!> segment at the start and at the end of an open chain (0 on a closed
+!> one); x_ref(2, nn), the nodes' places at the start; tree0 and treeW,
+!> the trees of front0 and of the wall front; the casing (has_casing) and
+!> the planes plane_p, plane_n as given, with plane_mirror(n) true at a
+!> plane that is a symmetry plane (without the argument false: inert, as
+!> the casing); hold(n) true at the nodes of the wall vertices marked in
+!> hold_vertex, the nodes an anchor stays on (Morph_LS_Nodes, rule 7; none
+!> without the argument). Every segment of a started regression is BURNING
+!> (step 8): segment s of front0 is the wall's segment s.
+!>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: an emulation in that order gives the same bits.
 !>
@@ -109,12 +128,18 @@ module Morph_Regression
   type, public :: morph_regression_t
     type(morph_ls_grid_t)    :: grid
     type(morph_ls_front_t)   :: front0, frontE, frontW
-    type(morph_aabb_t)       :: treeE
+    type(morph_aabb_t)       :: treeE, tree0, treeW
     type(morph_ls_nodes_t)   :: nodes
     real(R8),    allocatable :: phi(:,:,:), phi0(:,:,:), phiP0(:,:,:), phiI(:,:,:), cpt(:,:,:)
     integer(I4), allocatable :: cps(:,:,:), nmat(:,:,:)
     integer(I4), allocatable :: face_kind(:), face_mat(:)
     real(R8),    allocatable :: D(:)        !> accumulated displacement per wall segment
+    integer(I4)              :: nch = 0     !> the chains (module header, kept for the steps that follow)
+    integer(I4), allocatable :: cfirst(:), cseg(:), vmap(:), end_face(:,:)
+    logical,     allocatable :: cclosed(:), hold(:), plane_mirror(:)
+    real(R8),    allocatable :: x_ref(:,:), plane_p(:,:), plane_n(:,:)
+    type(morph_ls_front_t)   :: casing
+    logical                  :: has_casing = .false.
     type(morph_reg_params_t) :: par
     logical     :: ready = .false.
   end type morph_regression_t
@@ -133,9 +158,11 @@ contains
 
   !> The start (module header) on the grid of nblk blocks of nbn x nbn nodes,
   !> spacing h, first node x0, owner(b) the rank of block b; casing and
-  !> planes as Morph_LS_Inert_Field. A collective.
+  !> planes as Morph_LS_Inert_Field; plane_mirror(n) true at the planes that
+  !> are symmetry planes, hold_vertex(nv) true at the wall vertices an
+  !> anchor stays on. A collective.
   subroutine Morph_Regression_Init ( reg, wall, nbn, nblk, h, x0, owner, par, material_at, exch, status, &
-                                     casing, plane_p, plane_n )
+                                     casing, plane_p, plane_n, plane_mirror, hold_vertex )
     type(morph_regression_t),       intent(inout)        :: reg
     type(morph_wall2d_t),           intent(in)           :: wall
     integer(I4),                    intent(in)           :: nbn, nblk(2), owner(:)
@@ -146,11 +173,11 @@ contains
     type(morph_status_t),           intent(out)          :: status
     type(morph_ls_front_t),         intent(in), optional :: casing
     real(R8),                       intent(in), optional :: plane_p(:,:), plane_n(:,:)
+    logical,                        intent(in), optional :: plane_mirror(:), hold_vertex(:)
     integer(I4), allocatable :: cfirst(:), cseg(:), ext_end(:), ext_seg(:), vmap(:), sg(:,:), smat(:), nfirst(:)
     logical,     allocatable :: cclosed(:), want(:), anc(:), nclosed(:)
     real(R8),    allocatable :: xv(:,:), got(:), xn(:,:), ppl(:,:), un(:,:)
     type(morph_ls_grid_t)    :: g0
-    type(morph_aabb_t)       :: tree0, treeW
     type(morph_status_t)     :: st
     integer(I4) :: nv, ns, nch, nb, nx(2), a, b, c, k, e, ks, nbs, ne, i, j, i0, j0, s, si, so, nn, code, npl, bad
     real(R8)    :: bx, by, cx, cy, rr, ex, ey, el, tx, ty, px, py, dpx, dpy, le, thr, qx, qy, t, d2, cr, dt
@@ -160,7 +187,7 @@ contains
     character(len=MORPH_MSGLEN) :: msg
 
     call status%clear()
-    reg%ready = .false.
+    call Morph_Regression_Free ( reg )
     nv = size(wall%x,2)
     ns = size(wall%seg,2)
     if ( size(wall%x,1) /= 2 .or. size(wall%seg,1) /= 2 .or. size(wall%kind) /= ns .or. size(wall%mat) /= ns &
@@ -171,6 +198,24 @@ contains
     if ( any( wall%seg < 1 .or. wall%seg > nv ) ) then
       call status%fail ( MORPH_ERR_INPUT, 'regression start: a segment joins a vertex that does not exist' )
       return
+    endif
+    if ( present(plane_mirror) ) then
+      if ( .not. present(plane_p) ) then
+        call status%fail ( MORPH_ERR_SHAPE, 'regression start: plane_mirror without planes' )
+        return
+      endif
+      if ( size(plane_mirror) /= size(plane_p,2) ) then
+        write(msg,'(A,I0,A,I0,A)') 'regression start: ', size(plane_mirror), ' mirror flags for ', size(plane_p,2), ' planes'
+        call status%fail ( MORPH_ERR_SHAPE, msg )
+        return
+      endif
+    endif
+    if ( present(hold_vertex) ) then
+      if ( size(hold_vertex) /= nv ) then
+        write(msg,'(A,I0,A,I0,A)') 'regression start: ', size(hold_vertex), ' hold_vertex flags for ', nv, ' wall vertices'
+        call status%fail ( MORPH_ERR_SHAPE, msg )
+        return
+      endif
     endif
     do k = 1, ns                                                       ! 1
       if ( wall%kind(k) /= MORPH_FACE_BURNING .and. wall%kind(k) /= MORPH_FACE_INHIBITED ) then
@@ -190,6 +235,16 @@ contains
     if ( .not. ok ) then
       call status%fail ( MORPH_ERR_INPUT, 'regression start: a vertex with more than one segment in or out' )
       return
+    endif
+    if ( present(hold_vertex) ) then
+      do c = 1, nch
+        if ( cclosed(c) ) cycle
+        if ( hold_vertex(wall%seg(1,cseg(cfirst(c)))) .or. hold_vertex(wall%seg(2,cseg(cfirst(c+1)-1))) ) then
+          write(msg,'(A,I0)') 'regression start: hold_vertex set at an open end of chain ', c
+          call status%fail ( MORPH_ERR_INPUT, msg )
+          return
+        endif
+      enddo
     endif
 
     nx = nblk*nbn                                                      ! 4
@@ -288,8 +343,8 @@ contains
       return
     endif
     call Morph_AABB_Build ( reg%treeE, reg%frontE, st )
-    call Morph_AABB_Build ( tree0, reg%front0, st )
-    call Morph_AABB_Build ( treeW, reg%frontW, st )
+    call Morph_AABB_Build ( reg%tree0, reg%front0, st )
+    call Morph_AABB_Build ( reg%treeW, reg%frontW, st )
 
     nb = nblk(1)*nblk(2)                                               ! 5
     call Morph_LS_Grid_Init ( g0, nbn, nblk, h, owner, exch, st, x0=x0 )
@@ -323,11 +378,11 @@ contains
           qy = x0(2) + real(j0+j-1, R8)*h
           call Morph_AABB_Nearest ( reg%treeE, reg%frontE, qx, qy, s, t, pxq, pyq, d2 )
           reg%phi0(i,j,k) = Morph_LS_Signed_Value ( reg%frontE, qx, qy, s, t, pxq, pyq, d2 )
-          call Morph_AABB_Nearest ( tree0, reg%front0, qx, qy, s, t, pxq, pyq, d2 )
+          call Morph_AABB_Nearest ( reg%tree0, reg%front0, qx, qy, s, t, pxq, pyq, d2 )
           call Morph_LS_Velocity_Vertex ( reg%front0, qx, qy, s, t )
           reg%cps(i,j,k) = s
           reg%cpt(i,j,k) = t
-          call Morph_AABB_Nearest ( treeW, reg%frontW, qx, qy, s, t, pxq, pyq, d2 )
+          call Morph_AABB_Nearest ( reg%treeW, reg%frontW, qx, qy, s, t, pxq, pyq, d2 )
           reg%phiP0(i,j,k) = Morph_LS_Signed_Value ( reg%frontW, qx, qy, s, t, pxq, pyq, d2 )
           reg%nmat(i,j,k) = material_at ( qx, qy )
         enddo
@@ -414,6 +469,31 @@ contains
     allocate( reg%D(ns) )
     reg%D   = 0.0_R8
     reg%par = par
+
+    reg%nch     = nch                                                  ! kept for the steps that follow
+    reg%cfirst  = cfirst(1:nch+1)
+    reg%cseg    = cseg
+    reg%cclosed = cclosed(1:nch)
+    reg%vmap    = vmap
+    reg%x_ref   = xn
+    allocate( reg%end_face(2,nch), reg%hold(nn) )
+    reg%end_face = 0
+    do c = 1, nch
+      if ( cclosed(c) ) cycle
+      reg%end_face(1,c) = cseg(cfirst(c))
+      reg%end_face(2,c) = cseg(cfirst(c+1)-1)
+    enddo
+    reg%hold = .false.
+    if ( present(hold_vertex) ) reg%hold = hold_vertex(vmap)
+    reg%has_casing = present(casing)
+    if ( present(casing) ) reg%casing = casing
+    allocate( reg%plane_p(2,npl), reg%plane_n(2,npl), reg%plane_mirror(npl) )
+    if ( npl > 0 ) then
+      reg%plane_p = plane_p
+      reg%plane_n = plane_n
+    endif
+    reg%plane_mirror = .false.
+    if ( present(plane_mirror) ) reg%plane_mirror = plane_mirror
     reg%ready = .true.
   end subroutine Morph_Regression_Init
 
@@ -611,6 +691,16 @@ contains
     if ( allocated(reg%face_kind) ) deallocate( reg%face_kind )
     if ( allocated(reg%face_mat) )  deallocate( reg%face_mat )
     if ( allocated(reg%D) )         deallocate( reg%D )
+    if ( allocated(reg%cfirst) )    deallocate( reg%cfirst )
+    if ( allocated(reg%cseg) )      deallocate( reg%cseg )
+    if ( allocated(reg%vmap) )      deallocate( reg%vmap )
+    if ( allocated(reg%end_face) )  deallocate( reg%end_face )
+    if ( allocated(reg%cclosed) )   deallocate( reg%cclosed )
+    if ( allocated(reg%hold) )      deallocate( reg%hold )
+    if ( allocated(reg%plane_mirror) ) deallocate( reg%plane_mirror )
+    if ( allocated(reg%x_ref) )     deallocate( reg%x_ref )
+    if ( allocated(reg%plane_p) )   deallocate( reg%plane_p )
+    if ( allocated(reg%plane_n) )   deallocate( reg%plane_n )
     reg = empty
   end subroutine Morph_Regression_Free
 
