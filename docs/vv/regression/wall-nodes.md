@@ -127,7 +127,7 @@ Measured with gfortran 13.3 on x86_64. Each program built on its own with the bo
 `-O2 -ffp-contract=off`, with `-O2` without OpenMP and with the release flags: the 155 checks of `test_morph_ls_nodes` and
 the 121 of `test_morph_ls_nodes_end` pass at 1 and 8 threads, with the same output.
 
-In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 108 of 108
+In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 111 of 111
 tests passed), both programs pass at 1 and 8 threads and the two outputs of each are the same bytes, with the closed
 chain's places, $u$ and $r_0$ folded to `BFB87662AEEA056A` in both.
 
@@ -214,7 +214,7 @@ the bicubic. The two programs of this page give none: the 5 deliberate changes o
 sub-steps' program, where each fails a check ([Regression Sub-Steps](substep.md#strength-of-the-test)).
 
 Two other programs of the suite reach the module. With its four public routines made to stop at their first
-statement, 95 of the suite's 108 tests and the guards of the other pieces still pass: they call none of them, and no change
+statement, 98 of the suite's 111 tests and the guards of the other pieces still pass: they call none of them, and no change
 inside the module's procedures can show there. The 13 that do not are the four unit programs that use the wall nodes, the two of
 this page, `test_morph_regression_init`, which calls the start through `Morph_Regression_Init`, and
 `test_morph_regression_advance`, which calls the sub-steps through `Morph_Regression_Advance`, each at 1 and 8

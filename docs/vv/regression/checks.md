@@ -53,8 +53,8 @@ before and after, which check what the numbers mean. Neither is part of the ctes
 Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: the checks pass at 1 and 8
 threads with the same output; built without OpenMP, 107 pass, the simulated ranks skipped.
 
-In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 108 of
-108 tests passed), the 112 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing exchange
+In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 111 of
+111 tests passed), the 112 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing exchange
 counts the collective calls of `Morph_LS_Checks_Fluid`: 4 allgathers, 2 swaps and 2 ordered sums in a sub-step where
 two regions join, 3 allgathers, 2 swaps and 2 ordered sums in one where no node changes (no gather of changed nodes).
 
