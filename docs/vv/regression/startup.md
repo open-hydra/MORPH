@@ -41,8 +41,8 @@ operations, and the Fortran built with `-ffp-contract=off` must give its bits. I
 Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: the 53 checks pass at 1
 and 8 threads, with the same output; built without OpenMP, 50 pass, the simulated ranks skipped.
 
-In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 102 of
-102 tests passed), the 53 checks pass at 1 and 8 threads and the two outputs are the same bytes. The test prints the
+In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 105 of
+105 tests passed), the 53 checks pass at 1 and 8 threads and the two outputs are the same bytes. The test prints the
 counts of its straight front:
 
 | Case | Printed in this run |

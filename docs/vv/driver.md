@@ -39,7 +39,7 @@ under the step lines.
 ## The gate
 
 In every step of every run, the discrete-GCL residual that MORPH logs must stay at or below $10^{-14}$ relative. The
-measured maximum on this mesh is $6.7 \times 10^{-16}$ (gfortran 12.2.1, `-O3 -march=native -flto`, 1 and 8
+measured maximum on this mesh is at most $6.7 \times 10^{-16}$ (gfortran 12.2.1, `-O3 -march=native -flto`, 1 and 8
 threads: $6.637 \times 10^{-16}$, `prescribed`). FUSS's moving cases gave about $10^{-15}$ and ifx 2023.1 up to
 $2.4 \times 10^{-15}$, both with the divergence-theorem cell volume; neither has been run with FUSS's expression.
 
@@ -93,7 +93,7 @@ The suite run for these pages (gfortran 13.3 on x86_64, `-O3 -march=native -flto
 
 <figure>
   --8<-- "docs/vv/images/driver-gcl.svg"
-  <figcaption>The relative discrete-GCL residual (left) and the swept-outflow ratio (right) that the driver logged for every step of the six moving cases of this run. The residual stays between 2.4 × 10⁻¹⁶ and 6.7 × 10⁻¹⁶, far under the gate (the static case logs exactly 0); the outflow ratio follows the motion: the first prescribed step jumps from the mesh as read (0.12), a receding face sweeps more of its shrinking cells each step.</figcaption>
+  <figcaption>The relative discrete-GCL residual (left) and the swept-outflow ratio (right) that the driver logged for every step of the six moving cases of this run. The residual is at least 2.4 × 10⁻¹⁶ and at most 6.7 × 10⁻¹⁶ (the table's largest, 6.6 × 10⁻¹⁶, is 6.63 × 10⁻¹⁶ rounded), far under the gate (the static case logs exactly 0); the outflow ratio follows the motion: the first prescribed step jumps from the mesh as read (0.12), a receding face sweeps more of its shrinking cells each step.</figcaption>
 </figure>
 
 ---
