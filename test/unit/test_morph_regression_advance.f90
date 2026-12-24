@@ -115,10 +115,13 @@
 !>     D, the sums and counts, the events and the fraction are those of
 !>     Morph_Regression_Advance, bit for bit: on the port with an uneven
 !>     displacement, on the port reinitialised at every sub-step (a
-!>     threshold of 1e-9), on the port with half its sides still (the speed
-!>     rebuilt across the jump goes below 0 and is cut), on the port under a
+!>     threshold of 1e-9), on the port with half its sides still (the
+!>     displacement asked jumps between two sides), on the port under a
 !>     casing, on the strip with plane normals of length 2 as its band
-!>     moves, on the island and on the half island through their events
+!>     moves, on a strip of unequal sides with a displacement that steepens
+!>     along it (the bounds of the speed hold it at some nodes, counted with
+!>     a second extension without them), on the island and on the half
+!>     island through their events
 !>     (the half island also under a casing: the plane a mirror beside a
 !>     casing), on the grain with its held corner through its event, with
 !>     its casing and with an inert plane in its place, and on half the
@@ -136,7 +139,10 @@
 !>     island under a casing through their events in the start.
 !>   * Its refusals, each by its own message, the regression untouched
 !>     (a value at 0, infinite and a NaN where one must be finite and
-!>     positive); the limits that pass: no displacement (fraction 1,
+!>     positive); a wall node made a NaN from outside: the speed from the
+!>     wall refuses it in the first sub-step, and the call returns that
+!>     status, the regression ready and untouched; the limits that pass:
+!>     no displacement (fraction 1,
 !>     nothing moves), the least one above 0, an off margin equal to M h, a
 !>     beta of 0. The start's stroke: below 0, a NaN and infinite refused;
 !>     material_at not given where the first sub-step is of the start
@@ -363,6 +369,7 @@ program test_morph_regression_advance
     type(morph_aabb_t)           :: tw
     integer(I4), allocatable     :: sseg(:), endf(:,:)
     logical,     allocatable     :: hold(:)
+    integer(I4) :: nbound = 0                !> node readings of the speed held by its bounds
     real(R8)    :: vf = 0.0_R8, vs = 0.0_R8, e = 0.0_R8
     integer(I4) :: nsub = 0, nre = 0, nfall = 0, nback = 0, nfell = 0
     !> the start: its fields while they are there (has0), the field at a point
@@ -1206,6 +1213,7 @@ contains
     allocate( o%D(size(wall%seg,2)), o%sseg(size(wall%seg,2)), o%endf(2,reg%nodes%nch), o%hold(reg%nodes%nn) )
     o%D    = 0.0_R8
     o%sseg = 0
+    o%nbound = 0
     o%endf = 0
     call Morph_LS_Front_Init ( wall%x, wall%seg, o%fw, st )
     call Morph_AABB_Build ( o%tw, o%fw, st )
@@ -1253,11 +1261,13 @@ contains
     type(morph_ls_front_t)       :: front
     type(morph_aabb_t)           :: tree
     type(morph_ls_fill_gather_t) :: gath
-    real(R8),    allocatable :: d0(:), val(:), g(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:), phib(:,:,:), xp(:,:)
+    real(R8),    allocatable :: d0(:), val(:), g(:), vlo(:), vhi(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:), phib(:,:,:)
+    real(R8),    allocatable :: xp(:,:), vfree(:,:,:)
+    type(morph_status_t)     :: stf
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burn(:)
-    integer(I4) :: n, k, s, c, ka, kb, sd, best, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl
-    real(R8)    :: dmax, mx, my, t, px, py, d2, least, qx, qy, dv, dv2, sw, eik, stroke
+    integer(I4) :: n, k, s, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl
+    real(R8)    :: dmax, t, px, py, d2, qx, qy, dv, dv2, sw, eik, stroke
     logical     :: done, halt, instart
 
     call st%clear()
@@ -1292,39 +1302,16 @@ contains
         call Morph_LS_Contour ( o%grid, ex, o%phi, front, st )
         if ( .not. st%ok() ) return
         call Morph_AABB_Build ( tree, front, st )
-        if ( allocated(val) ) deallocate( val )
-        allocate( val(front%ns) )
-        do s = 1, front%ns
-          mx = 0.5_R8*(front%x(1,front%seg(1,s)) + front%x(1,front%seg(2,s)))
-          my = 0.5_R8*(front%x(2,front%seg(1,s)) + front%x(2,front%seg(2,s)))
-          best  = 0
-          least = huge(1.0_R8)
-          sd    = 0
-          do c = 1, o%nodes%nch
-            do ka = o%nodes%first(c), o%nodes%first(c+1) - 1
-              kb = ka + 1
-              if ( ka == o%nodes%first(c+1) - 1 ) then
-                if ( .not. o%nodes%closed(c) ) cycle
-                kb = o%nodes%first(c)
-              endif
-              sd = sd + 1
-              if ( all( o%nodes%x(:,ka) == o%nodes%x(:,kb) ) ) cycle
-              call Morph_LS_Seg_Closest ( mx, my, o%nodes%x(1,ka), o%nodes%x(2,ka), o%nodes%x(1,kb), o%nodes%x(2,kb), &
-                                          t, px, py, d2 )
-              if ( d2 < least ) then
-                least = d2
-                best  = sd
-              endif
-            enddo
-          enddo
-          val(s) = d(o%sseg(best))
-        enddo
-        g = val
-        call Morph_LS_Velocity_Slopes ( front, val, g, st )
+        if ( allocated(val) ) deallocate( val, g, vlo, vhi )
+        allocate( val(front%ns), g(front%ns), vlo(front%ns), vhi(front%ns) )
+        call Morph_LS_Velocity_Wall ( front, o%nodes%first, o%nodes%closed, o%nodes%x, d(o%sseg), val, g, vlo, vhi, st )
+        if ( .not. st%ok() ) return
         if ( allocated(vls) ) deallocate( vls )
         allocate( vls(NBN, NBN, size(o%grid%blk)) )
-        call Morph_LS_Velocity_Extend ( o%grid, front, tree, val, g, vls, st )
-        where ( vls > 0.0_R8 ) vls = 0.0_R8
+        call Morph_LS_Velocity_Extend ( o%grid, front, tree, val, g, vls, st, vlo, vhi )
+        vfree = vls
+        call Morph_LS_Velocity_Extend ( o%grid, front, tree, val, g, vfree, stf )
+        if ( st%ok() .and. stf%ok() ) o%nbound = o%nbound + count( vfree /= vls )
         call Morph_LS_HJ_Step ( o%grid, ex, o%phi, vls, 1.0_R8/real(n, R8), st )
         if ( .not. st%ok() ) return
         psi1 = min( max(o%phiP0, o%phi), o%phiI )
@@ -1456,7 +1443,7 @@ contains
   !> of d (until an event): compared after every call. The material
   !> function mfun where given, else mat_at; passed to the calls where the
   !> parameters have a start's stroke.
-  subroutine both ( what, wall, par, d, ncalls, hasc, fc, pp, pn, mir, hv, nev, mfun )
+  subroutine both ( what, wall, par, d, ncalls, hasc, fc, pp, pn, mir, hv, nev, mfun, held )
     character(len=*),         intent(in) :: what
     type(morph_wall2d_t),     intent(in) :: wall
     type(morph_reg_params_t), intent(in) :: par
@@ -1465,6 +1452,7 @@ contains
     logical,                  intent(in) :: hasc, mir(:), hv(:)
     type(morph_ls_front_t),   intent(in) :: fc
     procedure(morph_material_at_i), optional :: mfun
+    logical, optional,        intent(in) :: held
     procedure(morph_material_at_i), pointer  :: mf
     type(morph_regression_t) :: reg
     type(own_t), target      :: o
@@ -1514,6 +1502,11 @@ contains
           ev%n, ', nodes passed ', reg%cnt%passed, ', bits folded ', folded(reg)
     if ( par%t0 > 0.0_R8 ) write(*,'(A,A,A,I0,A,L1)') '   # ', what, ': fallbacks of the start''s field ', reg%nfell, &
           ', the start''s fields still there ', allocated(reg%phi0)
+    if ( present(held) ) then
+      call check ( ( o%nbound > 0 ) .eqv. held, 'the chain made here, ' // what // &
+                   ': the bounds of the speed hold it at some nodes' )
+      write(*,'(A,A,A,I0)') '   # ', what, ': node readings of the speed held by its bounds, over the sub-steps: ', o%nbound
+    endif
     if ( nev > 0 ) call check ( ev%n == nev, 'the chain made here, ' // what // ': through its event' )
     if ( nev == 0 .and. ev%n /= 0 ) call check ( .false., 'the chain made here, ' // what // ': no event' )
     call Morph_Regression_Free ( reg )
@@ -1525,9 +1518,10 @@ contains
     type(morph_ls_front_t)   :: fc, fp, none
     type(morph_reg_params_t) :: par
     type(morph_status_t)     :: st
-    real(R8)    :: d(64), dh(64), d2(32), d3(28), pp(2,2), pn(2,2), p1(2,1), n1(2,1), nop(2,0)
+    real(R8)    :: d(64), dh(64), d2(32), d3(28), d4(16), pp(2,2), pn(2,2), p1(2,1), n1(2,1), nop(2,0)
     logical     :: nomir(0), hv(64)
     integer(I4) :: k
+    real(R8), parameter :: PAT(4) = [ 0.1_R8, 0.2_R8, 1.0_R8, 0.9_R8 ]
 
     hv = .false.
     do k = 1, 64
@@ -1555,6 +1549,14 @@ contains
     enddo
     call both ( 'the strip, normals of length 2', wall, params(), d2(1:16), 12, .false., none, pp, pn, [ .true., .true. ], &
                 hv(1:17), 0 )
+    ! sides of 2 h and 6 h in turn, displacements 0.1, 0.2, 1, 0.9 of 0.9 h in turn: on each long side the slope is
+    ! twice the difference from the short side before it, and its line passes that side's value (below, then above)
+    do k = 1, 16
+      wall%x(1,k+1) = wall%x(1,k) + real(1 + 2*mod(k+1, 2), R8)/32.0_R8
+      d4(k) = (0.9_R8*H)*PAT(mod(k-1, 4) + 1)
+    enddo
+    call both ( 'the strip of unequal sides', wall, params(), d4, 4, .false., none, pp, pn, [ .true., .true. ], &
+                hv(1:17), 0, held=.true. )
     deallocate( wall%x, wall%seg, wall%kind, wall%mat )
 
     call island_wall ( wall, pp, pn )
@@ -1707,6 +1709,16 @@ contains
     d(7) = 2.0_R8*d(7)
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a displacement that is infinite', 'negative or not finite' )
     d = 0.7_R8*H
+    ! a kernel that makes no exchange fails in the first sub-step: the speed from the wall, on a node that is not a number
+    reg%nodes%x(2,5) = nan
+    frac = -1.0_R8
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%code == MORPH_ERR_INPUT .and. index(st%message, 'speed from a wall') > 0 .and. frac == 0.0_R8 .and. &
+                 ev%n == 0 .and. reg%ready .and. same3(reg%phi, r0%phi) .and. all( reg%D == r0%D ) .and. &
+                 reg%nsub == r0%nsub .and. allocated(reg%phi0), &
+                 'refused in its first sub-step: a wall node that is not a number, by the speed from the wall, ' // &
+                 'its status and message returned, the regression ready and untouched' )
+    reg = r0
     reg%par%ds_sub = 0.0_R8
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'ds_sub = 0', 'ds_sub is' )
     reg%par%ds_sub = nan

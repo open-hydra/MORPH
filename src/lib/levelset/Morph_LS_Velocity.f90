@@ -1,7 +1,7 @@
 !>@brief The speed of the level set in the band, from a speed carried by the
 !> segments of a front (Morph_LS_Distance): linear along each segment, its
-!> slope from the neighbours, extended to the nodes of the band from their
-!> nearest point on the front.
+!> slope from the neighbours or from the sides of a wall, extended to the
+!> nodes of the band from their nearest point on the front.
 !>
 !> THE SPEED ON THE FRONT. Each segment s carries a value val(s), the mean of
 !> the speed along it, and a slope g(s) along the arc
@@ -13,7 +13,40 @@
 !> across a break vertex does not count: a slope never crosses an anchor, the
 !> edge of a patch or an interface between materials. At the point of
 !> parameter t on s the speed is val(s) + g(s) ((t - 0.5) L(s))
-!> (Morph_LS_Velocity_At), whose mean along s is val(s).
+!> (Morph_LS_Velocity_At), whose mean along s is val(s); with bounds, raised
+!> to lo(s) where below it, then lowered to hi(s) where above it (a bound
+!> that is a NaN does not bind).
+!>
+!> THE SPEED FROM A WALL (Morph_LS_Velocity_Wall). The wall is chains of
+!> nodes xw(2, nn), chain c the nodes first(c) .. first(c+1) - 1; its sides
+!> in chain order, chain after chain: of an open chain node k to k+1, of a
+!> closed one also its last node to its first. Side k carries V(k), the
+!> speed at its middle; e is its vector and L = sqrt(e.e) its length. A side
+!> with L = 0 (its two nodes coincide) is left out of all that follows: the
+!> sides before and after it are neighbours of each other. With p and n the
+!> sides before and after a side in its chain (around a closed one; a side
+!> is not its own neighbour), dp = 0.5 (L(p) + L) and dn = 0.5 (L + L(n))
+!> the arcs between the middles,
+!>   ql = (V - V(p)) / dp,  qr = (V(n) - V) / dn,
+!>   qc = (V(n) - V(p)) / (dp + dn),
+!> the side's slope sl is: with both neighbours, where ql and qr are > 0
+!> the least of 2 ql, 2 qr and qc, where both are < 0 the largest of them,
+!> else 0 (flat at an extremum and beside a jump); with one neighbour or
+!> none 0 (a chain's end side is flat: one difference cannot tell a slope
+!> from a jump). Its bounds wlo and whi are the least and the largest of V
+!> and its neighbours' values. The side's line at the parameter t is
+!> V + sl ((t - 0.5) L), raised to wlo where below it, then lowered to whi
+!> where above it: it never leaves the values of the side and its
+!> neighbours.
+!> A segment s of the front takes the side nearest to its middle
+!> 0.5 (a + b) (Morph_LS_Seg_Closest: the least d2, the first among equal
+!> ones), t the foot's parameter on it: val(s) is the side's line at t;
+!> g(s) = sl (tu(s).(e/L)), the slope seen along the segment, where
+!> 0 < t < 1, and 0 where the foot is an end of the side; lo(s) = wlo and
+!> hi(s) = whi, the bounds of the speed read on s. A segment that finds no
+!> side (no side with a length, or a distance that is not finite) is refused.
+!> Every segment is computed on its own, so the bits do not depend on the
+!> number of threads.
 !>
 !> THE VERTEX RULE (Morph_LS_Velocity_Vertex). A nearest point at a vertex v
 !> where the segment si comes in and so goes out (t = 1 on si with a next, or
@@ -28,7 +61,8 @@
 !> active blocks, node (i, j) at x0 + (i-1, j-1) h as in Morph_LS_Contour: the
 !> nearest point on the front from the tree (Morph_AABB_Nearest, the brute
 !> force's to the bit, ties included), the vertex rule, and V = -(the speed
-!> there), the level set's speed of Morph_LS_HJ_Step. The tree must be built
+!> there, within the bounds where they are given), the level set's speed of
+!> Morph_LS_HJ_Step. The tree must be built
 !> from this front (Morph_AABB_Build): a tree of another size is refused, one
 !> of another front of the same size is not seen. Every node is computed on
 !> its own, so the bits do not depend on the split among ranks or threads.
@@ -49,7 +83,7 @@ module Morph_LS_Velocity
   use iso_fortran_env,   only: I4 => int32, I8 => int64, R8 => real64
   use Morph_Types_m
   use Morph_LS_Grid,     only: morph_ls_grid_t
-  use Morph_LS_Distance, only: morph_ls_front_t
+  use Morph_LS_Distance, only: morph_ls_front_t, Morph_LS_Seg_Closest
   use Morph_AABB,        only: morph_aabb_t, Morph_AABB_Nearest
 
   implicit none
@@ -59,7 +93,7 @@ module Morph_LS_Velocity
   real(R8), parameter :: QNAN = transfer( 9221120237041090560_I8, 0.0_R8 )
 
   public :: Morph_LS_Velocity_Slopes, Morph_LS_Velocity_Vertex, Morph_LS_Velocity_At
-  public :: Morph_LS_Velocity_Extend
+  public :: Morph_LS_Velocity_Extend, Morph_LS_Velocity_Wall
 
 contains
 
@@ -149,35 +183,208 @@ contains
 
 
   !> The speed at the point of parameter t on segment s, val(s) + g(s)
-  !> ((t - 0.5) L(s)); a NaN for s outside 1..ns (an empty front gives s = 0),
-  !> which shows wherever it is used. val and g as long as the front.
-  pure real(R8) function Morph_LS_Velocity_At ( front, val, g, s, t ) result ( v )
+  !> ((t - 0.5) L(s)), with lo not below lo(s) and with hi not above hi(s)
+  !> (THE SPEED ON THE FRONT); a NaN for s outside 1..ns (an empty front gives
+  !> s = 0), which shows wherever it is used. val, g and the bounds as long
+  !> as the front.
+  pure real(R8) function Morph_LS_Velocity_At ( front, val, g, s, t, lo, hi ) result ( v )
     type(morph_ls_front_t), intent(in) :: front
     real(R8),               intent(in) :: val(:), g(:)
     integer(I4),            intent(in) :: s
     real(R8),               intent(in) :: t
+    real(R8), optional,     intent(in) :: lo(:), hi(:)
 
     v = QNAN
     if ( s < 1 .or. s > front%ns ) return
     v = val(s) + g(s)*((t - 0.5_R8)*front%slen(s))
+    if ( present(lo) ) then
+      if ( v < lo(s) ) v = lo(s)
+    endif
+    if ( present(hi) ) then
+      if ( v > hi(s) ) v = hi(s)
+    endif
   end function Morph_LS_Velocity_At
+
+
+  !> The values val(ns), the slopes g(ns) and the bounds lo(ns), hi(ns) of
+  !> the front's segments from the values V of the sides of a wall (THE SPEED
+  !> FROM A WALL): its nodes xw(2, nn) in chains, first(nch + 1) and
+  !> closed(nch). Refused, the results untouched: val, g, lo or hi not as
+  !> long as the front; a wall whose arrays do not agree (xw not 2 x nn,
+  !> first not nch + 1 values from 1 to nn + 1 that never decrease, V not
+  !> one value per side) (MORPH_ERR_SHAPE); a node or a value that is not
+  !> finite, a segment of the front that finds no side of the wall
+  !> (MORPH_ERR_INPUT). An empty front has nothing to do.
+  subroutine Morph_LS_Velocity_Wall ( front, first, closed, xw, V, val, g, lo, hi, status )
+    type(morph_ls_front_t), intent(in)    :: front
+    integer(I4),            intent(in)    :: first(:)
+    logical,                intent(in)    :: closed(:)
+    real(R8),               intent(in)    :: xw(:,:), V(:)
+    real(R8),               intent(inout) :: val(:), g(:), lo(:), hi(:)
+    type(morph_status_t),   intent(out)   :: status
+    integer(I4), allocatable :: na(:), nb(:), kp(:), kn(:), kb(:)
+    real(R8),    allocatable :: len(:), tw(:,:), sl(:), wlo(:), whi(:), tbs(:)
+    integer(I4) :: nch, nn, nsd, c, j, k, m, kf, last, s, best, p, n, ns
+    real(R8)    :: ex, ey, dp, dn, ql, qr, qc, mx, my, t, px, py, d2, least, tb, v1
+    logical     :: bad, lost
+    character(len=MORPH_MSGLEN) :: msg
+
+    call status%clear()
+    if ( size(val) /= front%ns .or. size(g) /= front%ns .or. size(lo) /= front%ns .or. size(hi) /= front%ns ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'level-set speed from a wall: ', size(val), ' values, ', size(g), &
+            ' slopes and ', size(lo), ' and ', size(hi), ' bounds for ', front%ns, ' segments'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    nch = size(closed)
+    nn  = size(xw,2)
+    nsd = 0
+    bad = size(xw,1) /= 2 .or. size(first) /= nch + 1
+    if ( .not. bad ) bad = first(1) /= 1 .or. first(nch+1) /= nn + 1
+    if ( .not. bad ) bad = any( first(2:) < first(:nch) )
+    if ( .not. bad ) then
+      do c = 1, nch
+        m = first(c+1) - first(c)
+        if ( .not. closed(c) ) m = max( m - 1, 0 )
+        nsd = nsd + m
+      enddo
+      bad = size(V) /= nsd
+    endif
+    if ( bad ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'level-set speed from a wall: nodes ', size(xw,1), ' x ', nn, ', ', &
+            size(first), ' chain starts for ', nch, ' chains, ', size(V), ' values (one per side)'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( .not. finite(V) .or. .not. finite(xw(1,:)) .or. .not. finite(xw(2,:)) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'level-set speed from a wall: a node or a value that is not finite' )
+      return
+    endif
+    allocate( na(nsd), nb(nsd), kp(nsd), kn(nsd), len(nsd), tw(2,nsd), sl(nsd), wlo(nsd), whi(nsd) )
+    k = 0
+    do c = 1, nch
+      m    = first(c+1) - first(c)
+      kf   = 0
+      last = 0
+      do j = 1, m
+        if ( j == m .and. .not. closed(c) ) exit
+        k = k + 1
+        na(k) = first(c) + j - 1
+        nb(k) = na(k) + 1
+        if ( j == m ) nb(k) = first(c)
+        ex = xw(1,nb(k)) - xw(1,na(k))
+        ey = xw(2,nb(k)) - xw(2,na(k))
+        len(k) = sqrt( ex*ex + ey*ey )
+        kp(k)  = 0
+        kn(k)  = 0
+        tw(:,k) = 0.0_R8
+        if ( .not. len(k) > 0.0_R8 ) cycle
+        tw(1,k) = ex/len(k)
+        tw(2,k) = ey/len(k)
+        if ( last /= 0 ) then
+          kp(k)    = last
+          kn(last) = k
+        else
+          kf = k
+        endif
+        last = k
+      enddo
+      if ( closed(c) .and. last /= kf ) then
+        kp(kf)   = last
+        kn(last) = kf
+      endif
+    enddo
+    do k = 1, nsd
+      p = kp(k)
+      n = kn(k)
+      sl(k)  = 0.0_R8
+      wlo(k) = V(k)
+      whi(k) = V(k)
+      if ( p /= 0 ) then
+        if ( V(p) < wlo(k) ) wlo(k) = V(p)
+        if ( V(p) > whi(k) ) whi(k) = V(p)
+      endif
+      if ( n /= 0 ) then
+        if ( V(n) < wlo(k) ) wlo(k) = V(n)
+        if ( V(n) > whi(k) ) whi(k) = V(n)
+      endif
+      if ( p /= 0 .and. n /= 0 ) then
+        dp = 0.5_R8*(len(p) + len(k))
+        dn = 0.5_R8*(len(k) + len(n))
+        ql = (V(k) - V(p))/dp
+        qr = (V(n) - V(k))/dn
+        qc = (V(n) - V(p))/(dp + dn)
+        if ( ql > 0.0_R8 .and. qr > 0.0_R8 ) then
+          sl(k) = 2.0_R8*ql
+          if ( 2.0_R8*qr < sl(k) ) sl(k) = 2.0_R8*qr
+          if ( qc < sl(k) ) sl(k) = qc
+        else if ( ql < 0.0_R8 .and. qr < 0.0_R8 ) then
+          sl(k) = 2.0_R8*ql
+          if ( 2.0_R8*qr > sl(k) ) sl(k) = 2.0_R8*qr
+          if ( qc > sl(k) ) sl(k) = qc
+        endif
+      endif
+    enddo
+    ns = front%ns
+    allocate( kb(ns), tbs(ns) )
+    lost = .false.
+    !$omp parallel do private(s,k,mx,my,t,px,py,d2,best,least,tb) reduction(.or.:lost)
+    do s = 1, ns
+      mx = 0.5_R8*(front%x(1,front%seg(1,s)) + front%x(1,front%seg(2,s)))
+      my = 0.5_R8*(front%x(2,front%seg(1,s)) + front%x(2,front%seg(2,s)))
+      best  = 0
+      least = huge(1.0_R8)
+      tb    = 0.0_R8
+      do k = 1, nsd
+        if ( .not. len(k) > 0.0_R8 ) cycle
+        call Morph_LS_Seg_Closest ( mx, my, xw(1,na(k)), xw(2,na(k)), xw(1,nb(k)), xw(2,nb(k)), t, px, py, d2 )
+        if ( d2 < least ) then
+          least = d2
+          best  = k
+          tb    = t
+        endif
+      enddo
+      kb(s)  = best
+      tbs(s) = tb
+      if ( best == 0 ) lost = .true.
+    enddo
+    !$omp end parallel do
+    if ( lost ) then
+      call status%fail ( MORPH_ERR_INPUT, 'level-set speed from a wall: a segment of the front finds no side of ' // &
+                         'the wall (no side with a length, or a distance that is not finite)' )
+      return
+    endif
+    do s = 1, ns
+      best = kb(s)
+      tb   = tbs(s)
+      v1 = V(best) + sl(best)*((tb - 0.5_R8)*len(best))
+      if ( v1 < wlo(best) ) v1 = wlo(best)
+      if ( v1 > whi(best) ) v1 = whi(best)
+      val(s) = v1
+      g(s)   = 0.0_R8
+      if ( tb > 0.0_R8 .and. tb < 1.0_R8 ) g(s) = sl(best)*(front%tu(1,s)*tw(1,best) + front%tu(2,s)*tw(2,best))
+      lo(s) = wlo(best)
+      hi(s) = whi(best)
+    enddo
+  end subroutine Morph_LS_Velocity_Wall
 
 
   !> V at every node of this rank's active blocks (THE EXTENSION), vls(nbn,
   !> nbn, slot) as phi, from the values val and slopes g of the front's
   !> segments and the tree built from the front. Refused, vls untouched: a
-  !> grid not initialised, a vls that is not the grid's on this rank, val or g
-  !> not as long as the front (MORPH_ERR_SHAPE); an empty front, a tree not
-  !> built or of another size, a value or a slope that is not finite
-  !> (MORPH_ERR_INPUT).
-  subroutine Morph_LS_Velocity_Extend ( grid, front, tree, val, g, vls, status )
+  !> grid not initialised, a vls that is not the grid's on this rank, val, g
+  !> or a bound given (lo, hi: each on its own) not as long as the front
+  !> (MORPH_ERR_SHAPE); an empty front, a tree not built or of another size,
+  !> a value or a slope that is not finite (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Velocity_Extend ( grid, front, tree, val, g, vls, status, lo, hi )
     type(morph_ls_grid_t),  intent(in)    :: grid
     type(morph_ls_front_t), intent(in)    :: front
     type(morph_aabb_t),     intent(in)    :: tree
     real(R8),               intent(in)    :: val(:), g(:)
     real(R8),               intent(inout) :: vls(:,:,:)
     type(morph_status_t),   intent(out)   :: status
-    integer(I4) :: n, k, b, i0, j0, i, j, s
+    real(R8), optional,     intent(in)    :: lo(:), hi(:)
+    integer(I4) :: n, k, b, i0, j0, i, j, s, nlo, nhi
     real(R8)    :: qx, qy, t, px, py, d2
     character(len=MORPH_MSGLEN) :: msg
 
@@ -201,6 +408,16 @@ contains
     endif
     if ( front%ns == 0 ) then
       call status%fail ( MORPH_ERR_INPUT, 'level-set speed: the front is empty' )
+      return
+    endif
+    nlo = front%ns
+    nhi = front%ns
+    if ( present(lo) ) nlo = size(lo)
+    if ( present(hi) ) nhi = size(hi)
+    if ( nlo /= front%ns .or. nhi /= front%ns ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'level-set speed: ', nlo, ' lower and ', nhi, ' upper bounds for ', &
+            front%ns, ' segments'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
       return
     endif
     if ( .not. allocated(tree%perm) ) then
@@ -228,7 +445,7 @@ contains
           qy = grid%x0(2) + real(j0+j-1, R8)*grid%h
           call Morph_AABB_Nearest ( tree, front, qx, qy, s, t, px, py, d2 )
           call Morph_LS_Velocity_Vertex ( front, qx, qy, s, t )
-          vls(i,j,k) = -Morph_LS_Velocity_At ( front, val, g, s, t )
+          vls(i,j,k) = -Morph_LS_Velocity_At ( front, val, g, s, t, lo, hi )
         enddo
       enddo
       !$omp end parallel do

@@ -1,7 +1,7 @@
 # Speed in the Band
 
-The speed carried by the segments of the front and its extension to the nodes of the band
-([theory](../../theory/regression/velocity.md)) are verified by the unit program
+The speed carried by the segments of the front, the speed read from the sides of a wall and the extension to the
+nodes of the band ([theory](../../theory/regression/velocity.md)) are verified by the unit program
 `test/unit/test_morph_ls_velocity.f90`, bit for bit. ctest runs it at 1 and 8 threads
 (`unit_test_morph_ls_velocity_omp1`, `unit_test_morph_ls_velocity_omp8`) and compares the two outputs byte for byte
 (`unit_test_morph_ls_velocity_threads_identical`), all with the label `unit`
@@ -47,9 +47,28 @@ bits at every node, ties included. Three fronts:
 | a square with its corners on nodes and a break at each | 1, 2, 3, 4 | nodes on the diagonals out of the corners lie on the bisectors: the lower index's speed there |
 | an open polyline of 5 segments along the row of nodes $y = -1/8$ | 0.25, 1, 2.25, 4, 6.25 (not linear) | one speed in each column of nodes: the speed is constant along the normals |
 
-**Refusals.** The 4 refusals of `Morph_LS_Velocity_Slopes` and the 11 of `Morph_LS_Velocity_Extend`, each with its
-code and message, the results untouched; then the same arguments, unchanged, fill $V$. A rank with no active block has
-nothing to do.
+**The bounds.** `Morph_LS_Velocity_At` with a lower bound alone, with an upper bound alone and with both: the speed
+raised to the one, lowered to the other, untouched between them; a bound that is a NaN does not bind; a lower bound
+above the upper one: the upper one wins; a segment index outside the front still gives a NaN. The extension of the
+ellipse is made again with bounds, with the lower ones alone and with the upper ones alone, against the same oracle
+given the bounds.
+
+**The speed from a wall**, on fronts of separate segments placed by hand, every number dyadic, so that every
+operation is exact and every result known to the bit:
+
+| Case | Expected |
+|---|---|
+| a straight wall with unequal sides and a speed linear along it | at the foot of each segment's middle the line's value; the line's slope along the side, with the other sign against it, 0 across it, times the cosine at an angle; the bounds the values of the two sides beside it |
+| a foot at a node of the wall; a middle beyond an end of the wall; the end sides | the first of the two sides, at its end, slope 0; the end side's value, slope 0; the end sides flat, their value all along |
+| eleven chains at once | a jump between two sides: both flat, each its own value, the bounds across the jump; a maximum and a minimum: flat; end sides beside a larger value: flat; the limited slope in each of its three cases (the difference across the two neighbours, twice the difference from the side before, twice that to the side after), with either sign; with unequal sides the line raised to the least and lowered to the largest of the three values |
+| a closed chain | its last node joined to its first: the first side's neighbour before is the last side, the last side's neighbour after is the first; a foot at a vertex takes the first of the two sides, at the wrap too |
+| walls with less | a side of length zero is left out, the sides beside it neighbours; chains without a side are passed over; a closed chain of two nodes has two sides, each the other's neighbour; a chain of one side is flat; an empty front has nothing to do |
+| a wall around the ellipse, with a jump | every value within its bounds, the bounds within the wall's values; the values, slopes and bounds printed as folded bits, which the comparison of the 1-thread and 8-thread outputs reads |
+
+**Refusals.** The 4 refusals of `Morph_LS_Velocity_Slopes`, the 13 of `Morph_LS_Velocity_Extend` and the 16 of
+`Morph_LS_Velocity_Wall`, each with its code and message, the results untouched; then the same arguments, unchanged,
+fill the results. Among those of the speed from a wall: a front on a wall whose sides all have length zero, or that
+has no chain, and a front with a vertex that is a NaN. A rank with no active block has nothing to do.
 
 **Simulated ranks.** 2, 3 and 4 ranks (threads exchanging through `Morph_Exchange_Sim`), block $b$ on rank
 $3b \bmod n$, and 3 ranks with one rank owning only inactive blocks: each rank's blocks must have the bits of one rank,
@@ -57,16 +76,17 @@ for the ellipse.
 
 ## Results
 
-With gfortran 13.3 on aarch64, the release flags, `-ffp-contract=off` and the bounds checked, the 47 checks pass at 1
-and 8 threads, with the same output; built without OpenMP, 39 pass and the simulated ranks are skipped. In the run made
-for this documentation (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP) the 47 checks pass at 1 and 8
-threads, with the same output; the program prints:
+Measured with gfortran 13.3.0 on x86_64: with the bounds checked (`-O0 -fcheck=all`), with `-O2 -ffp-contract=off`
+and with the release flags (`-O3 -march=native -flto`), each with OpenMP, the 104 checks pass at 1 and 8 threads
+with the same output, and the three builds pass the same checks; built without OpenMP, 96 pass and the simulated
+ranks are skipped. The program prints:
 
 | Front | Nodes against the oracle | Nodes moved by the vertex rule | Further check |
 |---|---:|---:|---|
 | the ellipse with breaks | 1088 | 129 | the rule moved points |
 | the square with breaks | 1088 | 222 | the 12 nodes on the diagonals out of the corners have the lower index's speed |
 | the open polyline | 1088 | 0 | every one of the 1088 nodes has the speed of the node of its column in the row $j = 9$ |
+| the ellipse, with bounds | 1088 | 129 | 843 of the 1088 nodes are held by a bound |
 
 On 2, 3 and 4 simulated ranks, and on 3 with one rank without active blocks, each rank's blocks have the bits of one
 rank (the check of the ellipse on one rank is repeated before each).
@@ -80,33 +100,80 @@ queries per case (8966 in all: at random, at every vertex and midpoint, far away
 speed after the vertex rule; and $V$ at every node of the active blocks (163456 in all). The emulation is not part of
 the repository; its results are recorded here.
 
+**The speed from a wall against the Python code of a measurement.** The rule was chosen by measuring candidate rules
+in a Python emulation of the sub-steps (below). `Morph_LS_Velocity_Wall` is compared with the code of that
+measurement on seven closed walls: a circle of 48 equal sides with a smooth speed; a circle of 61 unequal sides with
+a speed that jumps; a five-pointed star of 90 unequal sides, with a smooth speed and with speeds drawn at random; an
+ellipse, a circle and a star as three chains, with speeds of either sign drawn at random; an ellipse of 70 sides
+whose lengths span a factor of more than 100, with whole-number speeds; a triangle. Around each wall the front is
+segments of random place, direction and length, 42460 in all: the values agree within $2.2 \times 10^{-16}$ of the
+largest value and the slopes within $6.1 \times 10^{-16}$ of the largest slope, and the two bounds are the same to
+the bit; on 4 of the seven walls the bounds cut the line of some segments. The comparison is to the rounding, not to
+the bit: the Python code works on whole arrays, in another order of operations. The 6540 segments whose middle is as
+near to a second side as to the nearest (the two squared distances within $10^{-9}$ of each other, relative) are
+left out, since there the two codes may take either side: the test above pins that choice. The Python code is not
+part of the repository; its results are recorded here.
+
+**How well the rule follows the wall**, in that emulation (it is not part of the repository, and these are its
+numbers, not this program's). A round port of radius 0.3 whose speed varies along the wall as $1 + 0.3\,x$ burns for
+a stroke of 0.5; its exact front stays a circle. The mean distance of the computed front from the exact one, divided
+by that of the same chain given the exact speed at every point of the front, is 1.04, 1.29 and 2.25 with wall sides
+of 1, 2 and 4 cells at the start; with the value of the nearest side alone and slopes taken along the front, the
+rule this one replaces, 1.83, 3.69 and 8.76. For the largest distance the ratios are 1.09, 1.56 and 2.61. Each
+number is the largest over the grids and grid positions run: $h$ = 0.02 and 0.01, and 0.005 for sides of 2 cells, at
+two to four positions of the grid; a sample, not a bound. The sides stretch with the port (2 cells at the start
+become 5.4 at the end), and what is left is the wall's own error: a side carries the speed at the middle of its
+chord.
+
 ## Strength of the test
 
 A deliberate change of the code (a "mutant") shows whether the test can see it ([Surface Regression](index.md)).
-Each of the 47 checks fails under at least one of 86 deliberate changes of `Morph_LS_Velocity`.
+Each of the 104 checks fails under at least one of 195 deliberate changes of `Morph_LS_Velocity`: 86 of the slopes,
+the vertex rule, the speed at a point and the extension, and 109 of the speed from a wall and of the bounds.
 
-| | Count |
-|---|---:|
-| Checks | 47 |
-| Deliberate changes | 86 |
-| Caught by a failed check | 83 |
-| Caught by a crash | 1 |
-| Not caught | 2 |
+| | Slopes, vertex rule, extension | Speed from a wall, bounds |
+|---|---:|---:|
+| Deliberate changes | 86 | 109 |
+| Caught by a failed check | 83 | 100 |
+| Caught by a crash | 1 | 2 |
+| A race, run 20 times | | 6 |
+| Not caught | 2 | 1 |
 
-Among those caught by a failed check, $s$ and $t$ shared by the threads of the loop over the nodes (a race) is caught
-in 20 runs of 20 at 4 threads. The crash comes from the guard against a segment index outside the front, removed: a
-read outside the front's arrays.
+**The slopes, the vertex rule, the extension.** Among those caught by a failed check, $s$ and $t$ shared by the
+threads of the loop over the nodes (a race) is caught in 20 runs of 20 at 4 threads. The crash comes from the guard
+against a segment index outside the front, removed: a read outside the front's arrays. The 2 not caught change only
+the order of the operations, in the slope's denominator and in the speed's product, which the test cannot see: a
+release build may fuse a multiply and an add, so the test compares the kernels with themselves. The cross-check
+against the emulation, built with `-ffp-contract=off`, fails on both.
 
-The 2 not caught change only the order of the operations, in the slope's denominator and in the speed's product,
-which the test cannot see: a release build may fuse a multiply and an add, so the test compares the kernels with
-themselves. Each passes the whole suite, and the cross-check against the emulation, built with
-`-ffp-contract=off`, fails on both.
+**The speed from a wall, the bounds.** The 2 crashes: the return after the refusal of a wall whose arrays do not
+agree, removed (the arrays refused are then read); and the side that closes a closed chain not made (the arrays of
+the sides are then read where nothing was written). The 6 races share a variable among the threads of the search of
+the nearest side: in 2 rounds of 20 runs at 8 threads each is caught in 15 to 20 runs of a round: the nearest side's
+index (20, 20), the squared distance (18, 15), the least distance (20, 20), the middle's $x$ (20, 20), the foot's
+parameter (19, 18), the nearest side's parameter (20, 20); in 16 of those runs no check fails and only the bits that
+the program prints folded differ, which the comparison of its outputs at 1 and 8 threads reads. The change not
+caught removes the guard that keeps a closed chain without a side from being joined to itself: it writes outside an
+array and changes nothing else, so it passes at these flags; a build with the bounds checked stops there, as it
+stops the two that crash.
+
+The cross-check with the code of the measurement, run on every change of the second list, catches 55 of the 103 that
+share nothing among threads. The others are of what its seven closed walls and its calls do not reach, among them
+the bounds at a point and in the extension, the refusals, open chains, sides of length zero, a foot at the end of a
+side and the choice between two sides equally near.
 
 ## Assessment
 
 On a straight front with dyadic data the slopes and the speed are exact, so the formulas are pinned without a
-tolerance. Breaks stop the slopes, and the vertex rule gives each side of a corner its own segment's speed, the lower
-index on the bisector, whichever segment is listed first. At every node of the band $V$ is the oracle's, built from
-the public kernels with the brute force, so the tree, the vertex rule and the sign of $V$ are checked together, and
-the bits do not depend on the number of ranks. The limit: the order of the operations inside the kernels is pinned
-only by the emulation, which is not part of the repository, because a release build may fuse a multiply and an add.
+tolerance. Breaks stop the slopes, and the vertex rule gives each side of a corner its own segment's speed, the
+lower index on the bisector, whichever segment is listed first. At every node of the band $V$ is the oracle's, built
+from the public kernels with the brute force, so the tree, the vertex rule, the bounds and the sign of $V$ are
+checked together, and the bits do not depend on the number of ranks. The speed from a wall is pinned to the bit on
+walls written by hand: the three limits of the slope, the flat sides, the bounds, the wrap of a closed chain and the
+walls with less than a side; and to the rounding against the code of the measurement that chose the rule. The
+limits: the order of the operations inside the kernels is pinned only by the emulations, which are not part of the
+repository, because a release build may fuse a multiply and an add; how well the rule follows a wall is measured in
+the Python emulation alone, on closed walls, and at wall sides of 4 cells on its round port no rule measured stays
+within one and a half times the error of the exact speed; the end sides of an open chain are flat, so the speed is
+of first order there (at a mirror plane that is what the mirrored wall would give: a side and its image carry the
+same value); and the search reads every side of the wall for every segment of the front.

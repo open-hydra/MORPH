@@ -19,10 +19,11 @@
 !>  1. psi at the start;
 !>  2. the front, the zero level of phi (Morph_LS_Contour), and its tree:
 !>     those of step 8 of the sub-step before, made at the first of a call;
-!>  3. the speed: per segment of the front, the displacement asked of the
-!>     wall side nearest to its middle (THE SPEED ON THE FRONT); its slopes
-!>     (Morph_LS_Velocity_Slopes) and V at the nodes
-!>     (Morph_LS_Velocity_Extend), cut to V <= 0: phi never decreases;
+!>  3. the speed: per segment of the front its value, its slope and its
+!>     bounds from the displacements asked of the wall's sides (THE SPEED ON
+!>     THE FRONT), and V at the nodes (Morph_LS_Velocity_Extend, within
+!>     those bounds). No displacement asked is below 0, so V <= 0: phi
+!>     never decreases;
 !>  4. the step, Morph_LS_HJ_Step with dt = 1/n: the speed is the
 !>     displacement of the whole call, whose time is 1;
 !>  5. the fluid of the step: Morph_LS_Checks_Fluid on the psi of step 1 and
@@ -83,11 +84,15 @@
 !>
 !> THE SPEED ON THE FRONT. Side sd of the chains of wall nodes, in chain
 !> order (an open chain node k to k+1, a closed one also its last to its
-!> first), is the wall segment cseg(sd) wherever its nodes are now. A
-!> segment of the front takes the displacement asked of the side nearest to
-!> its middle 0.5 (a + b) (Morph_LS_Seg_Closest, the least d2, the first
-!> among equal ones; a side whose two nodes coincide gives a d2 that is a
-!> NaN, never the least).
+!> first), is the wall segment cseg(sd) wherever its nodes are now, and
+!> carries the displacement asked of it, the speed at its middle. A segment
+!> of the front reads the line of the side nearest to its own middle
+!> (Morph_LS_Velocity_Wall): the side's value, with a slope along the wall
+!> from the two sides beside it, limited, flat at an extremum and beside a
+!> jump, so that a displacement that jumps from one side to the next is
+!> not smeared and needs no flag; and the speed read at a node stays
+!> between the least and the largest of the values of that side and of the
+!> two beside it. A side whose two nodes coincide carries nothing.
 !>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: an emulation in that order gives the same bits.
@@ -122,10 +127,9 @@ module Morph_Regression_Substep
   use Morph_Events,      only: morph_event_list_t
   use Morph_Exchange,    only: morph_exchange_t
   use Morph_LS_Grid,     only: Morph_LS_Grid_Remap, Morph_LS_HJ_Step
-  use Morph_LS_Distance, only: morph_ls_front_t, Morph_LS_Contour, Morph_LS_Signed_Value, Morph_LS_Share_Verdict, &
-                               Morph_LS_Seg_Closest
+  use Morph_LS_Distance, only: morph_ls_front_t, Morph_LS_Contour, Morph_LS_Signed_Value, Morph_LS_Share_Verdict
   use Morph_AABB,        only: morph_aabb_t, Morph_AABB_Build, Morph_AABB_Nearest
-  use Morph_LS_Velocity, only: Morph_LS_Velocity_Slopes, Morph_LS_Velocity_Extend
+  use Morph_LS_Velocity, only: Morph_LS_Velocity_Slopes, Morph_LS_Velocity_Extend, Morph_LS_Velocity_Wall
   use Morph_LS_Band,     only: Morph_LS_Band_Follow
   use Morph_LS_Fill,     only: morph_ls_fill_gather_t, morph_ls_field_t, Morph_LS_Fill_Gather
   use Morph_LS_Reinit,   only: Morph_LS_Reinit_If_Needed_Grid
@@ -184,8 +188,8 @@ contains
     type(morph_ls_fill_gather_t) :: gath
     type(morph_status_t)         :: st
     type(start_field_t), target  :: sfield
-    real(R8),    allocatable :: got(:), d0(:), val(:), g(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:)
-    real(R8),    allocatable :: xp(:,:), dside(:)
+    real(R8),    allocatable :: got(:), d0(:), val(:), g(:), vlo(:), vhi(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:)
+    real(R8),    allocatable :: xp(:,:), dside(:), vside(:)
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burning(:)
     integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0, nfell
@@ -276,7 +280,8 @@ contains
     m_on = reg%par%M*reg%grid%h
     d0   = reg%D
     burning = reg%face_kind(reg%cseg) == MORPH_FACE_BURNING
-    dside   = disp(reg%cseg)*dt
+    vside   = disp(reg%cseg)
+    dside   = vside*dt
     have    = .false.
     start   = allocated(reg%phi0)
     if ( start ) then
@@ -365,15 +370,14 @@ contains
         if ( failed () ) return
         call Morph_AABB_Build ( tree, front, st )
       endif
-      call front_values ( reg, front, disp, val )                       ! 3
-      g = val
-      call Morph_LS_Velocity_Slopes ( front, val, g, st )
+      if ( allocated(val) ) deallocate( val, g, vlo, vhi )              ! 3
+      allocate( val(front%ns), g(front%ns), vlo(front%ns), vhi(front%ns) )
+      call Morph_LS_Velocity_Wall ( front, reg%nodes%first, reg%nodes%closed, reg%nodes%x, vside, val, g, vlo, vhi, st )
       if ( failed () ) return
       if ( allocated(vls) ) deallocate( vls )
       allocate( vls(reg%grid%nbn, reg%grid%nbn, size(reg%grid%blk)) )
-      call Morph_LS_Velocity_Extend ( reg%grid, front, tree, val, g, vls, st )
+      call Morph_LS_Velocity_Extend ( reg%grid, front, tree, val, g, vls, st, vlo, vhi )
       if ( failed () ) return
-      where ( vls > 0.0_R8 ) vls = 0.0_R8
       if ( allocated(reg%phi0) ) deallocate( reg%phi0, reg%cps, reg%cpt, reg%nmat )
       touched = .true.
       call Morph_LS_HJ_Step ( reg%grid, exch, reg%phi, vls, dt, st )   ! 4
@@ -459,47 +463,6 @@ contains
     end subroutine fluid
 
   end subroutine Morph_Regression_Advance
-
-
-  !> The displacement asked of the wall side nearest to the middle of each
-  !> segment of the front (THE SPEED ON THE FRONT): val(front%ns).
-  subroutine front_values ( reg, front, disp, val )
-    type(morph_regression_t), intent(in)  :: reg
-    type(morph_ls_front_t),   intent(in)  :: front
-    real(R8),                 intent(in)  :: disp(:)
-    real(R8), allocatable,    intent(out) :: val(:)
-    integer(I4) :: s, c, j, sd, ka, kb, best
-    real(R8)    :: mx, my, ax, ay, bx, by, t, px, py, d2, least
-
-    allocate( val(front%ns) )
-    !$omp parallel do private(s,c,j,sd,ka,kb,best,mx,my,ax,ay,bx,by,t,px,py,d2,least)
-    do s = 1, front%ns
-      mx = 0.5_R8*(front%x(1,front%seg(1,s)) + front%x(1,front%seg(2,s)))
-      my = 0.5_R8*(front%x(2,front%seg(1,s)) + front%x(2,front%seg(2,s)))
-      best  = 0
-      least = huge(1.0_R8)
-      do c = 1, reg%nch
-        do j = 1, reg%cfirst(c+1) - reg%cfirst(c)
-          sd = reg%cfirst(c) + j - 1
-          ka = reg%nodes%first(c) + j - 1
-          kb = ka + 1
-          if ( kb > reg%nodes%first(c+1) - 1 ) kb = reg%nodes%first(c)
-          ax = reg%nodes%x(1,ka)
-          ay = reg%nodes%x(2,ka)
-          bx = reg%nodes%x(1,kb)
-          by = reg%nodes%x(2,kb)
-          call Morph_LS_Seg_Closest ( mx, my, ax, ay, bx, by, t, px, py, d2 )
-          if ( d2 < least ) then
-            least = d2
-            best  = sd
-          endif
-        enddo
-      enddo
-      val(s) = 0.0_R8
-      if ( best > 0 ) val(s) = disp(reg%cseg(best))
-    enddo
-    !$omp end parallel do
-  end subroutine front_values
 
 
   !> phiP0 and phi_I at the nodes of the slots marked new, as the start

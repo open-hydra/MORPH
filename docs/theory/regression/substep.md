@@ -51,10 +51,11 @@ $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `
 1. **$\psi$ at the start** of the sub-step.
 2. **The front**: the zero level of $\phi$ and the tree of its segments ([Front and Distance](front.md)). Within a call
    they are those step 8 of the sub-step before made.
-3. **The speed.** Each segment of the front takes the displacement asked of the wall side nearest to its middle
-   ([The speed on the front](#the-speed-on-the-front)); `Morph_LS_Velocity_Slopes` gives the slopes along the front and
-   `Morph_LS_Velocity_Extend` the speed $V$ at every node of the band ([Speed in the Band](velocity.md)). $V$ is then cut
-   to $V \le 0$: $\phi$ never decreases, the wall never grows back.
+3. **The speed.** Each segment of the front takes a value, a slope and two bounds from the wall side nearest to its
+   middle ([The speed on the front](#the-speed-on-the-front), `Morph_LS_Velocity_Wall`), and
+   `Morph_LS_Velocity_Extend` gives the speed $V$ at every node of the band, within those bounds
+   ([Speed in the Band](velocity.md)). No displacement asked is negative, so $V \le 0$: $\phi$ never decreases, the
+   wall never grows back.
 4. **The step** of the level set, `Morph_LS_HJ_Step` with $\Delta t = 1/n$ ([Grid of Blocks](blocks.md)). The speed is
    the displacement of the whole call, whose time is 1.
 5. **The fluid of the step**: `Morph_LS_Checks_Fluid` compares the $\psi$ of step 1 with $\psi$ now, on the blocks of
@@ -114,13 +115,14 @@ The level set moves by $\phi_t + V \lvert\nabla\phi\rvert = 0$ over a time of 1 
 the front is minus the displacement asked where it is. The displacements are given per wall segment; the wall nodes
 carry them to the front as it is now. Side $s$ of a chain of wall nodes, in chain order (node $k$ to node $k+1$, and
 in a closed chain also the last node to the first), is the wall segment of the same place in the chain at the start,
-wherever its nodes are now. A segment of the front takes the displacement asked of the side nearest to its middle
-(`Morph_LS_Seg_Closest`: the least squared distance, the first side among equal ones; a side whose two nodes
-coincide is never the nearest).
+wherever its nodes are now, and carries the displacement asked of it as the speed at its middle. A segment of the
+front reads the line of the side nearest to its middle ([The speed from a wall](velocity.md#the-speed-from-a-wall)):
+the side's value, with a slope along the wall taken from the two sides beside it and limited, flat at an extremum and
+on the end sides of an open chain; a side whose two nodes coincide carries nothing.
 
-Between the middles of two segments the speed is linear along the front (`Morph_LS_Velocity_Slopes`). Across a jump
-of the displacement between two wall segments the linear speed can pass below 0 beside the slower one: the cut of
-step 3 removes it.
+The speed read at a node stays between the least and the largest of the displacements asked of that side and of
+the two beside it. A displacement that jumps from one wall segment to the next, between two materials or beside a
+segment that does not burn, therefore makes no overshoot and needs no flag, and the speed never changes sign.
 
 ### Why the fluid is compared before the band
 
