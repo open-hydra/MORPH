@@ -1,0 +1,193 @@
+# Regression Sub-Steps
+
+`Morph_Regression_Advance`
+([`src/lib/regression/Morph_Regression_Substep.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/regression/Morph_Regression_Substep.f90))
+moves a started regression ([Regression Start](start.md)) by the normal displacement the caller asks of each wall
+segment. It cuts the displacement into sub-steps, and each sub-step chains the pieces of the regression in one fixed
+order: the speed on the front, the step of the level set, the checks of the fluid, the band, the reinitialisation, the
+wall nodes, the events. The call ends when the whole displacement is applied, or at the end of the sub-step in which an
+event stops it.
+
+## A call
+
+```fortran
+call Morph_Regression_Advance ( reg, disp, exch, events, fraction, status )
+```
+
+| Argument | | |
+|---|---|---|
+| `reg` | inout | the regression, started by `Morph_Regression_Init` |
+| `disp(ns)` | in | the normal displacement asked of each wall segment, $\ge 0$ [m], in the order of the wall the start was given |
+| `exch` | inout | the caller's exchange between ranks |
+| `events` | inout | the list of events: those of the call are added after the ones it holds |
+| `fraction` | out | the part of `disp` the call applied, between 0 and 1 |
+| `status` | out | `MORPH_OK`, or why the call was refused or failed |
+
+Let $d_\max$ be the largest displacement asked. With $d_\max = 0$ nothing moves and the fraction is 1. Otherwise the
+call makes
+
+$$n = \left\lceil \frac{d_\max}{\texttt{ds\_sub}\; h} \right\rceil$$
+
+equal sub-steps, so that the largest stroke of one, $d_\max / n$, is at most `ds_sub` cells (0.3 by default).
+Sub-step $k$ ends with the accumulated displacements
+
+$$D = D_0 + \texttt{disp}\,\frac{k}{n},$$
+
+$D_0$ those at the start of the call and the quotient taken first: at $k = n$ the call has added `disp` to the bit, and
+the fraction $k/n$ is exact. The displacements of several calls add in the order of the calls.
+
+An event that stops (a code below `MORPH_EV_STOP_LIMIT`,
+[Status Codes and Events](../../user/reference/status-codes.md)) ends the call at the end of the sub-step that gave it:
+the fraction is then $k/n$, the status stays `MORPH_OK` and the regression stays ready, in the state of that sub-step's
+end. Only the events of a sub-step stop it: a call made with a list that already holds events runs as any other. The
+stroke of an event is the largest accumulated displacement at the end of its sub-step.
+
+## A sub-step
+
+$\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `Morph_LS_Psi` composes it
+([Inert Bodies and Start-Up](startup.md)). A sub-step does, in this order:
+
+1. **$\psi$ at the start** of the sub-step.
+2. **The front**: the zero level of $\phi$ and the tree of its segments ([Front and Distance](front.md)). Within a call
+   they are those step 8 of the sub-step before made.
+3. **The speed.** Each segment of the front takes the displacement asked of the wall side nearest to its middle
+   ([The speed on the front](#the-speed-on-the-front)); `Morph_LS_Velocity_Slopes` gives the slopes along the front and
+   `Morph_LS_Velocity_Extend` the speed $V$ at every node of the band ([Speed in the Band](velocity.md)). $V$ is then cut
+   to $V \le 0$: $\phi$ never decreases, the wall never grows back.
+4. **The step** of the level set, `Morph_LS_HJ_Step` with $\Delta t = 1/n$ ([Grid of Blocks](blocks.md)). The speed is
+   the displacement of the whole call, whose time is 1.
+5. **The fluid of the step**: `Morph_LS_Checks_Fluid` compares the $\psi$ of step 1 with $\psi$ now, on the blocks of
+   the start of the sub-step ([Checks of a Sub-Step](checks.md)): the walls that touched, the islands burnt out, the
+   volume the fluid gained, the nodes back to solid.
+6. **The band**, `Morph_LS_Band_Follow` with the margins $M h$ and `m_off` ([Band That Follows the Front](band-follow.md)).
+   $\phi_{P0}$ and $\phi_I$ move to the new slots (`Morph_LS_Grid_Remap`); on the blocks just activated they are computed
+   as the start computes them: the signed distance from the wall, and the inert field of the casing and the planes.
+7. **The reinitialisation**, where the eikonal error $E$ exceeds its threshold
+   (`Morph_LS_Reinit_If_Needed_Grid`, [Reinitialisation](reinitialisation.md)). Where it ran, the fluid is compared
+   again, $\psi$ before it against $\psi$ after it, and what this finds is added to step 5's.
+8. **The front again**: the zero level of $\phi$ as it is now, its tree, and the gather of $\phi$
+   (`Morph_LS_Fill_Gather`, [Fill of New Blocks](fill.md)). The gather inside step 6 is of $\phi$ before the new set of
+   blocks and before the reinitialisation; the wall nodes need the field as the sub-step leaves it.
+9. **The wall nodes**, `Morph_LS_Nodes_Step` on that gather and front ([Wall Nodes](wall-nodes.md)), with the stroke
+   $d_\max / n$, the passing across the anchors on, and the casing, the planes with their mirror flags and the held
+   nodes of the start. Every node must then lie at least 3 nodes inside the grid's edge, as the start asks of the wall.
+10. **The checks and the events**: the volume the burning sides swept (`Morph_LS_Checks_Swept`, each side with the
+    displacement of its wall segment in the sub-step), $D$, the spans next to held anchors
+    (`Morph_LS_Checks_Spans`) and the events of the touches and of the ends (`Morph_LS_Checks_Events`).
+11. **The sums** of the regression ([What the regression keeps](#what-the-regression-keeps)).
+
+The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step.
+
+### The speed on the front
+
+The level set moves by $\phi_t + V \lvert\nabla\phi\rvert = 0$ over a time of 1 per call, so the speed of a point of
+the front is minus the displacement asked where it is. The displacements are given per wall segment; the wall nodes
+carry them to the front as it is now. Side $s$ of a chain of wall nodes, in chain order (node $k$ to node $k+1$, and
+in a closed chain also the last node to the first), is the wall segment of the same place in the chain at the start,
+wherever its nodes are now. A segment of the front takes the displacement asked of the side nearest to its middle
+(`Morph_LS_Seg_Closest`: the least squared distance, the first side among equal ones; a side whose two nodes
+coincide is never the nearest).
+
+Between the middles of two segments the speed is linear along the front (`Morph_LS_Velocity_Slopes`). Across a jump
+of the displacement between two wall segments the linear speed can pass below 0 beside the slower one: the cut of
+step 3 removes it.
+
+### Why the fluid is compared before the band
+
+The checks compare $\psi$ at the two ends of a change, node by node. An island of propellant that burns out leaves its
+blocks far from every front, and the band switches them off in the same sub-step: after the band, the nodes that
+changed side are no longer held, and the island would go without an event. The fluid is therefore compared right
+after the step, on the blocks of the start of the sub-step, and once more across the reinitialisation, which can also
+move the zero level over a node.
+
+### The two volumes
+
+Each sub-step adds the volume the fluid gained (the cut cells of $\psi$) to `vol_fluid` and the volume the burning
+sides swept to `vol_swept`. Their balance is read on the totals, never on one sub-step: the fluid's volume changes
+when the zero level crosses a node, the swept volume with every move of the wall nodes. The two totals also differ
+where the wall meets a body, by at most half a cell at each contact: in the cell that holds the contact point the
+polygon of the cut cell is a triangle where the fluid is a rectangle. On a flat wall of width $W$ between two planes
+on grid lines the fluid gained is $D\,W + (1 - f)\,h^2$, $f$ the part of a cell by which the front lies below a row of
+nodes; the difference does not accumulate.
+
+## Parameters
+
+`reg%par` (`morph_reg_params_t`), given to the start and read by every call:
+
+| Parameter | Default | |
+|---|---|---|
+| `M` | 4 | the band's half width, in cells: blocks within $M h$ of the front are active |
+| `m_off` | 0 | [m] the band's off margin: blocks farther than this from the front are switched off; at least $M h$ |
+| `ds_sub` | 0.3 | the largest stroke of a sub-step, in cells |
+| `reinit_band` | 2 | the reinitialisation's measure $E$ runs over $\lvert\phi\rvert \le$ this many cells |
+| `reinit_thr` | 0.03 | $E$ above this reinitialises |
+| `reinit_iters` | 4 | the iterations of a reinitialisation; $4\,\texttt{reinit\_iters} \le M - 2$ |
+| `reinit_beta` | 0.5 | its $\beta$ |
+| `axisym` | false | the volumes in the meridian plane $(x, r)$, about the axis $r = 0$ |
+| `t0` | 0 | [m] the start's stroke; a call is refused while it is above 0 |
+
+The defaults of `M` and `m_off` are those of the start: a caller sets `m_off`, and with 4 iterations of the
+reinitialisation an `M` of at least 18. The bound on `reinit_iters` keeps the reinitialisation, whose every iteration
+reaches 4 nodes farther from the edge of the band, away from the nodes within 2 cells of the front.
+
+## What the regression keeps
+
+Beside the fields and the wall nodes, each sub-step updates in `reg`:
+
+| Component | |
+|---|---|
+| `D(ns)` | the accumulated displacement of each wall segment |
+| `vol_fluid`, `vol_swept` | the volume the fluid gained and the volume the burning sides swept, since the start |
+| `nsub`, `nreinit` | the sub-steps made, and those that reinitialised |
+| `nfall` | the nodes the band's fill gave by its fallback |
+| `nback` | the nodes that went back from fluid to solid |
+| `e_last` | the eikonal error $E$ of the last sub-step |
+| `cnt` | what fired in the wall nodes' steps (`morph_ls_nodes_count_t`) |
+
+All are 0 at the start.
+
+## The contract
+
+The contract that all the level-set modules share is on the [Surface Regression](index.md) page. For this module:
+
+- **Order of operations.** The parentheses of the formulas are part of the contract, as in `Morph_LS_HJ`: an
+  implementation of the same formulas in the same order gives the same bits.
+- **A collective.** `Morph_Regression_Advance` is a collective: every rank calls it with the same `disp`, outside any
+  OpenMP region. The front, the wall nodes, the events and the sums are the same on every rank, with the same bits for
+  any split of the blocks among the ranks and any number of threads.
+- **Refusals.** It never stops and writes nothing. A refused call returns before the first sub-step, on every rank when
+  one rank refuses, with the fraction 0 and the regression untouched. The refusals, in the order they are tried:
+
+| Refused | Status |
+|---|---|
+| a regression not started | `MORPH_ERR_SHAPE` |
+| `disp` not one value per wall segment | `MORPH_ERR_SHAPE` |
+| a displacement negative or not finite | `MORPH_ERR_INPUT` |
+| `ds_sub` not finite and positive | `MORPH_ERR_INPUT` |
+| $M h$ not finite and positive | `MORPH_ERR_INPUT` |
+| `m_off` not finite, or below $M h$ | `MORPH_ERR_INPUT` |
+| `reinit_iters` below 0 | `MORPH_ERR_INPUT` |
+| `reinit_beta` below 0 or not finite | `MORPH_ERR_INPUT` |
+| `reinit_band` not finite and positive | `MORPH_ERR_INPUT` |
+| a `reinit_thr` that is a NaN | `MORPH_ERR_INPUT` |
+| $4\,\texttt{reinit\_iters} > M - 2$ | `MORPH_ERR_INPUT` |
+| an open chain of wall nodes with neither a casing nor a plane for its ends | `MORPH_ERR_INPUT` |
+| a start's stroke `t0` above 0 | `MORPH_ERR_INPUT` |
+| more sub-steps than half the largest integer | `MORPH_ERR_INPUT` |
+| ranks that ask different largest displacements | `MORPH_ERR_INPUT` |
+| an exchange that fails | its status |
+
+- **A failure in a sub-step.** A status that is not `MORPH_OK` from a piece of a sub-step returns at once: an exchange
+  that fails, a zero level at the edge of the band or none left, a block just activated beyond an open end of the
+  casing, a wall node within 3 nodes of the grid's edge. The fraction is the part the sub-steps before it applied.
+  Once the step of that sub-step has changed $\phi$ the regression is left not ready, its fields those of a sub-step
+  half done: the caller frees it, and a further call is refused. A failure before the step (the first front of a call)
+  leaves it ready and untouched.
+
+## Public routines
+
+| Routine | What it does |
+|---|---|
+| `Morph_Regression_Advance` | moves a started regression by the displacement asked of each wall segment, in sub-steps, until all of it is applied or an event stops the call; a collective |
+
+Verification: [Regression Sub-Steps](../../vv/regression/substep.md).

@@ -186,7 +186,7 @@ The `.mod` files go to the parent's `CMAKE_Fortran_MODULE_DIRECTORY` when it set
 ctest --test-dir build -j 4
 ```
 
-An OpenMP build registers 105 tests. See [Testing](../development/testing.md).
+An OpenMP build registers 108 tests. See [Testing](../development/testing.md).
 
 ## Next steps
 

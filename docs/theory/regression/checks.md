@@ -10,10 +10,13 @@ volumes are a balance for the caller.
 ## The fluid region
 
 The caller gives $\psi$ on its active blocks: the field whose positive side is the fluid inside the inert bodies,
-$\min(\phi, \phi_I)$ ([Inert Bodies and Start-Up](startup.md)). A node with $\psi > 0$ is fluid, one with
-$\psi \le 0$ is solid ($-0.0$ too), as `Morph_LS_Contour` reads $\phi$ ([Front and Distance](front.md)). A sub-step
-compares $\psi_\text{prev}$, $\psi$ at its start moved to the slots of its end by `Morph_LS_Grid_Remap` (with a NaN
-at every node of the blocks the sub-step activated), with $\psi$ at its end.
+$\min(\max(\phi_{P0}, \phi), \phi_I)$ as `Morph_LS_Psi` composes it ([Inert Bodies and Start-Up](startup.md)). A node
+with $\psi > 0$ is fluid, one with $\psi \le 0$ is solid ($-0.0$ too), as `Morph_LS_Contour` reads $\phi$
+([Front and Distance](front.md)). The two fields compared, $\psi_\text{prev}$ and $\psi$, are on the same slots. The
+sub-steps of the regression give $\psi$ before and after the step of the level set, on the blocks of the start of the
+sub-step, and $\psi$ before and after a reinitialisation ([Regression Sub-Steps](substep.md)). A $\psi_\text{prev}$
+moved to the slots of a new set of blocks by `Morph_LS_Grid_Remap` has a NaN at every node of the blocks just
+activated.
 
 ### The terms
 
@@ -27,10 +30,11 @@ The fluid of the nodes is read on the items of the grid:
 
 An item (a term) enters when all its nodes lie in active blocks, by the grid's flags as the contour reads them, and
 are finite in $\psi_\text{prev}$ and in $\psi$. The ghosts toward an inactive block are extrapolated, finite, and not
-read; a block just activated has a NaN in $\psi_\text{prev}$ and does not enter. Outside the terms that enter no node
-changes sign within a sub-step: the blocks activated or deactivated in it lie at least the band's margin less the
-stroke from the front, and the contour refuses a front at the edge of the band ([Narrow Band](narrow-band.md),
-[Band That Follows the Front](band-follow.md)). The corner $c$ of a block's north-east cell lies in the diagonal
+read; a block just activated has a NaN in $\psi_\text{prev}$ and does not enter. No node of such a block changes
+sign: it lies at least the band's margin less the stroke from the front, and the contour refuses a front at the edge
+of the band ([Narrow Band](narrow-band.md), [Band That Follows the Front](band-follow.md)). A block the band switches
+off may hold nodes that changed: an island that burnt out leaves its blocks far from every front. The two fields are
+therefore compared before the band is updated. The corner $c$ of a block's north-east cell lies in the diagonal
 block, which the ghost layers do not hold: the first node of every active block is gathered from all the ranks for
 it.
 

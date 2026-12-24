@@ -8,7 +8,8 @@ This section builds MORPH and runs a first case.
 
 !!! warning "Under development"
     MORPH has no release yet. Its interfaces may still change from one commit to the next, and the surface regression
-    is a set of tested pieces that no loop chains together yet. The Hydra suite lists it as under development.
+    is a set of tested pieces with its start and its sub-steps: the law that moves a mesh with it is not written yet.
+    The Hydra suite lists it as under development.
 
 !!! info "MORPH within hydra"
     MORPH was the mesh-motion component of FUSS (`src/lib/morph`), copied byte for byte into a repository of its own.

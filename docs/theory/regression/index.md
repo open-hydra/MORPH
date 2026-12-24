@@ -7,11 +7,11 @@ the ends of an open wall slide along the inert bodies (the casing, the planes), 
 stay sharp. A level set carries the wall through these changes of shape; chains of wall nodes, kept on its zero level,
 give the mesh its new boundary.
 
-!!! warning "Pieces, not yet a loop"
-    The library holds the pieces of the regression, each tested on its own, and its start
-    (`Morph_Regression_Init`). The step that will chain them in a sub-step is not written yet. The pages of this
-    section describe the pieces as their modules state them, and how their contracts already fix the way they
-    connect.
+!!! warning "The loop after the start"
+    The library holds the pieces of the regression, each tested on its own, its start (`Morph_Regression_Init`) and
+    the sub-steps that chain the pieces (`Morph_Regression_Advance`). Not written yet: the sub-steps of the start's
+    stroke (a start with `t0` above 0 is refused by the sub-steps), the state for a restart, and the law that moves
+    the interior nodes of the mesh with the wall.
 
 ## The fields
 
@@ -52,10 +52,12 @@ edges of the solid ([Wall Nodes](wall-nodes.md)).
 | The wall nodes | `Morph_LS_Nodes` | Chains of nodes kept on the zero level, slid along the bodies, spread along their spans, with anchors at the crests, followed to the end of a wall on symmetry planes and at thin tips | [Wall Nodes](wall-nodes.md) |
 | The checks | `Morph_LS_Checks` | Walls that touch and islands that burn out, the volume change, the swept volume, the collapsed spans; the events | [Checks of a Sub-Step](checks.md) |
 | The start | `Morph_Regression`, `Morph_Regression_Wall` | From a 2-D wall (given, or taken from a mesh one cell thick) to every field and the wall nodes at $t = 0$ | [Regression Start](start.md) |
+| The sub-steps | `Morph_Regression_Substep` | A started regression moved by the displacement asked of each wall segment: the pieces chained in sub-steps, until all of it is applied or an event stops the call | [Regression Sub-Steps](substep.md) |
 
 ## How the pieces connect
 
-Their contracts already fix the order in which a caller chains them:
+`Morph_Regression_Advance` chains them in a sub-step ([Regression Sub-Steps](substep.md)), in the order their
+contracts fix:
 
 - the [step](level-set.md) on blocks fills the ghosts of each block between its stages, from the neighbours and, toward
   an inactive block, from the speed;
@@ -64,12 +66,12 @@ Their contracts already fix the order in which a caller chains them:
 - after a step, [the band follows the front](band-follow.md): the zero level, the tree of its segments, the decision
   of each block, the gather of $\phi$ **before** the update, the new set of blocks, $\phi$ moved to its new slots, and
   the [fill](fill.md) of the blocks just activated from the gather;
-- the [wall nodes](wall-nodes.md) move on the bicubic of the same gather, its zero level and its tree, by the stroke
-  since their last step;
-- the [checks](checks.md) compare the field of the fluid at the start of a sub-step, moved to the slots of its end,
-  with the same field at its end (the field the caller gives them: $\min(\phi, \phi_I)$, as their module states it),
-  and turn what they find into events; an event that stops makes the regression return the fraction of the step it
-  applied ([Status Codes and Events](../../user/reference/status-codes.md));
+- the [wall nodes](wall-nodes.md) move on the bicubic of a gather of $\phi$ as the band and the reinitialisation
+  leave it, on its zero level and its tree, by the stroke since their last step;
+- the [checks](checks.md) compare the field of the fluid before and after the step, on the blocks of the start of
+  the sub-step, and before and after a reinitialisation, and turn what they find into events; an event that stops
+  makes the regression return the fraction of the step it applied
+  ([Status Codes and Events](../../user/reference/status-codes.md));
 - the [reinitialisation](reinitialisation.md) runs only when the eikonal error near the front exceeds a threshold.
 
 ## The contract every piece shares
@@ -84,7 +86,7 @@ Their contracts already fix the order in which a caller chains them:
 - **Collectives.** The routines that talk to other ranks are collectives: every rank calls them, in the same order,
   outside any OpenMP region. They are `Morph_LS_HJ_Step`, `Morph_LS_Halo_Fill`, `Morph_LS_Grid_Update`, the
   reinitialisation and its measure on blocks, `Morph_LS_Contour`, `Morph_LS_Fill_Gather`, `Morph_LS_Fill_Blocks`,
-  `Morph_LS_Band_Follow`, `Morph_LS_Checks_Fluid` and `Morph_Regression_Init`. Every rank checks its own arguments and
+  `Morph_LS_Band_Follow`, `Morph_LS_Checks_Fluid`, `Morph_Regression_Init` and `Morph_Regression_Advance`. Every rank checks its own arguments and
   all share their verdicts in one allgather, so either every rank refuses or none does: a rank that returned alone
   would leave the others waiting in the next exchange. The library talks to the ranks only through the caller's
   exchange ([Ranks and Threads](../../development/parallel.md)).

@@ -82,6 +82,11 @@
 !> without the argument). Every segment of a started regression is BURNING
 !> (step 8): segment s of front0 is the wall's segment s.
 !>
+!> THE SUB-STEPS (Morph_Regression_Substep) read the parameters ds_sub,
+!> reinit_band, reinit_thr, reinit_iters, reinit_beta and axisym, and update
+!> the fields, the nodes, D and the sums vol_fluid, vol_swept, nsub, nreinit,
+!> nfall, nback, e_last and cnt, all 0 at the start.
+!>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: an emulation in that order gives the same bits.
 !>
@@ -99,7 +104,7 @@ module Morph_Regression
   use Morph_LS_Band,     only: Morph_LS_Band_Block
   use Morph_LS_Velocity, only: Morph_LS_Velocity_Vertex
   use Morph_LS_Inert,    only: Morph_LS_Inert_Field, Morph_LS_Inert_Unit
-  use Morph_LS_Nodes,    only: morph_ls_nodes_t, Morph_LS_Nodes_Init
+  use Morph_LS_Nodes,    only: morph_ls_nodes_t, morph_ls_nodes_count_t, Morph_LS_Nodes_Init
 
   implicit none
   private
@@ -123,6 +128,12 @@ module Morph_Regression
     real(R8) :: t0           = 0.0_R8      !> [m] the start's stroke
     real(R8) :: m_off        = 0.0_R8      !> [m] the band's off margin
     real(R8) :: anchor_angle = 0.5235987755982988_R8   !> [rad] (30 degrees)
+    real(R8)    :: ds_sub       = 0.3_R8   !> the largest stroke of a sub-step, in h
+    real(R8)    :: reinit_band  = 2.0_R8   !> the reinitialisation: its measure E over |phi| <= this, in h
+    real(R8)    :: reinit_thr   = 0.03_R8  !> E above this reinitialises
+    integer(I4) :: reinit_iters = 4        !> its iterations
+    real(R8)    :: reinit_beta  = 0.5_R8   !> its beta
+    logical     :: axisym       = .false.  !> the volumes of the checks in the meridian plane (x, r)
   end type morph_reg_params_t
 
   type, public :: morph_regression_t
@@ -140,6 +151,12 @@ module Morph_Regression
     real(R8),    allocatable :: x_ref(:,:), plane_p(:,:), plane_n(:,:)
     type(morph_ls_front_t)   :: casing
     logical                  :: has_casing = .false.
+    real(R8)    :: vol_fluid = 0.0_R8       !> the sums of the sub-steps: the fluid's volume gained,
+    real(R8)    :: vol_swept = 0.0_R8       !> the volume the burning sides swept,
+    integer(I4) :: nsub = 0, nreinit = 0    !> the sub-steps, those that reinitialised,
+    integer(I4) :: nfall = 0, nback = 0     !> the fill's fallbacks, the nodes gone back from fluid to solid,
+    real(R8)    :: e_last = 0.0_R8          !> the E of the last sub-step,
+    type(morph_ls_nodes_count_t) :: cnt     !> what fired in the nodes' steps
     type(morph_reg_params_t) :: par
     logical     :: ready = .false.
   end type morph_regression_t

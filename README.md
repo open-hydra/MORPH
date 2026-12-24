@@ -87,7 +87,7 @@ See the [Quick Start](https://open-hydra.github.io/MORPH/getting-started/quick-s
 ### Run the Test Suite
 
 ```bash
-ctest --test-dir build -j 4         # 105 tests in an OpenMP build: unit programs, architecture guards, driver cases
+ctest --test-dir build -j 4         # 108 tests in an OpenMP build: unit programs, architecture guards, driver cases
 ctest --test-dir build -L driver    # or -L unit, -L guard
 ```
 
@@ -128,7 +128,7 @@ MORPH/
 │   │   ├── run/          #   Morph_Run: a whole run in one call
 │   │   ├── surface/      #   The wall across the blocks, planes, fixed nodes
 │   │   ├── levelset/     #   The 2-D level set of the surface regression
-│   │   ├── regression/   #   The regression's start
+│   │   ├── regression/   #   The regression's start and sub-steps
 │   │   └── parallel/     #   The exchange between ranks (no MPI in the library)
 │   └── app/              # The driver (bin/MORPH) and the boundary-file reader (MORPHBC)
 ├── test/                 # The ctest suite

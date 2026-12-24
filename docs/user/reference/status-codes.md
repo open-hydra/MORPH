@@ -77,4 +77,6 @@ grows as events are added (`add`), is emptied by `clear`, and `any_stop()` says 
 
 The events belong to the surface regression. Today three of them are emitted, all by the checks of a sub-step
 (`Morph_LS_Checks`): `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`. See
-[Checks of a Sub-Step](../../theory/regression/checks.md). The other codes are defined for the regression to come.
+[Checks of a Sub-Step](../../theory/regression/checks.md). `Morph_Regression_Advance` returns them, and ends its call
+at the end of the sub-step that gave one ([Regression Sub-Steps](../../theory/regression/substep.md)). The other codes
+are defined for the regression to come.

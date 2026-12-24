@@ -127,7 +127,7 @@ Measured with gfortran 13.3 on x86_64. Each program built on its own with the bo
 `-O2 -ffp-contract=off`, with `-O2` without OpenMP and with the release flags: the 155 checks of `test_morph_ls_nodes` and
 the 121 of `test_morph_ls_nodes_end` pass at 1 and 8 threads, with the same output.
 
-In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 105 of 105
+In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 108 of 108
 tests passed), both programs pass at 1 and 8 threads and the two outputs of each are the same bytes, with the closed
 chain's places, $u$ and $r_0$ folded to `BFB87662AEEA056A` in both.
 
@@ -209,20 +209,32 @@ threads. 3 are among the 479 caught, in these runs of 20 over 3 rounds:
 | the first loop's counts not reduced | 20, 20, 20 |
 | the lost flag shared | 20, 20, 20 |
 
-No other test of the suite can see the 71 others. With the module's four public routines made to stop at their first
-statement, 95 of the suite's 105 tests and the guards of the other pieces still pass: they call none of them, and no change
-inside the module's procedures can show there. The 10 that do not are the three unit programs that use the wall nodes, the two of
-this page and `test_morph_regression_init`, which calls the start through `Morph_Regression_Init`, each at 1 and 8
+Two other programs of the suite reach the module. With its four public routines made to stop at their first
+statement, 95 of the suite's 108 tests and the guards of the other pieces still pass: they call none of them, and no change
+inside the module's procedures can show there. The 13 that do not are the four unit programs that use the wall nodes, the two of
+this page, `test_morph_regression_init`, which calls the start through `Morph_Regression_Init`, and
+`test_morph_regression_advance`, which calls the sub-steps through `Morph_Regression_Advance`, each at 1 and 8
 threads with the comparison of its two outputs, and the guard that forbids a stop in the library, which reads the
-stop itself. Each of the 71 passes those three programs at 1 and 8 threads, with the outputs of the unchanged module; the
-three sharing changes among them were also run 20 times at 8 threads with each program, and failed no run.
+stop itself. Each of the 71 passes the two programs of this page and the start's at 1 and 8 threads, with the outputs of the
+unchanged module; the three sharing changes among them were also run 20 times at 8 threads with each of the three, and failed no run.
 
-Of the 71, 10 are changes of the rules before the end of a wall, which the emulation's cases do not catch either:
+The sub-steps' program, which takes the wall nodes through whole regressions, catches 4 of the 71. Each was run 20 times at 8
+threads, over 4 rounds:
+
+| Change | Rounds 1 to 4: runs of 20 that fail | What fails |
+|---|---|---|
+| the missed flag shared in the first loop | 18, 20, 20, 16 | checks of its island: while the island burns out, nodes miss the gather in that loop. In the two programs of this page one node of `test_morph_ls_nodes_end` misses it there, and no run of 3 rounds of 20 failed |
+| the missed flag shared in the loop after the spread | 20, 20, 20, 20 | checks of its island: nodes miss the gather in that loop too, which no node of the two programs of this page does (a stop put there is never reached) |
+| the count of the nodes missed in that loop not reduced | 20, 20, 20, 20 | the same checks |
+| the spread without the lost nodes, the span's last node left out with them | 14, 9, 18, 14 | checks fail, the program crashes or the ranks wait for each other until the time limit: where every node of a span after the first is left out, the polyline has one point and the step reads a second, never set. At 1 thread, in rounds 2 to 4: 20, 20, 20 runs of 20 |
+
+The other 67 pass the whole suite. In the sub-steps' program 65 of them give the output of the unchanged module; the other 2, of the tip of the
+front, fail no check and change one line of it, the bits of half the grain that it prints folded.
+
+Of the 67, 7 are changes of the rules before the end of a wall, which the emulation's cases do not catch either:
 
 | Change | Why no test fails |
 |---|---|
-| the missed flag shared in the first loop | a race the programs do not show: one node of `test_morph_ls_nodes_end` misses the gather there, and no run of 3 rounds of 20 failed |
-| the missed flag shared in the loop after the spread, and its count not reduced | no node of either program misses the gather in that loop (a stop put there is never reached) |
 | the ban on turning back within a step, forward and backward | in the programs the condition for turning back never holds, and the emulation's cases pass without the ban |
 | the last anchor of an open chain taken as an anchor | equivalent: its contact side after reads the first node's $u$, 0, and the anchor is skipped |
 | the crests' guard against a side of length zero | equivalent: that side's direction is then 0/0, a NaN, and so is the turn: no bend either, as none of this repository's builds traps invalid operations. Dropped together with the threshold written as "not at most", a NaN turn is a bend, and its check fails |
@@ -230,8 +242,8 @@ Of the 71, 10 are changes of the rules before the end of a wall, which the emula
 | the return where a window has no principal direction | equivalent: the direction is then $(0, 0)$, every place 0, and the line stays refused |
 | the line along a $d_0$ of zero | equivalent: along $(0, 0)$ its determinant with any line is 0, and the crossing refuses it: uncrossed either way |
 
-The other 61 are changes of the end of a wall. The emulation's cases catch 33 of them, each in 1 to
-52 of the 106 cases: the unit programs have no scene on which they differ.
+The other 60 are changes of the end of a wall. The emulation's cases catch 32 of them, each in 1 to
+52 of the 106 cases: no check of the unit programs differs on them.
 
 | Where | Changes that only the emulation's cases catch |
 |---|---|
@@ -242,7 +254,6 @@ The other 61 are changes of the end of a wall. The emulation's cases catch 33 of
 | the lost anchors at a tip | 2 |
 | the tip of the front | 7 |
 | the thin tips | 11 |
-| the spread without the lost nodes | 1 |
 | the inert nodes | 1 |
 
 The last 28 are caught by neither. Read from the code, each can change a result only where its row says: a place that no
@@ -289,5 +300,5 @@ walls burnt onto a symmetry plane, and the ends of walls. The union beside an op
 ends, alive, dead and left behind by the front, away from the ends too, and on the tooth through the steps after it,
 where a node left at its place would fold the chain. The end of a wall has a program of its own: each of its rules,
 at both ends of a chain, on fronts of straight lines and circles where the places after the step are known to the
-rounding or within the bicubic's error, some of them turned off the grid lines. The changes the two programs do not catch are counted and explained in [the strength of the tests](#strength-of-the-tests): equivalent ones, and paths that no scene of the unit
-programs reaches, most of which the emulation's cases catch.
+rounding or within the bicubic's error, some of them turned off the grid lines. The changes the two programs do not catch are counted and explained in [the strength of the tests](#strength-of-the-tests): equivalent ones, and paths that no scene of the two
+programs reaches, most of which the sub-steps' program or the emulation's cases catch.

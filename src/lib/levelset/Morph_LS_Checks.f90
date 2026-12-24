@@ -3,11 +3,11 @@
 !> volume, the volume the wall faces swept, and the events they give.
 !>
 !> THE FLUID REGION. The caller gives psi on its active blocks, the field
-!> whose positive side is the fluid inside the inert bodies (min(phi, phi_I));
-!> psi > 0 at a node is fluid, psi <= 0 solid (-0.0 too), as Morph_LS_Contour
-!> reads phi. A sub-step compares psi_prev, psi at its start moved to the
-!> slots of its end (Morph_LS_Grid_Remap: a NaN in every node of the blocks
-!> it activated), with psi at its end.
+!> whose positive side is the fluid (Morph_LS_Psi); psi > 0 at a node is
+!> fluid, psi <= 0 solid (-0.0 too), as Morph_LS_Contour reads phi. The two
+!> fields, psi_prev and psi, are on the same slots: those of before the band
+!> is updated, or psi_prev moved to the new slots (Morph_LS_Grid_Remap: a
+!> NaN in every node of the blocks just activated).
 !>
 !> THE TERMS. A node of an active block; the east edge (i, j)->(i+1, j) and
 !> the north edge (i, j)->(i, j+1) of the whole grid, of the block of node
@@ -15,10 +15,10 @@
 !> d = (i, j+1), of the block of a. A term enters when all its nodes are in
 !> active blocks (the flags of the grid, as the contour reads them: the
 !> ghosts toward an inactive block are extrapolated, finite and not read)
-!> and finite in psi_prev and in psi. Outside the terms that enter no node
-!> changes sign within a sub-step: the blocks activated or deactivated in it
-!> lie at least the band's margin less the stroke from the front (the
-!> contour refuses a front at the edge of the band).
+!> and finite in psi_prev and in psi. No node of a block just activated
+!> changes sign: it lies at least the band's margin less the stroke from the
+!> front. A block switched off may hold nodes that changed (an island burnt
+!> out is far from every front): compare before the band is updated.
 !>
 !> THE INDEX chi = regions - holes of the fluid of the nodes:
 !> (fluid nodes) - (edges with both ends fluid) + (cells with four fluid
