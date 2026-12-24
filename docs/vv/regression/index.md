@@ -42,7 +42,7 @@ The measurements of these pages were made with gfortran 13.3 on aarch64, with th
 | `test_morph_ls_startup` | 53 (50) | 72 | 67, 67 and 66 in three rounds | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
 | `test_morph_ls_nodes`, `test_morph_ls_nodes_end` | 155, 121 | 556 | 485 (479, 5 by a crash, 1 by the time limit) | 71 that pass the whole suite: the emulation catches 33 at the end of a wall; the others equivalent, or of paths no case reaches | [Wall Nodes](wall-nodes.md) |
 | `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
-| `test_morph_regression_init` | 137 | 98, of the extension's direction and of what the start keeps | 96 (91, 5 by a crash) | 2 that pass: 1 of no effect, 1 guard of arguments that a later step refuses; the rest of the start and its wall: no changes recorded, bit for bit against an emulation | [Regression Start](start.md) |
+| `test_morph_regression_init` | 142 | 111, of the extension's direction, of what the start keeps and of the map's block vertices | 109 (104, 5 by a crash) | 2 that pass: 1 of no effect, 1 guard of arguments that a later step refuses; the rest of the start and of its wall: no changes recorded, bit for bit against an emulation | [Regression Start](start.md) |
 
 The numbers in brackets in the second column are the checks of a build without OpenMP, which skips the simulated
 ranks. A change caught "by the time limit" is one after which the ranks no longer make the same calls and wait for
@@ -53,7 +53,7 @@ each other: ctest stops such a test after 300 s.
 Every piece of the regression is pinned to the bit where its arithmetic allows it, against references that do not
 share its code: closed forms, oracles, brute force and independent emulations. Every piece gives the same bits for
 any split of its blocks among ranks and any number of threads. The deliberate changes show that the tests see what
-they claim to see: of the 1903 changes counted above, those the tests miss are explained one by one, as equivalent,
+they claim to see: of the 1916 changes counted above, those the tests miss are explained one by one, as equivalent,
 as an order of operations that only the emulations can pin, as a path no case reaches, as a guard of arguments that a
 later step refuses, or as a race the test seldom shows. What these programs do not verify
 is the regression as a whole: no loop chains the pieces yet.

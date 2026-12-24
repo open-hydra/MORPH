@@ -43,7 +43,8 @@
 !>     from either end and on a closed square; a start on a started
 !>     regression and after a refused one, with no free between; the
 !>     refusals of the two flags.
-!>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build): the
+!>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build), its
+!>     block vertices and the start holding them: the
 !>     grain in units 5/128 as three blocks joined by 101 records, in a wedge
 !>     whose sides are at (cos, sin) = (4/5, -+3/5), so that r is exact, and
 !>     in a slab: the wall in the mesh's order (vertices by global node,
@@ -1345,6 +1346,14 @@ contains
         enddo
       endif
       call check ( ok, nm // ' two ends, (-5/16, 15/32) and (5/16, 15/32), on fixed surfaces 1 and 2, no plane' )
+      ok = size(mp(q)%block_vertex) == 33
+      if ( ok ) ok = count( mp(q)%block_vertex ) == 4
+      do v = 1, 33
+        if ( .not. ok ) exit
+        ok = mp(q)%block_vertex(v) .eqv. ( abs(w(q)%x(1,v)) == 0.3125_R8 .and. &
+                                           ( w(q)%x(2,v) == 0.15625_R8 .or. w(q)%x(2,v) == 0.46875_R8 ) )
+      enddo
+      call check ( ok, nm // ' the block vertices: the two ends and the two corners (+-5/16, 5/32), no other' )
       rate(20) = 0.0_R8
       call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, wz, mh, st )
       ok = st%ok()
@@ -1355,15 +1364,19 @@ contains
     enddo
     call check ( same_wall(w(1), w(2)) .and. all( mp(1)%node0 == mp(2)%node0 ) .and. all( mp(1)%node1 == mp(2)%node1 ) &
                  .and. all( mp(1)%end_edge == mp(2)%end_edge ), 'wedge and slab: the same wall and map, bit for bit' )
+    call check ( all( mp(1)%block_vertex .eqv. mp(2)%block_vertex ), 'wedge and slab: the same block vertices' )
 
     call grain_path_58 ( path )
     call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.46875_R8, -2.0_R8, 0.46875_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), &
                                fc, st )
     par%M = 4.0_R8
     par%m_off = 6.0_R8*H
-    call Morph_Regression_Init ( reg, w(1), NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    call Morph_Regression_Init ( reg, w(1), NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc, &
+                                 hold_vertex=mp(1)%block_vertex .and. mp(1)%end_edge == 0 )
     call check ( st%ok() .and. reg%ready, 'the start on the wedge''s wall' )
     if ( reg%ready ) then
+      call check ( count( reg%hold ) == 2 .and. all( reg%hold .eqv. reg%nodes%anchor ), &
+                   'its block vertices less the ends held: the nodes at the two corners, its anchors' )
       call check ( on_vertices(reg, path, .false., [ 9, 25 ]), &
                    'its nodes the grain''s path in chain order, bit for bit, anchors at its two corners' )
       call at ( reg, 0.0_R8, 0.0_R8, i, j, k )
@@ -1423,6 +1436,15 @@ contains
     if ( ok ) ok = all( mh%plane_p(:,1) == [ 0.0_R8, 0.078125_R8 ] ) .and. &
                    all( mh%plane_n(:,1) == [ 0.0_R8, 1.0_R8 ] )
     call check ( ok, 'a wall on three faces of a block, its two ends on one plane: the plane once, at (0, 5/64), (0, 1)' )
+    ok = st%ok()
+    if ( ok ) ok = size(mh%block_vertex) == 9
+    if ( ok ) ok = count( mh%block_vertex ) == 4 .and. count( mh%block_vertex .and. mh%end_edge == 0 ) == 2
+    do v = 1, 9
+      if ( .not. ok ) exit
+      ok = mh%block_vertex(v) .eqv. ( ( wz%x(1,v) == 0.0_R8 .or. wz%x(1,v) == 0.15625_R8 ) .and. &
+                                      ( wz%x(2,v) == 0.078125_R8 .or. wz%x(2,v) == 0.15625_R8 ) )
+    enddo
+    call check ( ok, 'that block''s four corners its block vertices on the wall, the two on the plane the wall''s ends' )
     deallocate( rate )
     call dom%free ()
   end subroutine from_mesh

@@ -242,6 +242,9 @@ The wall is built in this order.
    $(n_x, n_y)$ in the slab, made unit and turned toward the other vertex of the end's segment (the side of the
    propellant, as `Morph_LS_Inert_Field` takes a plane). The plane holds the end's edge across the $k$ layer, so off
    the axis its normal has a part in the meridian plane.
+9. The block vertices: a vertex is one where a copy of its node is at a corner of its block's $(i, j)$ range,
+   $i = 0$ or the block's cells in $i$, and $j = 0$ or its cells in $j$. A corner of one block in the middle of
+   another block's wall face counts.
 
 A map (`morph_wall_map_t`) leads back to the mesh. Segment $s$ is wall face $s$ of the surface (its cell in
 `face_cell(:, s)`), and the map holds:
@@ -254,8 +257,11 @@ A map (`morph_wall_map_t`) leads back to the mesh. Segment $s$ is wall face $s$ 
 | `plane(np)` | the planes of the domain met at the ends |
 | `plane_p(2, np)` | a point of each, in 2-D |
 | `plane_n(2, np)` | its unit normal in 2-D, toward the wall |
+| `block_vertex(nv)` | true at the vertices that are vertices of a block |
 
-The casing and the fixed planes still come from the caller.
+The casing and the fixed planes still come from the caller. The block vertices are the ones a caller holds: the
+start takes them as `hold_vertex`, less the wall's ends (`block_vertex .and. end_edge == 0`), where it refuses a
+held vertex.
 
 It never stops and writes nothing. A refused call leaves the wall and the map unallocated. The refusals, in their
 order (`MORPH_ERR_SHAPE` for the rates, `MORPH_ERR_INPUT` for the others):
@@ -282,7 +288,7 @@ A wall face of rate 0 gives an `INHIBITED` segment, which the start refuses for 
 |---|---|
 | `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes, and what the steps that follow read; frees the regression first; a collective |
 | `Morph_Regression_Free` | frees every component of the regression |
-| `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick |
+| `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick, with its block vertices |
 
 The types are `morph_wall2d_t`, `morph_reg_params_t`, `morph_regression_t` and `morph_wall_map_t`, with the
 interface `morph_material_at_i` of `material_at`. The status codes are listed in
