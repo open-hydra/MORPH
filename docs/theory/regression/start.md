@@ -129,6 +129,11 @@ $\phi_0$ in the propellant is the distance from the wall alone, an arc round the
 degrees. At 90 degrees the two directions are the same; under it the segment's line
 is exact too, and it is kept, so that $\phi_0$ stays smooth across the body.
 
+<figure>
+  --8<-- "docs/theory/regression/images/start-obtuse.svg"
+  <figcaption>The start on a notch in the propellant above the plane y = 0 (M = 16, h = 1/32 m; the gas inside the notch, every segment burning): at both ends the propellant's wedge between the flank and the plane is 126.87 degrees. Left: φ0 above the plane on the active blocks, the wall and its two extensions, straight down along the plane's normal out; the frame is the right panel. Right: the right end, its wedge (the arc) and the line of its end segment. The start's lines φ0 = −4 h, −8 h and −12 h are arcs round the end that meet the plane at 90 degrees; the same distances from the wall extended on the line of its end segment reach the plane farther out, the line of 8 h at 10 h from the end instead of 8 h (the two dots): the factor 1/sin θ = 5/4.</figcaption>
+</figure>
+
 With $\mathbf r_p$ the unit normal of the end segment toward the propellant (the right of the segment's own
 direction), a body on the end gives directions $\mathbf w$ from $p$ along its surface, and its unit normal out:
 
