@@ -15,8 +15,8 @@
 #           motion law and per nodeshift variant (interior line or smooth, a
 #           uniform or a bumped face displacement) at 1 and 8 threads, gated on
 #           the per-step discrete-GCL residual and checked node by node
-#           (verify.py), the two outputs compared, and seven runs the driver
-#           must refuse
+#           (verify.py), the two outputs compared, eight runs the driver
+#           must refuse, and the replacement of its mesh files (atomic-output)
 #
 # An 8-thread test asks ctest for 8 processors (PROCESSORS), so `ctest -j N`
 # does not oversubscribe a shared machine. In a serial build (USE_OPENMP OFF)
@@ -181,3 +181,13 @@ morph_refusal(refuses_consumed_line input-refuse-consumed.ini 2 "MORPH step fail
 morph_refusal(refuses_smooth_omega  input-refuse-smooth-omega.ini 1 "\\[MORPH-Motion\\] run: smooth omega +2\\.000E\\+00 must be below 2")
 morph_refusal(refuses_smooth_maxit  input-refuse-smooth-maxit.ini 2 "MORPH step failed in block 1, status 9 .*smoothing: not converged in 1 sweeps.*tolerance +1\\.00E-10")
 morph_refusal(refuses_gcl_residual  input-refuse-gcl.ini      3 "step 1: discrete GCL residual .* exceeds gcl-tolerance")
+morph_refusal(refuses_atomic_output input-refuse-atomic.ini   1 "atomic-output must be one of: true, nosync, false")
+
+# A mesh file replaces the previous one only when it is complete ([MORPH-IO] atomic-output): a snapshot that cannot be
+# written warns and the run goes on, a mesh-out that cannot be written warns and ends the run with status 1, both
+# leaving the previous file; false writes in place; the temporary files of a killed run go at the start and at the
+# normal end (driver/atomic_output.py)
+add_test(NAME driver_atomic_output
+         COMMAND ${Python3_EXECUTABLE} ${MORPH_TEST_DIR}/driver/atomic_output.py ${MORPH_CASE}
+                 ${MORPH_RUN_DIR}/driver/atomic-output $<TARGET_FILE:${solver}>)
+set_tests_properties(driver_atomic_output PROPERTIES LABELS driver ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")

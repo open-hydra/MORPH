@@ -10,9 +10,26 @@ and writes what `[MORPH-IO]` asks for.
 | `out-diter` | `0` | Every `out-diter` steps before the last, a snapshot: `mesh-out` with `_<step>` before the extension (`OUTPUT/mesh_5.p3d`); 0 writes none |
 | `gcl-log` | `OUTPUT/gcl.dat` | One row per step |
 | `shell-diter` | `1` | A step line on the screen every `shell-diter` steps and at the last; 0 prints none ([The Log](log.md)) |
+| `atomic-output` | `true` | How the mesh and the snapshots replace the previous files: `true`, `nosync` or `false` ([below](#how-a-mesh-file-is-replaced)) |
 
 The directory of each file is created when it does not exist. The final mesh is written only by a run that
 succeeded; a snapshot is never written of a step that MORPH refused.
+
+## How a mesh file is replaced
+
+A mesh file is never seen half written. With `atomic-output = true`, the default, the driver writes it under a
+temporary name, `OUTPUT/mesh.part.p3d` for `OUTPUT/mesh.p3d`, forces it to the disk and renames it over the previous
+file: a reader during the write, a killed run, a full disk or a crash of the machine finds the previous file or the
+new one, complete. `nosync` does the same without forcing the file to the disk (only a crash of the machine may then
+leave a file whose data had not reached the disk); `false` writes the file in its place, which needs no room for a
+second copy, and an interrupted write leaves it broken.
+
+A snapshot that cannot be written does not stop the run: the driver prints
+`[WARNING] OUTPUT/mesh_5.p3d was not written (status N)`, the previous file stays, and the run goes on. The mesh at
+the end is the product of the run: when it cannot be written, the driver prints the same warning for it, keeps the
+previous file, and stops with exit status 1. The temporary files that a killed run leaves for `mesh-out` and its
+snapshots (the files of its directory whose names begin with `mesh-out` without its extension and are temporary
+names) are removed at the start of the next run and at the normal end of a run.
 
 ---
 

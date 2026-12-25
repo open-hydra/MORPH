@@ -2,7 +2,8 @@
 
 `bin/MORPH` moves a mesh of three warped blocks under every motion law, and `verify.py` checks each run against the
 mesh it read: the discrete-GCL residual of every step, every node against the law, and the nodes the blocks share.
-Seven more runs must be refused. The tests have the label `driver` (`test/driver/`; 28 tests in an OpenMP build).
+Eight more runs must be refused, and one test checks how the mesh files are replaced. The tests have the label
+`driver` (`test/driver/`; 30 tests in an OpenMP build).
 
 ```bash
 ctest --test-dir build -L driver
@@ -111,6 +112,23 @@ The refused runs cover each exit status of the driver:
 | `driver_refuses_consumed_line` | 2 | A `nodeshift` that consumes a whole grid line | `MORPH step failed in block 1, status 2 ... consumes a whole grid line` |
 | `driver_refuses_smooth_maxit` | 2 | A smoothing allowed one sweep (`smooth-maxit = 1`): status 9, its message showing the `smooth-tolerance` of the input | `MORPH step failed in block 1, status 9 ... smoothing: not converged in 1 sweeps ... tolerance 1.00E-10` |
 | `driver_refuses_gcl_residual` | 3 | A `gcl-tolerance` below round-off | `step 1: discrete GCL residual ... exceeds gcl-tolerance` |
+| `driver_refuses_atomic_output` | 1 | `atomic-output = maybe` | `atomic-output must be one of: true, nosync, false` |
+
+---
+
+## Replacing the mesh files
+
+`driver_atomic_output` (`test/driver/atomic_output.py`) runs the driver on the same mesh, each leg in a folder of its
+own ([Output](../user/output.md#how-a-mesh-file-is-replaced)):
+
+| Leg | Run | What must hold |
+|-----|-----|----------------|
+| `snapshot` | Snapshots every step, the temporary name of the first a directory | One warning for `OUTPUT/mesh_1.p3d`, exit 0, the previous `mesh_1.p3d` kept, the other snapshot and the mesh those of the same run without the directory, byte for byte |
+| `final` | The temporary name of `mesh-out` a directory | One warning for `OUTPUT/mesh.p3d`, exit status 1, the previous `mesh.p3d` kept |
+| `in-place` | `atomic-output = false`, both temporary names directories | No warning, every file written, the bytes of `true` and of `nosync` |
+| `in-place-tecplot` | The same in `tecplot` (the mesh as Tecplot ASCII zones, `mesh-out = OUTPUT/mesh.tec`) | The same |
+| `start` | Temporary files of a killed run, and a `mesh-in` that does not exist | Exit status 1 at once, the temporary files removed, the other files kept |
+| `end` | A long run of `static`, temporary files put there while it runs | Gone at its normal end, the other files kept |
 
 ---
 
