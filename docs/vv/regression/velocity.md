@@ -174,13 +174,13 @@ leave: each fails a check.
 **The speed from a wall, the bounds.** The 2 crashes: the return after the refusal of a wall whose arrays do not
 agree, removed (the arrays refused are then read); and the side that closes a closed chain not made (the arrays of
 the sides are then read where nothing was written). The 6 races share a variable among the threads of the search of
-the nearest side: in 4 rounds of 20 runs at 8 threads each is caught in 15 to 20 runs of a round: the nearest side's
-index (20, 20, 20, 20), the squared distance (18, 15, 15, 18), the least distance (20, 20, 20, 20), the middle's $x$
-(20, 20, 20, 20), the foot's parameter (19, 18, 15, 18), the nearest side's parameter (20, 20, 20, 20); in 32 of
-those runs no check fails and only the bits that the program prints folded differ, which the comparison of its
-outputs at 1 and 8 threads reads. The change not caught removes the guard that keeps a closed chain without a side
-from being joined to itself: it writes outside an array and changes nothing else, so it passes at these flags; a
-build with the bounds checked stops there, as it stops the two that crash.
+the nearest side: in 5 rounds of 20 runs at 8 threads each is caught in 14 to 20 runs of a round: the nearest side's
+index (20, 20, 20, 20, 20), the squared distance (18, 15, 15, 18, 17), the least distance (20, 20, 20, 20, 20), the
+middle's $x$ (20, 20, 20, 20, 20), the foot's parameter (19, 18, 15, 18, 14), the nearest side's parameter (20, 20,
+20, 20, 20); in 41 of those runs no check fails and only the bits that the program prints folded differ, which the
+comparison of its outputs at 1 and 8 threads reads. The change not caught removes the guard that keeps a closed
+chain without a side from being joined to itself: it writes outside an array and changes nothing else, so it passes
+at these flags; a build with the bounds checked stops there, as it stops the two that crash.
 
 The cross-check with the code of the measurement, run on every change of the second list, catches 55 of the 103 that
 share nothing among threads. The others are of what its seven closed walls and its calls do not reach, among them
