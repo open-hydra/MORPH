@@ -31,20 +31,25 @@ The parameters (`morph_reg_params_t`):
 `Morph_Regression_Init` also takes the grid (`nblk` blocks of `nbn` $\times$ `nbn` nodes, spacing $h$, first node
 $x_0$, `owner(b)` the rank of block $b$; [Grid of Blocks](blocks.md)), the caller's `material_at`, a pure function
 that gives the material at a point $(x, y)$, the exchange, and the casing and the planes as `Morph_LS_Inert_Field`
-takes them ([Inert Bodies and Start-Up](startup.md)).
+takes them ([Inert Bodies and Start-Up](startup.md)). Two optional sets of flags go with them: `plane_mirror(n)`,
+true at a plane that is a symmetry plane (without it every plane is inert, as the casing), and `hold_vertex(nv)`,
+true at the wall vertices an anchor stays on once there ([Wall Nodes](wall-nodes.md)).
 
 ## The start
 
-The start runs in eight steps, in this order.
+The start runs in eight steps, in this order. A regression already started, or left by a refused start, is freed
+first: a start needs no `Morph_Regression_Free` before it.
 
-1. **Kinds and materials.** Refused: a kind that is not `BURNING` or `INHIBITED`, a material $\le 0$.
+1. **Kinds and materials.** Refused: a kind that is not `BURNING` or `INHIBITED`, a material $\le 0$; `plane_mirror`
+   without planes or not one flag per plane, `hold_vertex` not one flag per wall vertex.
 
 2. **The chains.** The segments are joined at shared vertices into chains; a vertex with more than one segment in or
    out is refused. The segments are taken in their order: a segment not yet in a chain starts one, walked back to its
-   open start (an open chain); a closed chain starts at its least segment.
+   open start (an open chain); a closed chain starts at its least segment. Refused: `hold_vertex` set at an open
+   end of a chain, as the wall nodes' step refuses a held node there.
 
-3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment on the line of the end
-   segment, outward, of length
+3. **The extension.** At each open end of a chain whose end segment is `BURNING`, a segment from the end $p$ along
+   the unit vector $\mathbf e$ ([The direction of the extension](#the-direction-of-the-extension)), of length
 
     $$
     L_\text{ext} = \bigl(\lvert p - c\rvert + R\bigr) + \bigl(m_\text{off} + t_0\bigr),
@@ -89,6 +94,21 @@ The start runs in eight steps, in this order.
 
 Then $\phi = \phi_0$, the accumulated displacement `D` of every wall segment is 0, and the regression is ready.
 
+Beside the fields of step 6 and the nodes, the regression keeps what the steps that follow read:
+
+| Component | What it holds |
+|---|---|
+| `nch`, `cfirst`, `cseg`, `cclosed` | the chains: chain $c$ is the wall segments `cseg(cfirst(c) .. cfirst(c+1) - 1)`, `cclosed(c)` true where it closes |
+| `vmap(nn)` | the wall vertex each node starts on |
+| `end_face(2, nch)` | the wall segment at the start and at the end of an open chain, 0 on a closed one |
+| `x_ref(2, nn)` | the nodes' places at the start |
+| `tree0`, `treeW` | the trees of `front0` and of the wall front |
+| `casing`, `has_casing` | the casing as given |
+| `plane_p`, `plane_n`, `plane_mirror` | the planes as given, and which of them are symmetry planes (none without the argument) |
+| `hold(nn)` | true at the nodes of the wall vertices marked in `hold_vertex` (none without the argument) |
+
+Every segment of a started regression is `BURNING` (step 8), so segment $s$ of `front0` is the wall's segment $s$.
+
 <figure>
   --8<-- "docs/theory/regression/images/start-extension.svg"
   <figcaption>The start on a grain in its casing (M = 4, m_off = 6 h, h = 1/32 m; every segment burning, as the start refuses a chain with an INHIBITED segment for now). Left: the wall, one open chain of 49 segments from the casing to the head-end plane, and the extensions of its end segments, each (|p − c| + R) + (m_off + t0) long, which end beyond the grid's box (c its centre, R its half diagonal). Right: φ0, the signed distance from that extended front, on the 25 active blocks, with arrows along the wall (the fluid on its left), the 50 wall nodes and the 3 anchors, where the wall turns by 68 and 90 degrees at a convex edge of the solid.</figcaption>
@@ -115,6 +135,53 @@ The start builds a `morph_regression_t`:
 | `D` | the accumulated displacement per wall segment, 0 at the start |
 | `par`, `ready` | the parameters; true once the start has succeeded |
 
+## The direction of the extension
+
+The extension of step 3 leaves the end $p$ along the end segment's unit tangent $\mathbf d$, outward: it lies on the
+segment's line. One case needs another direction. Where the end sits on an inert body (the casing, a plane) and the
+propellant's wedge between the wall and the body is wider than 90 degrees, the segment's line passes nearer to the
+propellant beside the body than the end itself: a point of the body at the distance $\rho$ from the end, with the
+wedge's angle $\theta$, is $\rho\sin\theta$ from that line, so $\phi_0$ would let the front run along the body
+$1/\sin\theta$ times too fast (a quarter too fast at 126.87 degrees, where $\sin\theta = 4/5$). There $\mathbf e$
+is the body's unit normal out of the region the propellant may occupy: every point on the propellant's side of the
+body there (of the plane; of the casing segment's line) then has the end as its nearest point of the extension, and
+$\phi_0$ in the propellant is the distance from the wall alone, an arc round the end that meets the body at 90
+degrees. At 90 degrees the two directions are the same; under it the segment's line
+is exact too, and it is kept, so that $\phi_0$ stays smooth across the body.
+
+<figure>
+  --8<-- "docs/theory/regression/images/start-obtuse.svg"
+  <figcaption>The start on a notch in the propellant above the plane y = 0 (M = 16, h = 1/32 m; the gas inside the notch, every segment burning): at both ends the propellant's wedge between the flank and the plane is 126.87 degrees. Left: φ0 above the plane on the active blocks, the wall and its two extensions, straight down along the plane's normal out; the frame is the right panel. Right: the right end, its wedge (the arc) and the line of its end segment. The start's lines φ0 = −4 h, −8 h and −12 h are arcs round the end that meet the plane at 90 degrees; the same distances from the wall extended on the line of its end segment reach the plane farther out, the line of 8 h at 10 h from the end instead of 8 h (the two dots): the factor 1/sin θ = 5/4.</figcaption>
+</figure>
+
+With $\mathbf r_p$ the unit normal of the end segment toward the propellant (the right of the segment's own
+direction), a body on the end gives directions $\mathbf w$ from $p$ along its surface, and its unit normal out:
+
+| Body | On the end when | Directions $\mathbf w$ | Normal out |
+|---|---|---|---|
+| a casing segment $a \to b$, the propellant on its left, unit tangent $\mathbf t_u$ | its nearest point to $p$ (`Morph_LS_Seg_Closest`) has $d^2 \le (10^{-3} h)^2$ | $\mathbf t_u$ where $\lvert p - b\rvert^2 > (10^{-3} h)^2$, then $-\mathbf t_u$ where $\lvert p - a\rvert^2 > (10^{-3} h)^2$: not toward a vertex the end sits on | $(t_{u,y},\ -t_{u,x})$ |
+| a plane $k$, point $p_k$, unit normal $\mathbf u_k$ toward the propellant (`Morph_LS_Inert_Unit`) | $\lvert (p - p_k)\cdot\mathbf u_k\rvert \le 10^{-3} h$ | $(-u_y,\ u_x)$, then $(u_y,\ -u_x)$ | $-\mathbf u_k$ |
+
+A direction is on the propellant's side when $\mathbf w\cdot\mathbf r_p > 2^{-26}$, or when
+$\lvert\mathbf w\cdot\mathbf r_p\rvert \le 2^{-26}$ and $\mathbf w\cdot\mathbf d > 0$: the body goes on along
+the wall's line, a burning face flush with an inert one, a wedge of 180 degrees. Of the directions on the propellant's
+side, taken in the order casing segments then planes, the one of least $\mathbf w\cdot\mathbf d$ bounds the wedge
+(the first among equal ones): $\cos\theta = -\mathbf w\cdot\mathbf d$, so it is the one nearest to the wall. Then
+
+$$
+\mathbf e =
+\begin{cases}
+\text{the normal out of that body} & \text{if } \mathbf w\cdot\mathbf d > 2^{-26},\\
+\mathbf d & \text{otherwise, and where no body is on the end.}
+\end{cases}
+$$
+
+Under the threshold $2^{-26}$ the segment's line is wrong by less than a rounding: $1 - \cos 2^{-26} < 2^{-53}$. The
+distance $10^{-3} h$ is the one within which the wall nodes take a point to be on a body
+([Wall Nodes](wall-nodes.md)). At the corner of two bodies the one nearer to the wall decides, whichever comes first.
+Planes whose shapes step 6 will refuse are not read, and a plane without a unit normal gives no direction; the
+refusal comes at step 6 as before.
+
 ## The contract of the start
 
 - **Order of operations.** The parentheses are part of the contract, as in `Morph_LS_HJ`: an implementation in the
@@ -130,9 +197,12 @@ The start builds a `morph_regression_t`:
 |---|---|
 | a wall that is not `x(2, nv)`, `seg(2, ns)`, `kind(ns)`, `mat(ns)`, or has no segment | `MORPH_ERR_SHAPE` |
 | a segment to a vertex that does not exist | `MORPH_ERR_INPUT` |
+| `plane_mirror` without planes, or not one flag per plane | `MORPH_ERR_SHAPE` |
+| `hold_vertex` not one flag per wall vertex | `MORPH_ERR_SHAPE` |
 | a kind that is not `BURNING` or `INHIBITED` (step 1) | `MORPH_ERR_INPUT` |
 | a material $\le 0$ (step 1) | `MORPH_ERR_INPUT` |
 | a vertex with more than one segment in or out (step 2) | `MORPH_ERR_INPUT` |
+| `hold_vertex` set at an open end of a chain (step 2) | `MORPH_ERR_INPUT` |
 | a wall vertex within 3 nodes of the grid's edge or beyond (step 4) | `MORPH_ERR_INPUT` |
 | a front, the grid, the inert field or the nodes refused by the routine that builds them | its status |
 | a chain with an `INHIBITED` segment (step 8) | `MORPH_ERR_INPUT` |
@@ -172,6 +242,9 @@ The wall is built in this order.
    $(n_x, n_y)$ in the slab, made unit and turned toward the other vertex of the end's segment (the side of the
    propellant, as `Morph_LS_Inert_Field` takes a plane). The plane holds the end's edge across the $k$ layer, so off
    the axis its normal has a part in the meridian plane.
+9. The block vertices: a vertex is one where a copy of its node is at a corner of its block's $(i, j)$ range,
+   $i = 0$ or the block's cells in $i$, and $j = 0$ or its cells in $j$. A corner of one block in the middle of
+   another block's wall face counts.
 
 A map (`morph_wall_map_t`) leads back to the mesh. Segment $s$ is wall face $s$ of the surface (its cell in
 `face_cell(:, s)`), and the map holds:
@@ -184,8 +257,11 @@ A map (`morph_wall_map_t`) leads back to the mesh. Segment $s$ is wall face $s$ 
 | `plane(np)` | the planes of the domain met at the ends |
 | `plane_p(2, np)` | a point of each, in 2-D |
 | `plane_n(2, np)` | its unit normal in 2-D, toward the wall |
+| `block_vertex(nv)` | true at the vertices that are vertices of a block |
 
-The casing and the fixed planes still come from the caller.
+The casing and the fixed planes still come from the caller. The block vertices are the ones a caller holds: the
+start takes them as `hold_vertex`, less the wall's ends (`block_vertex .and. end_edge == 0`), where it refuses a
+held vertex.
 
 It never stops and writes nothing. A refused call leaves the wall and the map unallocated. The refusals, in their
 order (`MORPH_ERR_SHAPE` for the rates, `MORPH_ERR_INPUT` for the others):
@@ -210,9 +286,9 @@ A wall face of rate 0 gives an `INHIBITED` segment, which the start refuses for 
 
 | Routine | What it does |
 |---|---|
-| `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes; a collective |
+| `Morph_Regression_Init` | the start on a wall given by the caller: chains, fronts, band, $\phi_0$, `cp0`, $\phi_{P0}$, $\phi_I$, `nmat`, anchors and wall nodes, and what the steps that follow read; frees the regression first; a collective |
 | `Morph_Regression_Free` | frees every component of the regression |
-| `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick |
+| `Morph_Regression_Wall_Build` | the 2-D wall and its map from the wall faces of a mesh one cell thick, with its block vertices |
 
 The types are `morph_wall2d_t`, `morph_reg_params_t`, `morph_regression_t` and `morph_wall_map_t`, with the
 interface `morph_material_at_i` of `material_at`. The status codes are listed in

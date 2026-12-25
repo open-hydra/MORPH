@@ -70,7 +70,8 @@ def parse(text):
             steps.append({"it": int(p[1]), "t": float(p[2]), "x": [], "anchor": [], "inert": []})
         elif p[0] == "COUNT":
             steps[-1]["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed",
-                                           "uncrossed"), map(int, p[1:])))
+                                           "uncrossed", "lost", "tips", "walked", "stopped"),
+                                          map(int, p[1:])))
         elif p[0] == "ALIVE":
             steps[-1]["alive"] = [v == "T" for v in p[1:]]
         elif p[0] == "NODE":

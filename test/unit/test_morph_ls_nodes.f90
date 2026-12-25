@@ -21,25 +21,29 @@
 !>     whose reference passes one and two), and not again in the next step; one
 !>     that no passing reaches changes no bit. A union whose giver ends on a
 !>     held anchor, on a chain with sides of 1, 1/8 and 3 spacings: the last
-!>     node passes too, u and places by hand, both ways; with the giver's end
-!>     free it keeps its place. Two anchors that reach one held node from its
-!>     two sides: one stays there, the other unites with it.
+!>     node passes too, u and places by hand, both ways, and the held anchor
+!>     takes its reference anew; without hold, the same bits. Two anchors that
+!>     reach one held node from its two sides: one stays there, the other
+!>     unites with it.
 !>     A union whose giver ends at an open end of its chain: five chains laid
 !>     on one another, with sides of 1/8, 1 and 3 spacings. The end alive,
 !>     the first of its chain or the last: the last node passes too; dead
 !>     (set by hand, the chain's other end alive): the node keeps its place;
-!>     two sides in all: the node goes halfway.
+!>     two sides in all: the node goes halfway. A union between two anchors,
+!>     an end of the chain dead away from the side that vanished: the last
+!>     node passes too, and the anchor left takes its reference anew.
 !>     The front moved by 1/64 (every node follows, the ends slide along
 !>     their planes) and by 1/32 (beyond 3 ds: the first Newton capped, the
-!>     inner nodes reach the front after the spread, in order, the ends
-!>     consumed; a union beside an end that dies in this step: the node
-!>     keeps its place).
+!>     anchor lost and taken to the front, the inner nodes on the front
+!>     after the spread, in order, the ends on their inert planes left where
+!>     they are, alive; a union beside such an end: the last node passes
+!>     too).
 !>     The crests (rule 8) there: d0 = (1, 0) and no bend at the start; the
 !>     windows (one or two nodes) give lines along d0, det = 0: no crossing
 !>     (uncrossed), kp = K; every window empty when every node is capped. A
 !>     passing and the unions carry d0, the bends and kp (markers set by hand,
 !>     their lines beyond every window): the new anchor takes the old one's
-!>     d0, kp and bend (on, convex, place, normal), the old one keeps none; a
+!>     d0, kp and bends (on, convex or not, place, normal), the old one keeps none; a
 !>     union gives an anchor left the removed one's bend where it has none and
 !>     leaves its own where it has one, the anchor across the span of one side
 !>     takes the removed one's d0 and bend of that side over its own, the
@@ -108,8 +112,8 @@
 !>     after it held, and the last of the chain: a passing across the wrap
 !>     stops there (the bits of a reference that passes one). A union across
 !>     the wrap beside a held anchor: the last node passes too; beside free
-!>     anchors at its list's first node and at its last: the node keeps its
-!>     place (a closed chain has no end).
+!>     anchors at its list's first node and at its last, too (a closed chain
+!>     has no end that could be finished).
 !>   * Half a tooth beside a symmetry plane, burnt at a uniform rate in 16
 !>     steps: its flat top 97h/64 wide, its flank's normal (4/5, 3/5), phi
 !>     the larger of the distances from the two lines plus the stroke, the
@@ -202,13 +206,14 @@ program test_morph_ls_nodes
   call hold_last ()
   call hold_meet ()
   call unite_end ()
+  call unite_between ()
   call crest_inert ()
   call step_refusals ()
   call build ( 3 )
   call moved ()
   call build ( 4 )
   call moved_far ()
-  call unite_dying ()
+  call unite_far ()
   call build ( 5 )
   call crest_corner ()
   call crest_kpcut ()
@@ -294,7 +299,8 @@ contains
     type(morph_ls_nodes_count_t), intent(in) :: a, b
     same_counts = a%missing == b%missing .and. a%capped == b%capped .and. a%consumed == b%consumed &
                   .and. a%merged == b%merged .and. a%passed == b%passed .and. a%crossed == b%crossed &
-                  .and. a%uncrossed == b%uncrossed
+                  .and. a%uncrossed == b%uncrossed .and. a%lost == b%lost .and. a%tips == b%tips &
+                  .and. a%walked == b%walked .and. a%stopped == b%stopped
   end function same_counts
 
 
@@ -650,15 +656,20 @@ contains
     nodes%bend_cvx(1,5) = .true.
     nodes%bend_x(:,1,5) = [ XL - 1.0_R8, YL ]
     nodes%bend_n(:,1,5) = [ -1.0_R8, 0.0_R8 ]
+    nodes%bend_on(2,5)  = .true.                        ! and one after it, not convex
+    nodes%bend_x(:,2,5) = [ XL + 2.0_R8, YL ]
+    nodes%bend_n(:,2,5) = [ 1.0_R8, 0.0_R8 ]
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
     call check ( st%ok() .and. cnt%passed == 1 .and. cnt%merged == 0, 'one node passes from the span after to the one before' )
     call check ( bits_eq(nodes%d0(:,6), [ 1.0_R8, 0.0_R8, 1.0_R8, 0.0_R8 ]) .and. all(nodes%d0(:,5) == 0.0_R8) &
                  .and. bits_eq(nodes%kp(:,6), nodes%x(:,6)) .and. nodes%bend_on(1,6) .and. nodes%bend_cvx(1,6) &
                  .and. bits_eq(nodes%bend_x(:,1,6), [ XL - 1.0_R8, YL ]) .and. bits_eq(nodes%bend_n(:,1,6), [ -1.0_R8, 0.0_R8 ]) &
+                 .and. nodes%bend_on(2,6) .and. .not. nodes%bend_cvx(2,6) &
+                 .and. bits_eq(nodes%bend_x(:,2,6), [ XL + 2.0_R8, YL ]) .and. bits_eq(nodes%bend_n(:,2,6), [ 1.0_R8, 0.0_R8 ]) &
                  .and. .not. any(nodes%bend_on(:,5)) .and. .not. any(nodes%bend_cvx(:,5)) &
                  .and. all(nodes%bend_x(:,:,5) == 0.0_R8) .and. all(nodes%bend_n(:,:,5) == 0.0_R8), &
-                 'the new anchor takes d0, kp (its K, its place) and the bend (convex, place, normal), the old one ' // &
-                 'keeps none' )
+                 'the new anchor takes d0, kp (its K, its place) and the two bends (convex or not, place, normal), the old ' // &
+                 'one keeps none' )
     call check ( one_anchor(nodes, 5) .and. nodes%r0(5) == 0.0_R8 .and. abs(nodes%r0(6) - 0.6_R8) <= TOL, &
                  'the anchor moves to position 5, its reference the new ratio 0.6' )
     call check ( places(nodes, 5, 0.25_R8, 0.25_R8), 'the spans respread: 5 sides of 0.05, 3 of 1/12, the anchor stays' )
@@ -910,14 +921,15 @@ contains
   !> 4 + 1/8, 7 + 1/8 spacings, anchors at positions 3 (held) and 4, r0 = 1 at
   !> 4: R = 1/8 < gB = 1/3, a giver of one side. The anchor at 4 goes and its
   !> node passes too: u of the span after it, 1/4, taken on three sides is 1/6
-  !> and 1/2, of a length of 4 + 1/8 from the held node. The mirror chain,
-  !> anchors at 2 (goes: R = 8 > 1/gA = 3) and 3 (held): 1/2 and 5/6 of the
-  !> length from the first node. Without hold, and with hold at the other end
-  !> of the span that receives (an anchor at 6): the node stays 1/8 from the
-  !> anchor.
+  !> and 1/2, of a length of 4 + 1/8 from the held node, whose reference is
+  !> taken anew (r0 = 0). The mirror chain, anchors at 2 (goes: R = 8 > 1/gA
+  !> = 3) and 3 (held): 1/2 and 5/6 of the length from the first node. Without
+  !> hold: the bits and counts of the step with hold. With hold at the other
+  !> end of the span that receives (an anchor at 6): those of the step
+  !> without.
   subroutine hold_last ()
-    type(morph_ls_nodes_t) :: start, nodes, ref
-    type(morph_ls_nodes_count_t) :: cnt, cref
+    type(morph_ls_nodes_t) :: start, nodes, ref, held
+    type(morph_ls_nodes_count_t) :: cnt, cref, cheld
     type(morph_status_t) :: st, sref
     real(R8) :: pp(2,2), pn(2,2)
     logical  :: hold(7), hold8(8)
@@ -928,19 +940,21 @@ contains
     hold(4) = .true.
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn, hold=hold )
     call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 3) &
-                 .and. nodes%r0(4) == start%r0(4) .and. nodes%r0(5) == 0.0_R8, &
-                 'a union beside a held anchor: the other anchor goes, the held one stays with its r0' )
+                 .and. start%r0(4) /= 0.0_R8 .and. nodes%r0(4) == 0.0_R8 .and. nodes%r0(5) == 0.0_R8, &
+                 'a union beside a held anchor: the other anchor goes, the held one stays, its reference anew' )
     call check ( all(abs(nodes%u(5:6) - [ 1.0_R8/6.0_R8, 0.5_R8 ]) <= TOL) &
                  .and. all(abs(nodes%x(1,5:6) - (XL + SP*(3.0_R8 + 4.125_R8*[ 1.0_R8/6.0_R8, 0.5_R8 ]))) <= TOL) &
                  .and. all(abs(nodes%x(2,:) - YL) <= TOL) &
                  .and. all(abs(nodes%x(1,[ 1, 2, 3, 4, 7 ]) - start%x(1,[ 1, 2, 3, 4, 7 ])) <= TOL), &
                  'a union beside a held anchor: the last node passes too, the span after it on one side more' )
+    held  = nodes
+    cheld = cnt
     nodes = start
     cnt = morph_ls_nodes_count_t()
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
     call check ( st%ok() .and. cnt%merged == 1 .and. one_anchor(nodes, 3) &
-                 .and. abs(nodes%u(5) - 0.125_R8/4.125_R8) <= TOL .and. all(abs(nodes%x - start%x) <= TOL), &
-                 'the same union without hold: every node keeps its place' )
+                 .and. same_nodes(nodes, held) .and. same_counts(cnt, cheld), &
+                 'the same union without hold: the bits and counts of the step with hold' )
     call chain_at ( [ 0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8, 5.125_R8, 6.125_R8, 7.125_R8 ], [ 2, 3 ], start, pp, pn )
     start%r0(3) = 1.0_R8
     nodes = start
@@ -1065,6 +1079,37 @@ contains
   end subroutine unite_end
 
 
+  !> Unions away from the chain's ends. Nodes at 0, 1, 4, 5 in units of 1/16
+  !> from XL, anchors at positions 1 and 2, the side between them the giver.
+  !> The second anchor goes (r0 = 24, R/r0 = 1/8 < gB = 1/4), the chain's
+  !> first end dead; then, on a new chain, the first one (r0 = 1/24, R/r0 = 8
+  !> > 1/gA = 4), the last end dead. No end is beside the side that vanished:
+  !> the last node passes too, halfway by arc between the anchor left and the
+  !> chain's other end (3 and 2), and the anchor left takes its reference
+  !> anew.
+  subroutine unite_between ()
+    type(morph_ls_nodes_t) :: nodes
+    type(morph_ls_nodes_count_t) :: cnt
+    type(morph_status_t) :: st
+    real(R8) :: pp(2,2), pn(2,2)
+    call chain_at ( [ 0.0_R8, 1.0_R8, 4.0_R8, 5.0_R8 ], [ 1, 2 ], nodes, pp, pn )
+    nodes%r0(2:3) = [ 1.0_R8/3.0_R8, 24.0_R8 ]
+    nodes%alive(1,1) = .false.
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 1) .and. nodes%r0(2) == 0.0_R8 &
+                 .and. abs(nodes%u(3) - 0.5_R8) <= TOL .and. abs(nodes%x(1,3) - (XL + 3.0_R8*SP)) <= TOL, &
+                 'a union between two anchors, the chain''s first end dead: the last node passes too' )
+    call chain_at ( [ 0.0_R8, 1.0_R8, 4.0_R8, 5.0_R8 ], [ 1, 2 ], nodes, pp, pn )
+    nodes%r0(2:3) = [ 1.0_R8/24.0_R8, 3.0_R8 ]
+    nodes%alive(2,1) = .false.
+    cnt = morph_ls_nodes_count_t()
+    call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 2) .and. nodes%r0(3) == 0.0_R8 &
+                 .and. abs(nodes%u(2) - 0.5_R8) <= TOL .and. abs(nodes%x(1,2) - (XL + 2.0_R8*SP)) <= TOL, &
+                 'a union between two anchors, the chain''s last end dead: the last node passes too' )
+  end subroutine unite_between
+
+
   !> The nodes j of unite_end's chains, after a union, have the arc
   !> coordinates u and lie there, on a length of 33/8 spacings from XL.
   logical function at_u ( nodes, j, u )
@@ -1098,9 +1143,11 @@ contains
 
 
   !> The front moved up by 1/32 > 3 ds = 0.9/32: the first Newton capped at
-  !> 3 ds (the anchor stays there), the inner nodes spread along the capped
-  !> polyline and then on the front, in order, the ends consumed (|phi|
-  !> above 1e-3 h after the slide capped at 3 ds).
+  !> 3 ds. The anchor, capped, is lost and goes to the tip of the front
+  !> between its neighbours: on the straight front, the point above it. The
+  !> inner nodes spread along the polyline and then go on the front, in
+  !> order. The ends, on inert planes, do not reach the front within 3 ds:
+  !> they stay where they are, alive.
   subroutine moved_far ()
     type(morph_ls_nodes_t) :: nodes
     type(morph_ls_nodes_count_t) :: cnt
@@ -1110,32 +1157,36 @@ contains
     logical     :: ok
     call line ( 8, 4, nodes, pp, pn )
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
-    call check ( st%ok() .and. cnt%capped == 7 .and. cnt%consumed == 2 .and. cnt%missing == 0 &
-                 .and. .not. any(nodes%alive), 'front moved by 1/32: 7 nodes capped, both ends consumed' )
-    ok = abs(nodes%x(2,5) - (YL + 3.0_R8*DS)) <= TOL .and. nodes%x(1,5) == XL + 4.0_R8*SP &
+    call check ( st%ok() .and. cnt%capped == 7 .and. cnt%consumed == 0 .and. cnt%missing == 0 .and. cnt%lost == 1 &
+                 .and. cnt%tips == 1 .and. cnt%walked == 0 .and. all(nodes%alive) .and. one_anchor(nodes, 4), &
+                 'front moved by 1/32: 7 nodes capped, the anchor lost and taken to the front, both ends alive' )
+    ok = abs(nodes%x(1,5) - (XL + 4.0_R8*SP)) <= TOL .and. nodes%x(1,1) == XL .and. nodes%x(1,9) == XL + 8.0_R8*SP &
          .and. nodes%x(2,1) == YL .and. nodes%x(2,9) == YL
     do k = 1, 7
-      ok = ok .and. nodes%x(1,k+1) > nodes%x(1,k)
-      if ( k /= 4 ) ok = ok .and. abs(nodes%x(2,k+1) - (YL + 1.0_R8/32.0_R8)) <= TOL
+      ok = ok .and. nodes%x(1,k+1) > nodes%x(1,k) .and. abs(nodes%x(2,k+1) - (YL + 1.0_R8/32.0_R8)) <= TOL
     enddo
-    call check ( ok, 'front moved by 1/32: the anchor capped, the inner nodes on the front in order, the ends in place' )
+    ok = ok .and. nodes%x(1,9) > nodes%x(1,8)
+    call check ( ok, 'front moved by 1/32: the anchor and the inner nodes on the front in order, the ends in place' )
     call check ( cnt%crossed == 0 .and. cnt%uncrossed == 0 .and. bits_eq(nodes%kp(:,5), nodes%x(:,5)), &
                  'front moved by 1/32: no node on the level, the windows empty, nothing counted, kp = K' )
   end subroutine moved_far
 
 
   !> On moved_far's front, two of unite_end's chains: the anchor beside the
-  !> first end (r0 = 4) and beside the last (r0 = 1/4). Both ends are alive
-  !> before the step and die in it, at their places; the inner nodes are
-  !> capped at 3 ds: the spans measure LA = |(1/128, 3 ds)| and LB = 1/16 +
-  !> |(3/16, 3 ds)|, R = 4 LA/LB = 0.46 (the mirror LB/(4 LA) = 2.16), R/r0 <
-  !> gB = 1/3 (> 1/gA = 3). The node keeps its place there: u = LA/(LA + LB)
-  !> and (LA + LB/4)/(LA + LB), the mirror one less each.
-  subroutine unite_dying ()
+  !> first end (r0 = 4) and beside the last (r0 = 1/4). The ends, on inert
+  !> planes, do not reach the front within 3 ds: they stay at their places,
+  !> alive. Each anchor, capped, is lost and taken to the front, and then
+  !> goes (merged), its side toward the end the giver; that end is alive, so
+  !> the last node passes too: the receiving span's u, 1/4 (the mirror:
+  !> 3/4), taken on three sides is 1/6 and 1/2 (1/2 and 5/6). The inner
+  !> nodes end on the front, in order, the second chain the mirror image of
+  !> the first.
+  subroutine unite_far ()
     type(morph_ls_nodes_t) :: nodes
     type(morph_ls_nodes_count_t) :: cnt
     type(morph_status_t) :: st
-    real(R8) :: x(2,8), pp(2,2), pn(2,2), la, lb, ue(4)
+    real(R8) :: x(2,8), pp(2,2), pn(2,2)
+    logical  :: ok
     x(1,:) = XL + SP*[ 0.0_R8, 0.125_R8, 1.125_R8, 4.125_R8, 0.0_R8, 3.0_R8, 4.0_R8, 4.125_R8 ]
     x(2,:) = YL
     call Morph_LS_Nodes_Init ( nodes, x, [ 1, 5, 9 ], [ .false., .false. ], &
@@ -1147,16 +1198,16 @@ contains
     pp(:,2) = [ XL + 4.125_R8*SP, 0.0_R8 ]
     pn(:,2) = [ -1.0_R8, 0.0_R8 ]
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st, plane_p=pp, plane_n=pn )
-    la = sqrt((0.125_R8*SP)**2 + (3.0_R8*DS)**2)
-    lb = SP + sqrt((3.0_R8*SP)**2 + (3.0_R8*DS)**2)
-    ue(1) = la/(la + lb)
-    ue(2) = (la + 0.25_R8*lb)/(la + lb)
-    ue(3) = 1.0_R8 - ue(2)
-    ue(4) = 1.0_R8 - ue(1)
-    call check ( st%ok() .and. cnt%consumed == 4 .and. cnt%merged == 2 .and. cnt%passed == 0 .and. .not. any(nodes%alive) &
-                 .and. all(abs(nodes%u([ 2, 3, 6, 7 ]) - ue) <= TOL), &
-                 'a union beside an end that dies in this step, the first and the last: the node keeps its place' )
-  end subroutine unite_dying
+    call check ( st%ok() .and. cnt%capped == 4 .and. cnt%consumed == 0 .and. cnt%lost == 2 .and. cnt%tips == 2 &
+                 .and. cnt%merged == 2 .and. cnt%passed == 0 .and. all(nodes%alive) .and. .not. any(nodes%anchor) &
+                 .and. all(abs(nodes%u([ 2, 3, 6, 7 ]) - [ 1.0_R8/6.0_R8, 0.5_R8, 0.5_R8, 5.0_R8/6.0_R8 ]) <= TOL), &
+                 'a union beside an end the front left behind, the first and the last: alive, the last node passes too' )
+    ok = all(nodes%x(:,[ 1, 4, 5, 8 ]) == x(:,[ 1, 4, 5, 8 ])) &
+         .and. all(abs(nodes%x(2,[ 2, 3, 6, 7 ]) - (YL + 1.0_R8/32.0_R8)) <= TOL) &
+         .and. nodes%x(1,2) > nodes%x(1,1) .and. nodes%x(1,3) > nodes%x(1,2) .and. nodes%x(1,4) > nodes%x(1,3) &
+         .and. all(abs((nodes%x(1,[ 7, 6 ]) - XL) + (nodes%x(1,[ 2, 3 ]) - XL) - 4.125_R8*SP) <= TOL)
+    call check ( ok, 'the same unions: the ends in place, the inner nodes on the front in order, the two chains mirrored' )
+  end subroutine unite_far
 
 
   !> An open chain round the corner (XC, YC) of builds 5 and 6: up the left
@@ -2011,18 +2062,18 @@ contains
   !> the short side: the one at 1 goes (R/r0 < gB = 15/32), its giver ends at
   !> position 0. Anchors at 0, 14 and 15, the short side between the last two:
   !> the one at 14 goes (R/r0 > 1/gA = 15/7), its giver ends at position 15.
-  !> A closed chain has no end: the node keeps its place, u = LA/(LA + LB)
-  !> from the chords (within 1e-4: the places are within TOLX of the circle,
-  !> LA + LB is 1.56, or 1.46).
+  !> A closed chain has no end that could be finished (its alive, set false
+  !> here, is not read): the last node passes
+  !> too, and the span's u is resampled on one side more, k/16 from position
+  !> 0 (k/15 on the 15 sides from position 0 to 15); the anchor at the
+  !> giver's far end takes its reference anew.
   subroutine unite_ring ()
     type(morph_ls_nodes_t) :: nodes
     type(morph_ls_nodes_count_t) :: cnt
     type(morph_status_t) :: st
-    real(R8)    :: x(2,16), a, small, side
+    real(R8)    :: x(2,16), a
     logical     :: anc(16)
     integer(I4) :: k
-    small = 2.0_R8*RC*sin(PI*0.1_R8/16.0_R8)
-    side  = 2.0_R8*RC*sin(PI*(15.9_R8/15.0_R8)/16.0_R8)
     do k = 0, 15
       a = 0.0_R8
       if ( k > 0 ) a = 2.0_R8*PI*(0.1_R8 + (15.9_R8/15.0_R8)*real(k - 1, R8))/16.0_R8
@@ -2032,10 +2083,11 @@ contains
     anc([ 1, 2 ]) = .true.
     call Morph_LS_Nodes_Init ( nodes, x, [ 1, 17 ], [ .true. ], anc, H, st )
     nodes%r0(2) = 1.0_R8
+    nodes%alive(:,1) = .false.                          ! not read: a closed chain has no ends
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st )
-    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 0) &
-                 .and. abs(nodes%u(2) - small/(small + 15.0_R8*side)) <= 1.0e-4_R8, &
-                 'closed chain: a union beside a free anchor at the first node of its list, the node keeps its place' )
+    call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. one_anchor(nodes, 0) .and. nodes%r0(1) == 0.0_R8 &
+                 .and. all(abs(nodes%u - [ (real(k, R8)/16.0_R8, k = 0, 15) ]) <= TOLC), &
+                 'closed chain: a union beside a free anchor at the first node of its list, the last node passes too' )
     do k = 0, 15
       a = 2.0_R8*PI*(15.9_R8/15.0_R8)*real(k, R8)/16.0_R8
       if ( k == 15 ) a = 2.0_R8*PI*((15.9_R8/15.0_R8)*14.0_R8 + 0.1_R8)/16.0_R8
@@ -2045,11 +2097,13 @@ contains
     anc([ 1, 15, 16 ]) = .true.
     call Morph_LS_Nodes_Init ( nodes, x, [ 1, 17 ], [ .true. ], anc, H, st )
     nodes%r0(15) = 1.0_R8
+    nodes%alive(:,1) = .false.
     cnt = morph_ls_nodes_count_t()
     call Morph_LS_Nodes_Step ( nodes, gath, front, tree, DS, .true., cnt, st )
     call check ( st%ok() .and. cnt%merged == 1 .and. cnt%passed == 0 .and. count(nodes%anchor) == 2 .and. nodes%anchor(1) &
-                 .and. nodes%anchor(16) .and. abs(nodes%u(15) - 14.0_R8*side/(14.0_R8*side + small)) <= 1.0e-4_R8, &
-                 'closed chain: a union beside a free anchor at the last node of its list, the node keeps its place' )
+                 .and. nodes%anchor(16) .and. nodes%r0(16) == 0.0_R8 .and. nodes%u(16) == 0.0_R8 &
+                 .and. all(abs(nodes%u(1:15) - [ (real(k, R8)/15.0_R8, k = 0, 14) ]) <= TOLC), &
+                 'closed chain: a union beside a free anchor at the last node of its list, the last node passes too' )
   end subroutine unite_ring
 
 

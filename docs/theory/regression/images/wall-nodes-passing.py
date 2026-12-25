@@ -76,7 +76,8 @@ def parse(text):
             s = {"t": float(p[2]), "x": [], "anchor": [], "inert": [], "u": [], "bic": []}
             steps[int(p[1])] = s
         elif p[0] == "COUNT":
-            s["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed", "uncrossed"),
+            s["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed", "uncrossed", "lost",
+                                   "tips", "walked", "stopped"),
                                   map(int, p[1:])))
         elif p[0] == "ALIVE":
             s["alive"] = [v == "T" for v in p[1:]]

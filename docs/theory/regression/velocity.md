@@ -1,9 +1,10 @@
 # Speed in the Band
 
-The speed of the wall is known on the front, one value per segment; the level-set step needs a speed at every node
-of the band. `Morph_LS_Velocity` (`src/lib/levelset/Morph_LS_Velocity.f90`) makes the speed linear along each
-segment, with a slope taken from the neighbouring segments, and gives every node of the band the speed at its
-nearest point on the front, as the speed $V$ of the level-set equation.
+The speed of the wall is known on the front, one value per segment, or on the wall itself, one value per side; the
+level-set step needs a speed at every node of the band. `Morph_LS_Velocity`
+(`src/lib/levelset/Morph_LS_Velocity.f90`) makes the speed linear along each segment of the front, with a slope
+taken from the neighbouring segments or from the sides of the wall, and gives every node of the band the speed at
+its nearest point on the front, as the speed $V$ of the level-set equation.
 
 **Terms.** The *front* is a set of oriented segments joined at vertices, with the fluid ($\phi > 0$) on their left
 ([Front and Distance](front.md)). Along the front, $\text{prev}(s)$ and $\text{next}(s)$ are the segments before and
@@ -39,6 +40,101 @@ It is linear in $t$ and symmetric about the centre, so its mean along the segmen
 held constant would jump at every vertex; with the slope, a speed that varies linearly along a straight front is
 reproduced. For a segment index outside $1 .. n_s$ (an empty front gives 0) the speed is a NaN, which shows
 wherever it is used.
+
+## The limited slopes
+
+The slopes above take the values for smooth along the arc. For values that may jump from one segment to the next
+where no break vertex marks it (the displacement of the start, [Regression Sub-Steps](substep.md)),
+`Morph_LS_Velocity_Slopes` gives *limited* slopes when asked (`limited`). A value is taken at its segment's middle.
+With both neighbours, $d_l = \bar u_s - \bar u_p$ and $d_r = \bar u_n - \bar u_s$, the slope of the table is cut:
+
+$$
+g_s = 0 \ \text{ where } d_l \text{ and } d_r \text{ have not the same sign}, \qquad
+|g_s| \le \frac{2 \min(|d_l|, |d_r|)}{L_s} \ \text{ elsewhere} .
+$$
+
+The segment's line then stays between its two neighbours' values: it is flat at an extremum and beside a jump, and
+unchanged where the values are linear.
+
+A segment that ends a chain has one neighbour $j$, and one difference cannot tell a slope from a jump. With $m$ the
+other neighbour of $j$ (not across a break vertex), and $d_1$, $d_2$ the arcs between the middles of $s$ and $j$ and
+of $j$ and $m$,
+
+$$
+q_1 = \frac{\bar u_s - \bar u_j}{d_1}, \qquad q_2 = \frac{\bar u_j - \bar u_m}{d_2}, \qquad
+q = q_1 + (q_1 - q_2)\,\frac{d_1}{d_1 + d_2} ,
+$$
+
+where $q$ is the slope at the middle of $s$, toward the end, of the parabola through the three values. The slope is 0
+where there is no $m$ or where $q_1$, $q_2$ and $q$ have not the same sign (a jump after a flat stretch, a parabola
+that turns before the end); elsewhere it is $q$ cut to
+
+$$
+|q| \le 2 \min\Bigl( |q_2|,\ \frac{|\bar u_s - \bar u_j|}{L_s},\ \frac{|\bar u_s|}{L_s} \Bigr) .
+$$
+
+The three cuts keep it within twice the slope before it (a jump after a slope is cut to that), keep the line's inner
+end between $\bar u_j$ and $\bar u_s$, and keep every value of the line from the other sign than $\bar u_s$. Toward
+the end the line leaves $\bar u_s$ by $|\bar u_s - \bar u_j|$ at most. Linear values that do not change sign on the
+last segment keep their slope there too.
+
+## The speed from a wall
+
+Once the front has left the wall's first place, the speed is still asked per side of the wall, not per segment of
+the front. `Morph_LS_Velocity_Wall` gives each segment of the front a value, a slope and two bounds from the wall as
+it is now.
+
+The wall is chains of nodes. A *side* joins two consecutive nodes of a chain, in a closed chain also the last node
+to the first; side $k$ has the length $L_k$ and carries $V_k$, the speed at its middle. A side whose two nodes
+coincide is left out of all that follows: the sides before and after it are neighbours of each other. With $p$ and
+$n$ the sides before and after $k$ in its chain, and $d_p = \tfrac12 (L_p + L_k)$, $d_n = \tfrac12 (L_k + L_n)$ the
+arcs between the middles,
+
+$$
+q_l = \frac{V_k - V_p}{d_p}, \qquad q_r = \frac{V_n - V_k}{d_n}, \qquad q_c = \frac{V_n - V_p}{d_p + d_n},
+$$
+
+the side has a slope $\sigma_k$ along the wall, limited, and two bounds $w^-_k \le V_k \le w^+_k$, the least and the
+largest of $V_k$ and of the values of the neighbours it has:
+
+| Side $k$ | $\sigma_k$ |
+|---|---|
+| two neighbours, $q_l > 0$ and $q_r > 0$ | $\min(2 q_l,\ 2 q_r,\ q_c)$ |
+| two neighbours, $q_l < 0$ and $q_r < 0$ | $\max(2 q_l,\ 2 q_r,\ q_c)$ |
+| two neighbours, otherwise | $0$ |
+| one neighbour or none | $0$ |
+
+The side's line at the parameter $t$ is
+
+$$
+V_k + \sigma_k\,\bigl((t - \tfrac12)\,L_k\bigr), \qquad 0 \le t \le 1,
+$$
+
+raised to $w^-_k$ where it is below it, then lowered to $w^+_k$ where it is above it. Where the two one-sided
+differences agree within a factor of two the slope is the central difference $q_c$, and a speed linear along the
+wall is reproduced. The slope is never more than twice either one-sided difference, and is 0 at an extremum: with
+equal sides the line then ends at most at its neighbours' values; with unequal sides it could pass them, and the
+bounds cut it. So where the speed jumps from one side to the next, between two materials or beside a face that does
+not burn, each side's line stays between the values of its neighbours: the jump makes no overshoot beside it, and
+nothing has to mark it. Between two stretches of constant speed the two sides beside the jump are flat. The end side
+of an open chain is flat: one difference cannot tell a slope from a jump.
+
+Segment $s$ of the front takes the side nearest to its middle (`Morph_LS_Seg_Closest`: the least squared distance,
+the first among equal ones in the order of the sides), with $t$ the parameter of the foot on it:
+
+- its value $\bar u_s$ is the side's line at $t$;
+- its slope is $g_s = \sigma_k\,(\hat{\boldsymbol\tau}_s \cdot \hat{\mathbf e}_k)$, the side's slope as seen along the
+  segment, with $\hat{\boldsymbol\tau}_s$ and $\hat{\mathbf e}_k$ the unit vectors of the segment and of the side, where
+  $0 < t < 1$; where the foot is an end of the side, $g_s = 0$;
+- its bounds are $u^-_s = w^-_k$ and $u^+_s = w^+_k$.
+
+Given the bounds, `Morph_LS_Velocity_At` returns $u_s(t)$ raised to $u^-_s$ where it is below it, then lowered to
+$u^+_s$ where it is above it, and `Morph_LS_Velocity_Extend` reads the speed of every node so: the speed at a node
+never leaves the values of one side of the wall and of the two beside it, and has their sign. Without bounds both
+routines are as described above and below.
+
+Every segment is computed on its own (the search of the side is an OpenMP loop), so the bits do not depend on the
+number of threads. The search reads every side of the wall for every segment of the front.
 
 ## The vertex rule
 
@@ -77,7 +173,7 @@ $\mathbf x_0 + (i-1, j-1)\,h$ as in the contour:
 1. its nearest point on the front, segment $s$ and parameter $t$, from the tree of boxes (`Morph_AABB_Nearest`: the
    brute force's point, bit for bit, ties included);
 2. the vertex rule;
-3. $V = -u_s(t)$.
+3. $V = -u_s(t)$, within the bounds of $s$ where bounds are given.
 
 $V$ is the speed of the level-set step, $\phi_t + V\,\lvert\nabla\phi\rvert = 0$ with $\phi > 0$ the fluid, in which a
 regressing wall has $V = -(\text{regression rate}) \le 0$ ([The Level-Set Step](level-set.md)). The result,
@@ -105,23 +201,26 @@ The contract that the level-set modules share is on [Surface Regression](index.m
   another shape is refused on its rank only: the step checks the shapes of all the ranks together.
 - **Refusals** leave the results untouched; nothing stops, nothing is written.
 - **Left to the caller.** The value of each segment, the break vertices of the front, and the tree built from the
-  front given.
+  front given; for the speed from a wall, the wall's nodes in chains and one value per side.
 
 | Routine | Status | Refused |
 |---|---|---|
 | `Morph_LS_Velocity_Slopes` | `MORPH_ERR_SHAPE` | values or slopes not as long as the front |
 | | `MORPH_ERR_INPUT` | a value that is not finite |
-| `Morph_LS_Velocity_Extend` | `MORPH_ERR_SHAPE` | a grid not initialised; a `vls` that is not the grid's on this rank; values or slopes not as long as the front |
+| `Morph_LS_Velocity_Wall` | `MORPH_ERR_SHAPE` | values, slopes or bounds not as long as the front; a wall whose arrays do not agree (nodes not $2 \times n$; chain starts not one more than the chains, not from 1 to $n + 1$ or going back; values not one per side) |
+| | `MORPH_ERR_INPUT` | a node or a value that is not finite; a segment of the front that finds no side (no side with a length, or a distance that is not finite) |
+| `Morph_LS_Velocity_Extend` | `MORPH_ERR_SHAPE` | a grid not initialised; a `vls` that is not the grid's on this rank; values, slopes or a bound given not as long as the front |
 | | `MORPH_ERR_INPUT` | an empty front; a tree not built or of another size; a value or a slope that is not finite |
 
-The slopes of an empty front have nothing to do: no refusal.
+The slopes of an empty front, and the speed from a wall on an empty front, have nothing to do: no refusal.
 
 ## Public routines
 
 | Routine | What it does |
 |---|---|
-| `Morph_LS_Velocity_Slopes` | the slope of each segment from its neighbours' values |
-| `Morph_LS_Velocity_At` | the speed at the point of parameter $t$ on segment $s$ |
+| `Morph_LS_Velocity_Slopes` | the slope of each segment from its neighbours' values; limited when `limited` is given true |
+| `Morph_LS_Velocity_Wall` | the value, the slope and the bounds of each segment from the sides of a wall |
+| `Morph_LS_Velocity_At` | the speed at the point of parameter $t$ on segment $s$, within its bounds where given |
 | `Morph_LS_Velocity_Vertex` | the vertex rule: the nearest point moved to the segment on the node's side |
 | `Morph_LS_Velocity_Extend` | $V$ at every node of the rank's active blocks |
 

@@ -17,7 +17,7 @@ suite: see [Testing](../development/testing.md) for how they are registered and 
 
 ## Surface regression
 
-Twelve unit programs, one per piece of the level set and of the wall, each against exact data, an oracle on the whole
+Fourteen unit programs, one per piece of the level set and of the wall (two for the wall nodes), each against exact data, an oracle on the whole
 grid or a Python emulation, at 1 and 8 threads and on 1 to 4 simulated ranks; each with the record of the deliberate
 changes of the code it catches. See [Surface Regression](regression/index.md).
 
@@ -26,7 +26,7 @@ changes of the code it catches. See [Surface Regression](regression/index.md).
 ```bash
 ctest --test-dir build -L driver      # the driver cases and the refused runs
 ctest --test-dir build -L unit        # the unit programs, at 1 and 8 threads, and their comparisons
-ctest --test-dir build -j 4           # everything: 105 tests in an OpenMP build
+ctest --test-dir build -j 4           # everything: 111 tests in an OpenMP build
 ```
 
 A driver case can also be run by hand, as in the [Quick Start](../getting-started/quick-start.md); `verify.py` prints
@@ -35,5 +35,5 @@ one `PASS` or `FAIL` line per check and exits with 1 on a failure.
 !!! note "Measured on two machines"
     The numbers of the README of MORPH, which these pages keep, were measured with gfortran 12.2.1 (the driver cases)
     and gfortran 13.3 on aarch64 (the level-set pieces). The suite was run again for these pages with gfortran 13.3 on
-    x86_64, `-O3 -march=native -flto`, OpenMP: 105 tests of 105 passed; the driver cases' largest GCL residuals differ
+    x86_64, `-O3 -march=native -flto`, OpenMP: 111 tests of 111 passed; the driver cases' largest GCL residuals differ
     from gfortran 12.2.1's by up to 4 % ([Driver Cases](driver.md)).

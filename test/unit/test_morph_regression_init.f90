@@ -22,8 +22,29 @@
 !>     block against the brute-force distance of its nodes; cp0 at a node
 !>     below a corner by the vertex rule; phiP0 beyond an open end; a change
 !>     of material: the one break of the front.
-!>   * The refusals, each with its code, reg not ready.
-!>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build): the
+!>   * The extension where an end sits on an inert body, far ends and phi0
+!>     from the geometry (walls of slope 3:4, so that the unit tangents are
+!>     (+-3/5, +-4/5) and the nodes 13/32 from an end are exact). The
+!>     propellant's wedge at 126.87 degrees: a notch on the plane y = 0,
+!>     both ends (the far ends straight below the ends, phi0 beside the plane
+!>     the distance from the end), an end face leaning out on the casing; a
+!>     burning face flush with the plane (180 degrees); at 53.13 degrees, at
+!>     the corner of two planes and on no body: the line of the end segment,
+!>     the bits of the start without bodies; an end at a corner of the
+!>     casing, the chain's start and its end: the segment on the
+!>     propellant's side; the thresholds: w.d = 2**(-26) and 2**(-25) less
+!>     a rounding, w.rp = -+2**(-26), a body ONBODY h from the end and
+!>     beyond that, a corner of the casing ONBODY h from the end.
+!>   * The refusals, each with its code, reg not ready; planes that the
+!>     inert field refuses, through the start.
+!>   * What the start keeps for the steps that follow: the chains, the
+!>     node -> wall vertex map, the end faces, the nodes' places, the trees,
+!>     the bodies with their flags and the held nodes, on the notch numbered
+!>     from either end and on a closed square; a start on a started
+!>     regression and after a refused one, with no free between; the
+!>     refusals of the two flags.
+!>   * The wall from a mesh one cell thick (Morph_Regression_Wall_Build), its
+!>     block vertices and the start holding them: the
 !>     grain in units 5/128 as three blocks joined by 101 records, in a wedge
 !>     whose sides are at (cos, sin) = (4/5, -+3/5), so that r is exact, and
 !>     in a slab: the wall in the mesh's order (vertices by global node,
@@ -54,6 +75,7 @@ program test_morph_regression_init
   use Morph_Exchange
   use Morph_Exchange_Sim
   use Morph_LS_Distance
+  use Morph_AABB,          only: Morph_AABB_Nearest
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_positive_inf
   use Morph_Regression
   use Morph_Domain_m,      only: morph_domain_t
@@ -76,6 +98,11 @@ program test_morph_regression_init
   !> a tilted plane's normal from Morph_Surface_Build's eigenvectors (Jacobi
   !> rotations), then made unit in 2-D: a few rounding errors of 1e-16
   real(R8),    parameter :: TOL_N   = 1.0e-14_R8
+  !> an extension's far end p + Lext e with e not along an axis: two
+  !> roundings at a magnitude under 4, 2 * 4.5e-16
+  real(R8),    parameter :: TOL_Q   = 1.0e-15_R8
+  !> the module's ONBODY: an end on a body within this, in h
+  real(R8),    parameter :: ONB     = 1.0e-3_R8
 
   integer(I4) :: nfail, n
 
@@ -84,7 +111,12 @@ program test_morph_regression_init
   call grain ()
   call angles ()
   call breaks ()
+  call obtuse_planes ()
+  call obtuse_casing ()
+  call obtuse_thresholds ()
   call refusals ()
+  call plane_refusals ()
+  call kept ()
   call from_mesh ()
   call wall_refusals ()
   n = 1
@@ -442,6 +474,541 @@ contains
   end subroutine breaks
 
 
+  !> The chain a -> b of n segments (and on to c with n more), BURNING,
+  !> material 1, its ends and its corner at a, b and c bit for bit.
+  subroutine face ( wall, n, a, b, c )
+    type(morph_wall2d_t), intent(out) :: wall
+    integer(I4),          intent(in)  :: n
+    real(R8),             intent(in)  :: a(2), b(2)
+    real(R8), optional,   intent(in)  :: c(2)
+    integer(I4) :: k, nv
+    nv = n + 1
+    if ( present(c) ) nv = 2*n + 1
+    allocate( wall%x(2,nv), wall%seg(2,nv-1), wall%kind(nv-1), wall%mat(nv-1) )
+    do k = 0, n
+      wall%x(:,k+1) = a + (b - a)*(real(k, R8)/real(n, R8))
+    enddo
+    wall%x(:,1)   = a
+    wall%x(:,n+1) = b
+    if ( present(c) ) then
+      do k = 1, n
+        wall%x(:,n+1+k) = b + (c - b)*(real(k, R8)/real(n, R8))
+      enddo
+      wall%x(:,nv) = c
+    endif
+    do k = 1, nv - 1
+      wall%seg(:,k) = [ k, k + 1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+  end subroutine face
+
+
+  !> The start on wall with M = 16 (the nodes 13/32 from an end in the band)
+  !> and the bodies given.
+  subroutine started ( reg, wall, ok, fc, pp, pn )
+    type(morph_regression_t), intent(inout) :: reg
+    type(morph_wall2d_t),     intent(in)    :: wall
+    logical,                  intent(out)   :: ok
+    type(morph_ls_front_t), optional, intent(in) :: fc
+    real(R8),               optional, intent(in) :: pp(:,:), pn(:,:)
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)          :: st
+    type(morph_reg_params_t)      :: par
+    integer(I4) :: i
+    par%M = 16.0_R8
+    call Morph_Regression_Free ( reg )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 casing=fc, plane_p=pp, plane_n=pn )
+    ok = st%ok() .and. reg%ready
+  end subroutine started
+
+
+  !> The far end of the extension at the start (last false) or at the end of
+  !> the one open chain of reg: the extensions follow front0 in the extended
+  !> front, the start's before the end's.
+  function far ( reg, last ) result ( q )
+    type(morph_regression_t), intent(in) :: reg
+    logical,                  intent(in) :: last
+    real(R8) :: q(2)
+    integer(I4) :: s
+    q = ieee_value(1.0_R8, ieee_positive_inf)
+    if ( reg%frontE%ns /= reg%front0%ns + 2 ) return
+    if ( last ) then
+      s = reg%frontE%ns
+      if ( reg%frontE%next(s) == 0 ) q = reg%frontE%x(:,reg%frontE%seg(2,s))
+    else
+      s = reg%front0%ns + 1
+      if ( reg%frontE%prev(s) == 0 ) q = reg%frontE%x(:,reg%frontE%seg(1,s))
+    endif
+  end function far
+
+
+  !> Lext at the end p with m_off = t0 = 0 (the module header).
+  real(R8) function lext ( p ) result ( le )
+    real(R8), intent(in) :: p(2)
+    real(R8) :: bx, by, cx, cy, rr, dx, dy
+    bx = X0(1) + real(NBLK(1)*NBN-1, R8)*H
+    by = X0(2) + real(NBLK(2)*NBN-1, R8)*H
+    cx = X0(1) + 0.5_R8*(bx - X0(1))
+    cy = X0(2) + 0.5_R8*(by - X0(2))
+    rr = 0.5_R8*sqrt((bx - X0(1))*(bx - X0(1)) + (by - X0(2))*(by - X0(2)))
+    dx = p(1) - cx
+    dy = p(2) - cy
+    le = (sqrt(dx*dx + dy*dy) + rr) + (0.0_R8 + 0.0_R8)
+  end function lext
+
+
+  !> The extended fronts of two starts: the same vertices, bit for bit.
+  logical function same_front ( a, b )
+    type(morph_regression_t), intent(in) :: a, b
+    same_front = a%ready .and. b%ready
+    if ( .not. same_front ) return
+    same_front = a%frontE%nv == b%frontE%nv .and. a%frontE%ns == b%frontE%ns
+    if ( .not. same_front ) return
+    same_front = all( a%frontE%x == b%frontE%x ) .and. all( a%frontE%seg == b%frontE%seg )
+  end function same_front
+
+
+  !> phi0 at the node (x, y); huge where the node is not in the band.
+  real(R8) function phi0_at ( reg, x, y ) result ( v )
+    type(morph_regression_t), intent(in) :: reg
+    real(R8),                 intent(in) :: x, y
+    integer(I4) :: i, j, k
+    v = huge(1.0_R8)
+    call at ( reg, x, y, i, j, k )
+    if ( k > 0 ) v = reg%phi0(i,j,k)
+  end function phi0_at
+
+
+  !> Ends on planes. A notch on the plane y = 0 (the propellant above it):
+  !> from (3/8, 0) up to (0, 1/2) and down to (-3/8, 0), the gas inside; at
+  !> both ends the propellant's wedge between the flank and the plane is
+  !> 126.87 degrees (cos = -3/5).
+  subroutine obtuse_planes ()
+    type(morph_regression_t) :: reg, ref
+    type(morph_wall2d_t)     :: wall
+    real(R8) :: pa(2), pb(2), pp(2,1), pn(2,1), p2(2,2), n2(2,2)
+    logical  :: ok, okr
+
+    pa = [ 0.375_R8, 0.0_R8 ]
+    pb = [ -0.375_R8, 0.0_R8 ]
+    call face ( wall, 5, pa, [ 0.0_R8, 0.5_R8 ], pb )
+    pp(:,1) = [ 0.25_R8, 0.0_R8 ]
+    pn(:,1) = [ 0.0_R8, 1.0_R8 ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    call check ( ok, 'a notch on the plane y = 0 (wedges of 126.87 degrees): started' )
+    if ( ok ) then
+      call check ( all( far(reg, .false.) == [ pa(1), pa(2) - lext(pa) ] ) .and. &
+                   all( far(reg, .true.)  == [ pb(1), pb(2) - lext(pb) ] ), &
+                   'the notch: both extensions along the plane''s normal out, to (+-3/8, -Lext), bit for bit' )
+      call check ( phi0_at(reg, 0.75_R8, 0.15625_R8) == -0.40625_R8 .and. &
+                   phi0_at(reg, -0.75_R8, 0.15625_R8) == -0.40625_R8, &
+                   'the notch: phi0 at (+-3/4, 5/32) = -13/32, the distance from the end (63/160 from its flank''s line)' )
+      call check ( abs(phi0_at(reg, 0.3125_R8, 0.34375_R8) + 0.15625_R8) <= 1.0e-15_R8, &
+                   'the notch: phi0 at (5/16, 11/32) = -5/32, from the flank' )
+      call check ( abs(phi0_at(reg, 0.0_R8, 0.125_R8) - 0.225_R8) <= 1.0e-15_R8, &
+                   'the notch: phi0 at (0, 1/8) = 9/40, the gas' )
+    endif
+    pn(:,1) = [ 0.0_R8, 3.0_R8 ]
+    call started ( ref, wall, okr, pp=pp, pn=pn )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'the notch: a normal of length 3, the same extended front' )
+
+    ! a burning face flush with the plane: from (1/4, 0) to (-1/4, 0), the propellant above
+    pa = [ 0.25_R8, 0.0_R8 ]
+    pb = [ -0.25_R8, 0.0_R8 ]
+    call face ( wall, 4, pa, pb )
+    pn(:,1) = [ 0.0_R8, 1.0_R8 ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    call check ( ok, 'a burning face flush with the plane y = 0: started' )
+    if ( ok ) then
+      call check ( all( far(reg, .false.) == [ pa(1), pa(2) - lext(pa) ] ) .and. &
+                   all( far(reg, .true.)  == [ pb(1), pb(2) - lext(pb) ] ), &
+                   'the flush face: both extensions along the plane''s normal out, to (+-1/4, -Lext), bit for bit' )
+      call check ( phi0_at(reg, -0.625_R8, 0.15625_R8) == -0.40625_R8 .and. &
+                   phi0_at(reg, 0.625_R8, 0.15625_R8) == -0.40625_R8, &
+                   'the flush face: phi0 at (+-5/8, 5/32) = -13/32, the distance from the end (5/32 from the face''s line)' )
+    endif
+
+    ! the corner of two planes, y = 0 then x = 0 (the propellant in x > 0, y > 0): the chain from (3/8, 1/2) ends at the
+    ! corner with the propellant on its side of the plane x = 0, a wedge of 36.87 degrees; the plane y = 0 beyond the
+    ! corner would give 126.87
+    pa = [ 0.375_R8, 0.5_R8 ]
+    pb = [ 0.0_R8, 0.0_R8 ]
+    call face ( wall, 5, pa, pb )
+    p2(:,1) = [ 0.25_R8, 0.0_R8 ]
+    n2(:,1) = [ 0.0_R8, 1.0_R8 ]
+    p2(:,2) = [ 0.0_R8, 0.25_R8 ]
+    n2(:,2) = [ 1.0_R8, 0.0_R8 ]
+    call started ( reg, wall, ok, pp=p2, pn=n2 )
+    call started ( ref, wall, okr )
+    call check ( ok .and. okr .and. same_front(reg, ref), &
+                 'an end at the corner of two planes: the plane nearer to the wall bounds the wedge (36.87 degrees), straight' )
+    p2(:,:) = p2(:,[ 2, 1 ])
+    n2(:,:) = n2(:,[ 2, 1 ])
+    call started ( reg, wall, ok, pp=p2, pn=n2 )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'the two planes in the other order: straight' )
+    call Morph_Regression_Free ( reg )
+    call Morph_Regression_Free ( ref )
+  end subroutine obtuse_planes
+
+
+  !> The casing from a through the corner b to c, the propellant on its left.
+  subroutine corner_casing ( fc, a, b, c )
+    type(morph_ls_front_t), intent(out) :: fc
+    real(R8),               intent(in)  :: a(2), b(2), c(2)
+    type(morph_status_t) :: st
+    call Morph_LS_Front_Init ( reshape([ a, b, c ], [2,3]), reshape([ 1, 2, 2, 3 ], [2,2]), fc, st )
+  end subroutine corner_casing
+
+
+  !> Ends on the casing r = 3/4 (the propellant below) and at a corner of a
+  !> casing of two segments.
+  subroutine obtuse_casing ()
+    type(morph_regression_t) :: reg, ref
+    type(morph_wall2d_t)     :: wall
+    type(morph_ls_front_t)   :: fc
+    real(R8) :: pa(2), pb(2), le
+    logical  :: ok, okr
+
+    ! an end face leaning out: from (1/2, 3/4) on the casing down to (7/8, 1/4), the propellant on its left side in x;
+    ! the wedge between the face and the casing 126.87 degrees; the other end on no body
+    pa = [ XE, RC ]
+    pb = [ 0.875_R8, RI ]
+    call face ( wall, 5, pa, pb )
+    call line_casing ( fc )
+    call started ( reg, wall, ok, fc=fc )
+    call check ( ok, 'an end face leaning out on the casing (126.87 degrees): started' )
+    if ( ok ) then
+      call check ( all( far(reg, .false.) == [ pa(1), pa(2) + lext(pa) ] ), &
+                   'the face leaning out: the extension along the casing''s normal out, to (1/2, 3/4 + Lext), bit for bit' )
+      call check ( phi0_at(reg, 0.125_R8, 0.59375_R8) == -0.40625_R8, &
+                   'the face leaning out: phi0 at (1/8, 19/32) = -13/32, the distance from the end' )
+      le = lext(pb)
+      call check ( all( abs(far(reg, .true.) - [ pb(1) + le*0.6_R8, pb(2) - le*0.8_R8 ]) <= TOL_Q ), &
+                   'the face leaning out: its end on no body, the extension on the line of the end segment' )
+    endif
+    ! leaning in: down to (1/8, 1/4), the wedge 53.13 degrees
+    call face ( wall, 5, pa, [ 0.125_R8, RI ] )
+    call started ( reg, wall, ok, fc=fc )
+    call started ( ref, wall, okr )
+    call check ( ok .and. okr .and. same_front(reg, ref), &
+                 'an end face leaning in (53.13 degrees): the extended front of the start without the casing, bit for bit' )
+
+    ! the chain's start at a corner of the casing: the casing along r = 3/4 to (1/2, 3/4), then up along (-4/5, 3/5);
+    ! the face straight down from the corner, the propellant in x < 1/2: its wedge to the second segment 126.87 degrees
+    ! (the first segment ends at the corner, on the gas side)
+    pb = [ XE, RI ]
+    call face ( wall, 4, pa, pb )
+    call corner_casing ( fc, [ 2.0_R8, RC ], pa, [ XE - 2.4_R8, RC + 1.8_R8 ] )
+    call started ( reg, wall, ok, fc=fc )
+    le = lext(pa)
+    if ( ok ) ok = all( abs(far(reg, .false.) - [ pa(1) + le*0.6_R8, pa(2) + le*0.8_R8 ]) <= TOL_Q )
+    call check ( ok, 'the chain''s start at a corner of the casing: the normal out of the segment on the propellant''s side' )
+    ! the chain's end at a corner: the casing down along (-4/5, -3/5) to (1/2, 3/4), then along r = 3/4; the face
+    ! straight up to the corner, the propellant in x > 1/2: its wedge to the first segment 126.87 degrees
+    call face ( wall, 4, pb, pa )
+    call corner_casing ( fc, [ XE + 2.4_R8, RC + 1.8_R8 ], pa, [ -2.0_R8, RC ] )
+    call started ( reg, wall, ok, fc=fc )
+    if ( ok ) ok = all( abs(far(reg, .true.) - [ pa(1) - le*0.6_R8, pa(2) + le*0.8_R8 ]) <= TOL_Q ) .and. &
+                   all( far(reg, .false.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'the chain''s end at a corner of the casing: the normal out of the segment on the propellant''s side' )
+    call Morph_Regression_Free ( reg )
+    call Morph_Regression_Free ( ref )
+  end subroutine obtuse_casing
+
+
+  !> The thresholds. OBTUSE: a face that ends on the plane y = 0 at
+  !> (1/4, 0), its end segment from (1/4 + dx, 1/4): w.d = 4 dx bit for bit
+  !> (the segment's length rounds to 1/4), 2**(-26) with dx = 2**(-28), which
+  !> is not above the threshold, and 2**(-25) (1 - 2**(-51)) with
+  !> dx = 2**(-27); then w.rp at the threshold on a flush face. ONBODY: the notch's left flank with the plane, then a
+  !> casing, ONBODY h under its end and farther.
+  subroutine obtuse_thresholds ()
+    type(morph_regression_t) :: reg, ref
+    type(morph_wall2d_t)     :: wall
+    type(morph_ls_front_t)   :: fc
+    type(morph_status_t)     :: st
+    real(R8) :: pa(2), pb(2), pp(2,1), pn(2,1), dx, le
+    logical  :: ok, okr
+
+    pn(:,1) = [ 0.0_R8, 1.0_R8 ]
+    pp(:,1) = [ 0.0_R8, 0.0_R8 ]
+    pb = [ 0.25_R8, 0.0_R8 ]
+    dx = 2.0_R8**(-28)
+    call face ( wall, 1, [ pb(1) + 2.0_R8*dx, 0.5_R8 ], [ pb(1) + dx, 0.25_R8 ], pb )
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    call started ( ref, wall, okr )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'a wedge with w.d = 2**(-26), the threshold: straight' )
+    dx = 2.0_R8**(-27)
+    call face ( wall, 1, [ pb(1) + 2.0_R8*dx, 0.5_R8 ], [ pb(1) + dx, 0.25_R8 ], pb )
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    if ( ok ) ok = all( far(reg, .true.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'a wedge with w.d = 2**(-25) (1 - 2**(-51)): along the plane''s normal out' )
+    ! a face flush with the plane within the threshold: its end segment from (1/2, -dx) to (1/4, 0), dx = 2**(-28). Along
+    ! the plane onward from the end w.rp = -2**(-26), within the threshold: the plane goes on along the wall's line;
+    ! back from the end w.rp = 2**(-26), not above the threshold: not on the propellant's side
+    dx = 2.0_R8**(-28)
+    call face ( wall, 1, [ 0.75_R8, -2.0_R8*dx ], [ 0.5_R8, -dx ], pb )
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    if ( ok ) ok = all( far(reg, .true.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'a face flush with the plane within the threshold (w.rp = -+2**(-26)): along the plane''s normal out' )
+
+    pa = [ 0.0_R8, 0.5_R8 ]
+    pb = [ -0.375_R8, 0.0_R8 ]
+    call face ( wall, 5, pa, pb )
+    call started ( ref, wall, okr )
+    pp(:,1) = [ 0.0_R8, -(ONB*H) ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    if ( ok ) ok = all( far(reg, .true.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'the plane ONBODY h under the end: the end is on it' )
+    pp(:,1) = [ 0.0_R8, ONB*H ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    if ( ok ) ok = all( far(reg, .true.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'the plane ONBODY h above the end: the end is on it' )
+    pp(:,1) = [ 0.0_R8, -nearest(ONB*H, 1.0_R8) ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'the plane one rounding farther under the end: not on it, straight' )
+    pp(:,1) = [ 0.0_R8, 0.125_R8 ]
+    call started ( reg, wall, ok, pp=pp, pn=pn )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'the end 1/8 beyond the plane: not on it, straight' )
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, -(ONB*H), -2.0_R8, -(ONB*H) ], [2,2]), reshape([ 2, 1 ], [2,1]), fc, st )
+    call started ( reg, wall, ok, fc=fc )
+    if ( ok ) ok = all( far(reg, .true.) == [ pb(1), pb(2) - lext(pb) ] )
+    call check ( ok, 'the casing ONBODY h under the end: the end is on it' )
+    call Morph_LS_Front_Init ( reshape([ 2.0_R8, -2.0_R8*(ONB*H), -2.0_R8, -2.0_R8*(ONB*H) ], [2,2]), &
+                               reshape([ 2, 1 ], [2,1]), fc, st )
+    call started ( reg, wall, ok, fc=fc )
+    call check ( ok .and. okr .and. same_front(reg, ref), 'the casing 2 ONBODY h under the end: not on it, straight' )
+    ! a corner of the casing ONBODY h from the end, bit for bit: the end is on both segments and on the corner, so the
+    ! segment that ends (or starts) at the corner gives no direction toward it. The corner at (1/2, 0), the face below it
+    ! from (1/2, -ONBODY h): at the chain's start with the casing of the corner scenes moved down to r = 0, then at its end
+    pa = [ XE, -(ONB*H) ]
+    pb = [ XE, -0.25_R8 ]
+    le = lext(pa)
+    call face ( wall, 2, pa, pb )
+    call corner_casing ( fc, [ 2.0_R8, 0.0_R8 ], [ XE, 0.0_R8 ], [ XE - 2.4_R8, 1.8_R8 ] )
+    call started ( reg, wall, ok, fc=fc )
+    if ( ok ) ok = all( abs(far(reg, .false.) - [ pa(1) + le*0.6_R8, pa(2) + le*0.8_R8 ]) <= TOL_Q )
+    call check ( ok, 'the chain''s start ONBODY h from a corner of the casing: no direction toward the corner' )
+    call face ( wall, 2, pb, pa )
+    call corner_casing ( fc, [ XE + 2.4_R8, 1.8_R8 ], [ XE, 0.0_R8 ], [ -2.0_R8, 0.0_R8 ] )
+    call started ( reg, wall, ok, fc=fc )
+    if ( ok ) ok = all( abs(far(reg, .true.) - [ pa(1) - le*0.6_R8, pa(2) + le*0.8_R8 ]) <= TOL_Q )
+    call check ( ok, 'the chain''s end ONBODY h from a corner of the casing: no direction toward the corner' )
+    call Morph_Regression_Free ( reg )
+    call Morph_Regression_Free ( ref )
+  end subroutine obtuse_thresholds
+
+
+  !> Planes that the inert field refuses, through the start: the extension
+  !> does not read them.
+  subroutine plane_refusals ()
+    type(morph_regression_t)      :: reg
+    type(morph_wall2d_t)          :: wall
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)          :: st
+    type(morph_reg_params_t)      :: par
+    real(R8) :: pp(2,1), pn(2,1), p3(2,2), q3(3,1), q1(1,1)
+    integer(I4) :: i
+
+    call face ( wall, 5, [ 0.0_R8, 0.5_R8 ], [ -0.375_R8, 0.0_R8 ] )
+    pp(:,1) = [ 0.0_R8, 0.0_R8 ]
+    pn(:,1) = [ 0.0_R8, 0.0_R8 ]
+    p3 = 0.0_R8
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=pp, plane_n=pn )
+    call check ( st%code == MORPH_ERR_INPUT .and. .not. reg%ready .and. index(st%message, 'length zero') > 0, &
+                 'refused: a plane on the end with a normal of length zero' )
+    call Morph_Regression_Free ( reg )
+    pn(:,1) = [ 0.0_R8, 1.0_R8 ]
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=p3, plane_n=pn )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'not (2, n)') > 0, &
+                 'refused: two plane points and one normal' )
+    call Morph_Regression_Free ( reg )
+    p3(:,1) = [ 0.0_R8, 1.0_R8 ]
+    p3(:,2) = [ 0.0_R8, 1.0_R8 ]
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=pp, plane_n=p3 )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'not (2, n)') > 0, &
+                 'refused: one plane point and two normals' )
+    call Morph_Regression_Free ( reg )
+    q1 = 1.0_R8
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=q1, plane_n=q1 )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'not (2, n)') > 0, &
+                 'refused: plane points and normals of one coordinate' )
+    call Morph_Regression_Free ( reg )
+    q3 = 0.0_R8
+    q3(2,1) = 1.0_R8
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=q3, plane_n=q3 )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'not (2, n)') > 0, &
+                 'refused: plane points and normals of three coordinates' )
+    call Morph_Regression_Free ( reg )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=pp )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'go together') > 0, &
+                 'refused: plane points without normals' )
+    call Morph_Regression_Free ( reg )
+  end subroutine plane_refusals
+
+
+  !> A square of gas in the propellant, corners (-1/4, 0) and (1/4, 1/2):
+  !> one closed chain of 32 segments, counter-clockwise (the fluid on the
+  !> left).
+  subroutine square ( wall )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8)    :: c(2,5)
+    integer(I4) :: k, m, q
+    c = reshape([ -0.25_R8, 0.0_R8,  0.25_R8, 0.0_R8,  0.25_R8, 0.5_R8,  -0.25_R8, 0.5_R8,  -0.25_R8, 0.0_R8 ], [2,5])
+    allocate( wall%x(2,32), wall%seg(2,32), wall%kind(32), wall%mat(32) )
+    q = 0
+    do k = 1, 4
+      do m = 0, 7
+        q = q + 1
+        wall%x(:,q)   = c(:,k) + (c(:,k+1) - c(:,k))*(real(m, R8)/8.0_R8)
+        wall%seg(:,q) = [ q, mod(q, 32) + 1 ]
+      enddo
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+  end subroutine square
+
+
+  !> What the start keeps for the steps that follow (the module header): the
+  !> chains, the node -> wall vertex map, the end faces, the nodes' places,
+  !> the trees, the bodies with their flags, the held nodes; a start frees
+  !> the regression first; the refusals of the two flags.
+  subroutine kept ()
+    type(morph_regression_t)      :: reg
+    type(morph_wall2d_t)          :: wall, wrev
+    type(morph_ls_front_t)        :: fc
+    type(morph_exchange_serial_t) :: ex
+    type(morph_status_t)          :: st
+    type(morph_reg_params_t)      :: par
+    real(R8)    :: pp(2,1), pn(2,1), t, qx, qy, d2
+    logical     :: hv(11), ok
+    integer(I4) :: i, k, s
+
+    ! the notch of obtuse_planes: one open chain of 10 segments, 11 nodes; its plane a mirror, its apex held
+    call face ( wall, 5, [ 0.375_R8, 0.0_R8 ], [ 0.0_R8, 0.5_R8 ], [ -0.375_R8, 0.0_R8 ] )
+    pp(:,1) = [ 0.25_R8, 0.0_R8 ]
+    pn(:,1) = [ 0.0_R8, 3.0_R8 ]
+    par%M = 16.0_R8
+    hv = .false.
+    hv(6) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true. ], hold_vertex=hv )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'the notch with a mirror plane and its apex held: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%cfirst) == 2 .and. size(reg%cseg) == 10 .and. size(reg%cclosed) == 1
+      if ( ok ) ok = all( reg%cfirst == [ 1, 11 ] ) .and. all( reg%cseg == [ (k, k = 1, 10) ] ) .and. .not. reg%cclosed(1)
+      call check ( ok, 'kept: one open chain, the 10 segments in order' )
+      ok = size(reg%vmap) == 11 .and. all( shape(reg%x_ref) == [ 2, 11 ] )
+      if ( ok ) ok = all( reg%vmap == [ (k, k = 1, 11) ] ) .and. all( reg%x_ref == wall%x ) .and. all( reg%nodes%x == reg%x_ref )
+      call check ( ok, 'kept: node n on wall vertex n; x_ref the nodes'' places, bit for bit' )
+      ok = all( shape(reg%end_face) == [ 2, 1 ] )
+      if ( ok ) ok = all( reg%end_face(:,1) == [ 1, 10 ] )
+      call check ( ok, 'kept: the end faces, segments 1 and 10' )
+      ok = size(reg%hold) == 11
+      if ( ok ) ok = count( reg%hold ) == 1 .and. reg%hold(6)
+      call check ( ok, 'kept: the node of the held vertex, and no other' )
+      ok = all( shape(reg%plane_p) == [ 2, 1 ] ) .and. all( shape(reg%plane_n) == [ 2, 1 ] ) .and. size(reg%plane_mirror) == 1
+      if ( ok ) ok = all( reg%plane_p == pp ) .and. all( reg%plane_n == pn ) .and. reg%plane_mirror(1) .and. .not. reg%has_casing
+      call check ( ok, 'kept: the plane as given (its normal of length 3), a mirror; no casing' )
+      ok = reg%front0%ns == 10
+      if ( ok ) then
+        do k = 1, 10
+          ok = ok .and. all( reg%front0%x(:,reg%front0%seg(1,k)) == wall%x(:,wall%seg(1,k)) ) &
+                  .and. all( reg%front0%x(:,reg%front0%seg(2,k)) == wall%x(:,wall%seg(2,k)) )
+        enddo
+      endif
+      call check ( ok, 'kept: segment s of front0 is the wall''s segment s' )
+      ! beyond the right end the nearest point of front0 and of the wall front is the end itself, (3/8, 0)
+      call Morph_AABB_Nearest ( reg%tree0, reg%front0, 0.75_R8, 0.15625_R8, s, t, qx, qy, d2 )
+      ok = s == 1 .and. qx == 0.375_R8 .and. qy == 0.0_R8 .and. d2 == 0.1650390625_R8
+      call Morph_AABB_Nearest ( reg%treeW, reg%frontW, -0.75_R8, 0.15625_R8, s, t, qx, qy, d2 )
+      call check ( ok .and. s == 10 .and. qx == -0.375_R8 .and. qy == 0.0_R8 .and. d2 == 0.1650390625_R8, &
+                   'kept: the trees of front0 and of the wall front (the nearest point of (+-3/4, 5/32): the end)' )
+    endif
+
+    ! a second start on the started regression, no free between: the same wall, its vertices numbered and its
+    ! segments stored from the other end (vertex v the old 12 - v, segment j the old 11 - j); the old vertex 9 held
+    wrev = wall
+    wrev%x = wall%x(:, [ (12 - k, k = 1, 11) ])
+    do k = 1, 10
+      wrev%seg(:,k) = [ k + 1, k ]
+    enddo
+    hv = .false.
+    hv(3) = .true.
+    call Morph_Regression_Init ( reg, wrev, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, hold_vertex=hv )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'a second start with no free between: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%cseg) == 10 .and. size(reg%vmap) == 11 .and. all( shape(reg%x_ref) == [ 2, 11 ] )
+      if ( ok ) ok = all( reg%cseg == [ (11 - k, k = 1, 10) ] ) .and. all( reg%end_face(:,1) == [ 10, 1 ] )
+      call check ( ok, 'kept: segments stored from the other end, the chain from its open start; its end faces 10 and 1' )
+      if ( ok ) ok = all( reg%vmap == [ (12 - k, k = 1, 11) ] ) .and. all( reg%x_ref == wall%x )
+      call check ( ok, 'kept: vertices numbered from the other end, node n on vertex 12 - n, x_ref in chain order' )
+      ok = size(reg%hold) == 11 .and. size(reg%plane_mirror) == 1
+      if ( ok ) ok = count( reg%hold ) == 1 .and. reg%hold(9) .and. .not. reg%plane_mirror(1)
+      call check ( ok, 'kept: the held vertex 3 is node 9; without the mirror flags the plane inert' )
+    endif
+
+    ! a start refused on a started regression, then a start after the refused one, no free between
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, plane_p=pp )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready, 'a start refused on a started regression: not ready' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
+    ok = st%ok() .and. reg%ready
+    if ( ok ) ok = size(reg%plane_p,2) == 0 .and. size(reg%plane_n,2) == 0 .and. size(reg%plane_mirror) == 0 &
+                   .and. size(reg%hold) == 11 .and. .not. any( reg%hold )
+    call check ( ok, 'a start after a refused one with no free between: started, no plane kept, no node held' )
+
+    ! a closed chain inside a casing, a vertex held
+    call square ( wrev )
+    call line_casing ( fc )
+    call Morph_Regression_Init ( reg, wrev, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc, &
+                                 hold_vertex=[ (k == 1, k = 1, 32) ] )
+    ok = st%ok() .and. reg%ready
+    call check ( ok, 'a square of gas inside a casing, its first vertex held: started' )
+    if ( ok ) then
+      ok = reg%nch == 1 .and. size(reg%vmap) == 32 .and. size(reg%hold) == 32
+      if ( ok ) ok = reg%cclosed(1) .and. all( reg%end_face == 0 ) .and. all( reg%vmap == [ (k, k = 1, 32) ] ) &
+                     .and. count( reg%hold ) == 1 .and. reg%hold(1)
+      call check ( ok, 'kept: a closed chain, no end face, its first vertex held' )
+      ok = reg%has_casing .and. reg%casing%ns == 1 .and. size(reg%plane_mirror) == 0
+      if ( ok ) ok = all( reg%casing%x == fc%x ) .and. all( reg%casing%seg == fc%seg )
+      call check ( ok, 'kept: the casing as given, no plane' )
+    endif
+    call Morph_Regression_Free ( reg )
+    call check ( .not. reg%ready .and. reg%nch == 0 .and. .not. reg%has_casing .and. .not. allocated(reg%cseg) &
+                 .and. .not. allocated(reg%hold) .and. .not. allocated(reg%plane_p), 'freed: nothing kept' )
+
+    ! the refusals of the two flags
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_mirror=[ .true. ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, 'without planes') > 0, &
+                 'refused: mirror flags without planes' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .false. ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, '2 mirror flags for 1') > 0, &
+                 'refused: two mirror flags for one plane' )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                 hold_vertex=[ (.false., k = 1, 12) ] )
+    call check ( st%code == MORPH_ERR_SHAPE .and. .not. reg%ready .and. index(st%message, '12 hold_vertex flags for 11') > 0, &
+                 'refused: 12 hold flags for 11 wall vertices' )
+    hv = .false.
+    hv(1) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, hold_vertex=hv )
+    call check ( st%code == MORPH_ERR_INPUT .and. .not. reg%ready .and. index(st%message, 'open end of chain 1') > 0, &
+                 'refused: the vertex at the open start of a chain held' )
+    hv = .false.
+    hv(11) = .true.
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, hold_vertex=hv )
+    call check ( st%code == MORPH_ERR_INPUT .and. .not. reg%ready .and. index(st%message, 'open end of chain 1') > 0, &
+                 'refused: the vertex at the open end of a chain held' )
+    call Morph_Regression_Free ( reg )
+  end subroutine kept
+
+
   subroutine refusals ()
     type(morph_wall2d_t) :: w
     integer(I4) :: nv
@@ -779,6 +1346,14 @@ contains
         enddo
       endif
       call check ( ok, nm // ' two ends, (-5/16, 15/32) and (5/16, 15/32), on fixed surfaces 1 and 2, no plane' )
+      ok = size(mp(q)%block_vertex) == 33
+      if ( ok ) ok = count( mp(q)%block_vertex ) == 4
+      do v = 1, 33
+        if ( .not. ok ) exit
+        ok = mp(q)%block_vertex(v) .eqv. ( abs(w(q)%x(1,v)) == 0.3125_R8 .and. &
+                                           ( w(q)%x(2,v) == 0.15625_R8 .or. w(q)%x(2,v) == 0.46875_R8 ) )
+      enddo
+      call check ( ok, nm // ' the block vertices: the two ends and the two corners (+-5/16, 5/32), no other' )
       rate(20) = 0.0_R8
       call Morph_Regression_Wall_Build ( dom, ax, rate, 1.0e-9_R8, wz, mh, st )
       ok = st%ok()
@@ -789,15 +1364,19 @@ contains
     enddo
     call check ( same_wall(w(1), w(2)) .and. all( mp(1)%node0 == mp(2)%node0 ) .and. all( mp(1)%node1 == mp(2)%node1 ) &
                  .and. all( mp(1)%end_edge == mp(2)%end_edge ), 'wedge and slab: the same wall and map, bit for bit' )
+    call check ( all( mp(1)%block_vertex .eqv. mp(2)%block_vertex ), 'wedge and slab: the same block vertices' )
 
     call grain_path_58 ( path )
     call Morph_LS_Front_Init ( reshape([ 2.0_R8, 0.46875_R8, -2.0_R8, 0.46875_R8 ], [2,2]), reshape([ 1, 2 ], [2,1]), &
                                fc, st )
     par%M = 4.0_R8
     par%m_off = 6.0_R8*H
-    call Morph_Regression_Init ( reg, w(1), NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc )
+    call Morph_Regression_Init ( reg, w(1), NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, casing=fc, &
+                                 hold_vertex=mp(1)%block_vertex .and. mp(1)%end_edge == 0 )
     call check ( st%ok() .and. reg%ready, 'the start on the wedge''s wall' )
     if ( reg%ready ) then
+      call check ( count( reg%hold ) == 2 .and. all( reg%hold .eqv. reg%nodes%anchor ), &
+                   'its block vertices less the ends held: the nodes at the two corners, its anchors' )
       call check ( on_vertices(reg, path, .false., [ 9, 25 ]), &
                    'its nodes the grain''s path in chain order, bit for bit, anchors at its two corners' )
       call at ( reg, 0.0_R8, 0.0_R8, i, j, k )
@@ -857,6 +1436,15 @@ contains
     if ( ok ) ok = all( mh%plane_p(:,1) == [ 0.0_R8, 0.078125_R8 ] ) .and. &
                    all( mh%plane_n(:,1) == [ 0.0_R8, 1.0_R8 ] )
     call check ( ok, 'a wall on three faces of a block, its two ends on one plane: the plane once, at (0, 5/64), (0, 1)' )
+    ok = st%ok()
+    if ( ok ) ok = size(mh%block_vertex) == 9
+    if ( ok ) ok = count( mh%block_vertex ) == 4 .and. count( mh%block_vertex .and. mh%end_edge == 0 ) == 2
+    do v = 1, 9
+      if ( .not. ok ) exit
+      ok = mh%block_vertex(v) .eqv. ( ( wz%x(1,v) == 0.0_R8 .or. wz%x(1,v) == 0.15625_R8 ) .and. &
+                                      ( wz%x(2,v) == 0.078125_R8 .or. wz%x(2,v) == 0.15625_R8 ) )
+    enddo
+    call check ( ok, 'that block''s four corners its block vertices on the wall, the two on the plane the wall''s ends' )
     deallocate( rate )
     call dom%free ()
   end subroutine from_mesh

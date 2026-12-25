@@ -16,7 +16,8 @@
 !> off as in crest_corner.
 !>
 !> Writes crest.txt: h and t; the counts of the step (missing, capped,
-!> consumed, merged, passed, crossed, uncrossed); per node its place before
+!> consumed, merged, passed, crossed, uncrossed, lost, tips, walked,
+!> stopped); per node its place before
 !> the step, its place after stage 1 (5 steps of the public kernel
 !> Morph_LS_Nodes_Newton from its place, as stage 1 takes them where nothing
 !> is capped or missing; the two open ends stay), its place after the step
@@ -59,6 +60,7 @@ program wall_nodes_crest
   do j = 1, nodes%nn
     px = nodes%x(1,j)
     py = nodes%x(2,j)
+    miss = .false.
     if ( j > 1 .and. j < nodes%nn ) call Morph_LS_Nodes_Newton ( gath, px, py, 5, miss )
     if ( miss ) error stop 'a stencil not gathered'
     y(:,j) = [ px, py ]
@@ -68,8 +70,8 @@ program wall_nodes_crest
 
   open(newunit=u, file='crest.txt', status='replace', action='write')
   write(u,'(A,2(1X,ES24.16E3),1X,I0)') 'HT', H, T, ja
-  write(u,'(A,7(1X,I0))') 'COUNT', cnt%missing, cnt%capped, cnt%consumed, cnt%merged, cnt%passed, &
-                           cnt%crossed, cnt%uncrossed
+  write(u,'(A,11(1X,I0))') 'COUNT', cnt%missing, cnt%capped, cnt%consumed, cnt%merged, cnt%passed, &
+                           cnt%crossed, cnt%uncrossed, cnt%lost, cnt%tips, cnt%walked, cnt%stopped
   do j = 1, nodes%nn
     write(u,'(A,I0,6(1X,ES24.16E3),1X,L1)') 'NODE ', j, old%x(:,j), y(:,j), nodes%x(:,j), nodes%anchor(j)
   enddo
