@@ -65,7 +65,8 @@
 !> way to the start's field: phi = phi0 + Dn
 !> (Morph_LS_Startup_Field) with the D of the end of the sub-step on the
 !> segments of the initial front (segment s of front0 is wall segment s),
-!> their slopes (Morph_LS_Velocity_Slopes) and the materials of the wall;
+!> their slopes, limited (Morph_LS_Velocity_Slopes: a D that jumps from one
+!> segment to the next needs no flag), and the materials of the wall;
 !> then the fluid, Morph_LS_Checks_Fluid on the psi of step 1 and psi now.
 !> No step, no band (the start's band covers M h + t0), no
 !> reinitialisation: nreinit, nfall and e_last stay, and nfell adds the
@@ -419,7 +420,7 @@ contains
     subroutine start_field ()
       sfield%dval = d0 + disp*(real(k, R8)/real(n, R8))
       sfield%dg   = sfield%dval
-      call Morph_LS_Velocity_Slopes ( reg%front0, sfield%dval, sfield%dg, st )
+      call Morph_LS_Velocity_Slopes ( reg%front0, sfield%dval, sfield%dg, st, limited=.true. )
       if ( failed () ) return
       touched = .true.
       call Morph_LS_Startup_Field ( reg%grid, reg%front0, sfield%dval, sfield%dg, reg%face_mat, reg%cps, reg%cpt, &

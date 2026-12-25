@@ -36,6 +36,24 @@ segment is the segment's value, $u_s(t) + u_s(1-t) = 2\bar u_s$; the two segment
 | an open end; a vertex with two segments in and two out | the point kept |
 | a segment index of 0 and of $n_s + 1$, at $t$ = 0 and 1 | the point kept; the speed a NaN |
 
+**The limited slopes** (`limited`), on open fronts along $x$ written by hand, every number dyadic, so that every
+result is known to the bit:
+
+| Case | Expected |
+|---|---|
+| values linear along segments of unequal lengths, of either sign | the line's slope on every segment, the two last ones too |
+| values 1, 1, 5, 5 and 5, 5, 1, 1 with no break | every slope 0, with the bits of 0: nothing is smeared across the jump (without the limit the two middle segments slope) |
+| a maximum and a minimum, the larger difference before them or after | slope 0 there, and on the last segments beside them |
+| values 0, 1, 8 and 0, 7, 8 on segments of 1, 2 and 1, and their mirror images | the middle segment slopes by 1, or by $-1$: its line ends on the value of the nearer neighbour and stays within the two |
+| the last segment of a chain, at either end: the values of $x^2 + 8x + 8$ on three equal segments, and of $x^2 + 16x + 8$ on segments of 1, 1 and 5 | the slope of the parabola through the three values |
+| a jump beside the last segment; a parabola that turns before the end | slope 0 |
+| a slope that steepens toward the end | cut to twice the slope before it |
+| a last segment whose line would pass the value 0 at its outer end | cut so that it ends on 0 |
+| a last segment 16 times as long as the one before it | cut so that its inner end stops at the value of the segment before it; where the last segment's value is 0 the slope has the bits of 0, at either end |
+| values of two signs | the last segment's inner end stops at 0 |
+| a break vertex three segments from an end; two segments from it | the three keep their line; the two are flat, where without the limit they slope |
+| `limited` given as false | the slopes without the limit |
+
 **The extension.** A grid of 5 × 4 blocks of 8 nodes (40 × 32 nodes), $h = 1/32$, $\mathbf x_0 = (-1.25, -0.625)$,
 blocks 1, 5 and 20 inactive: 17 active blocks, 1088 nodes. The reference is an oracle that calls the public kernels
 at every node (`Morph_LS_Nearest_Brute`, `Morph_LS_Velocity_Vertex`, `Morph_LS_Velocity_At`); $V$ must have its
@@ -77,8 +95,8 @@ for the ellipse.
 ## Results
 
 Measured with gfortran 13.3.0 on x86_64: with the bounds checked (`-O0 -fcheck=all`), with `-O2 -ffp-contract=off`
-and with the release flags (`-O3 -march=native -flto`), each with OpenMP, the 104 checks pass at 1 and 8 threads
-with the same output, and the three builds pass the same checks; built without OpenMP, 96 pass and the simulated
+and with the release flags (`-O3 -march=native -flto`), each with OpenMP, the 119 checks pass at 1 and 8 threads
+with the same output, and the three builds pass the same checks; built without OpenMP, 111 pass and the simulated
 ranks are skipped. The program prints:
 
 | Front | Nodes against the oracle | Nodes moved by the vertex rule | Further check |
@@ -128,16 +146,17 @@ chord.
 ## Strength of the test
 
 A deliberate change of the code (a "mutant") shows whether the test can see it ([Surface Regression](index.md)).
-Each of the 104 checks fails under at least one of 195 deliberate changes of `Morph_LS_Velocity`: 86 of the slopes,
-the vertex rule, the speed at a point and the extension, and 109 of the speed from a wall and of the bounds.
+Each of the 119 checks fails under at least one of 241 deliberate changes of `Morph_LS_Velocity`: 86 of the slopes,
+the vertex rule, the speed at a point and the extension, 46 of the limited slopes, and 109 of the speed from a wall
+and of the bounds.
 
-| | Slopes, vertex rule, extension | Speed from a wall, bounds |
-|---|---:|---:|
-| Deliberate changes | 86 | 109 |
-| Caught by a failed check | 83 | 100 |
-| Caught by a crash | 1 | 2 |
-| A race, run 20 times | | 6 |
-| Not caught | 2 | 1 |
+| | Slopes, vertex rule, extension | Limited slopes | Speed from a wall, bounds |
+|---|---:|---:|---:|
+| Deliberate changes | 86 | 46 | 109 |
+| Caught by a failed check | 83 | 46 | 100 |
+| Caught by a crash | 1 | 0 | 2 |
+| A race, run 20 times | | | 6 |
+| Not caught | 2 | 0 | 1 |
 
 **The slopes, the vertex rule, the extension.** Among those caught by a failed check, $s$ and $t$ shared by the
 threads of the loop over the nodes (a race) is caught in 20 runs of 20 at 4 threads. The crash comes from the guard
@@ -146,16 +165,22 @@ the order of the operations, in the slope's denominator and in the speed's produ
 release build may fuse a multiply and an add, so the test compares the kernels with themselves. The cross-check
 against the emulation, built with `-ffp-contract=off`, fails on both.
 
+**The limited slopes.** The 46 changes are of the flag (ignored, always on, never on), of the cut with two
+neighbours (the test of the two signs, the factor 2, the least of the two differences, the length, the sign of the
+cut slope and the bits of a slope 0), of the breaks beside an end and of the third value there, of the parabola (its
+two arcs, its weight, its sign), and of the three cuts of an end segment with the sign and the bits of what they
+leave: each fails a check.
+
 **The speed from a wall, the bounds.** The 2 crashes: the return after the refusal of a wall whose arrays do not
 agree, removed (the arrays refused are then read); and the side that closes a closed chain not made (the arrays of
 the sides are then read where nothing was written). The 6 races share a variable among the threads of the search of
-the nearest side: in 2 rounds of 20 runs at 8 threads each is caught in 15 to 20 runs of a round: the nearest side's
-index (20, 20), the squared distance (18, 15), the least distance (20, 20), the middle's $x$ (20, 20), the foot's
-parameter (19, 18), the nearest side's parameter (20, 20); in 16 of those runs no check fails and only the bits that
-the program prints folded differ, which the comparison of its outputs at 1 and 8 threads reads. The change not
-caught removes the guard that keeps a closed chain without a side from being joined to itself: it writes outside an
-array and changes nothing else, so it passes at these flags; a build with the bounds checked stops there, as it
-stops the two that crash.
+the nearest side: in 4 rounds of 20 runs at 8 threads each is caught in 15 to 20 runs of a round: the nearest side's
+index (20, 20, 20, 20), the squared distance (18, 15, 15, 18), the least distance (20, 20, 20, 20), the middle's $x$
+(20, 20, 20, 20), the foot's parameter (19, 18, 15, 18), the nearest side's parameter (20, 20, 20, 20); in 32 of
+those runs no check fails and only the bits that the program prints folded differ, which the comparison of its
+outputs at 1 and 8 threads reads. The change not caught removes the guard that keeps a closed chain without a side
+from being joined to itself: it writes outside an array and changes nothing else, so it passes at these flags; a
+build with the bounds checked stops there, as it stops the two that crash.
 
 The cross-check with the code of the measurement, run on every change of the second list, catches 55 of the 103 that
 share nothing among threads. The others are of what its seven closed walls and its calls do not reach, among them
@@ -166,14 +191,16 @@ side and the choice between two sides equally near.
 
 On a straight front with dyadic data the slopes and the speed are exact, so the formulas are pinned without a
 tolerance. Breaks stop the slopes, and the vertex rule gives each side of a corner its own segment's speed, the
-lower index on the bisector, whichever segment is listed first. At every node of the band $V$ is the oracle's, built
-from the public kernels with the brute force, so the tree, the vertex rule, the bounds and the sign of $V$ are
-checked together, and the bits do not depend on the number of ranks. The speed from a wall is pinned to the bit on
-walls written by hand: the three limits of the slope, the flat sides, the bounds, the wrap of a closed chain and the
-walls with less than a side; and to the rounding against the code of the measurement that chose the rule. The
-limits: the order of the operations inside the kernels is pinned only by the emulations, which are not part of the
-repository, because a release build may fuse a multiply and an add; how well the rule follows a wall is measured in
-the Python emulation alone, on closed walls, and at wall sides of 4 cells on its round port no rule measured stays
-within one and a half times the error of the exact speed; the end sides of an open chain are flat, so the speed is
-of first order there (at a mirror plane that is what the mirrored wall would give: a side and its image carry the
-same value); and the search reads every side of the wall for every segment of the front.
+lower index on the bisector, whichever segment is listed first. The limited slopes are pinned to the bit on dyadic
+values, with two neighbours and at either end of a chain, in each of their cuts. At every node of the band $V$ is
+the oracle's, built from the public kernels with the brute force, so the tree, the vertex rule, the bounds and the
+sign of $V$ are checked together, and the bits do not depend on the number of ranks. The speed from a wall is pinned
+to the bit on walls written by hand: the three limits of the slope, the flat sides, the bounds, the wrap of a closed
+chain and the walls with less than a side; and to the rounding against the code of the measurement that chose the
+rule. The limits: the order of the operations inside the kernels is pinned only by the emulations, which are not
+part of the repository, because a release build may fuse a multiply and an add; how well the rule follows a wall is
+measured in the Python emulation alone, on closed walls, and at wall sides of 4 cells on its round port no rule
+measured stays within one and a half times the error of the exact speed; in the speed from a wall the end sides of
+an open chain are flat, so the speed is of first order there (at a mirror plane that is what the mirrored wall would
+give: a side and its image carry the same value); and the search reads every side of the wall for every segment of
+the front.

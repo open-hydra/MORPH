@@ -8,6 +8,16 @@
 !>   * A one-segment front and two separate segments: slope 0. Four segments
 !>     in a row with values 1, 1, 5, 5: across a break vertex nothing is
 !>     smeared (every slope 0), without it the middle two slope.
+!>   * The limited slopes, every number dyadic. Linear values on unequal
+!>     segments: the line's slope on all. Flat beside a jump and at an
+!>     extremum, whichever difference is the larger; elsewhere the line ends
+!>     on the value of the nearer neighbour, either side, either sign. The
+!>     segment that ends a chain, at either end: the slope of the parabola
+!>     through three values, on equal and unequal segments; flat beside a
+!>     jump and where the parabola turns; cut at twice the slope before it,
+!>     where its inner end would pass the neighbour's value, and where the
+!>     line would change sign, at the outer end or at the inner one; the bits
+!>     of 0 on a segment of value 0; flat where a break leaves two segments.
 !>   * The vertex rule at a right-angled corner with a break (speeds 1 and 3):
 !>     either side of the bisector, and on it the smaller index, with the
 !>     incoming segment first and with it second, from either segment; an
@@ -78,6 +88,7 @@ program test_morph_ls_velocity
 
   call linear_front ()
   call breaks_and_isolated ()
+  call slopes_limited ()
   call vertex_rule ()
   call extension ()
   call bounds ()
@@ -258,6 +269,130 @@ contains
     call check ( st%ok() .and. same1(g4(1), 0.0_R8) .and. same1(g4(2), 8.0_R8) .and. same1(g4(3), 8.0_R8) .and. &
                  same1(g4(4), 0.0_R8), 'the same without the break: slopes 0, 8, 8, 0' )
   end subroutine breaks_and_isolated
+
+
+  !> The slopes of an open front along x, segment lengths len and values v:
+  !> limited where lim is given (its value), no break but at vertex kb > 0.
+  function slopes_of ( len, v, kb, lim ) result ( g )
+    real(R8),          intent(in) :: len(:), v(:)
+    integer(I4),       intent(in) :: kb
+    logical, optional, intent(in) :: lim
+    real(R8) :: g(size(v)), x(2,size(v)+1)
+    logical  :: brk(size(v)+1)
+    type(morph_ls_front_t) :: f
+    type(morph_status_t)   :: st
+    integer(I4) :: k
+    x = 0.0_R8
+    do k = 1, size(v)
+      x(1,k+1) = x(1,k) + len(k)
+    enddo
+    brk = [ (k == kb, k = 1, size(brk)) ]
+    call make_front ( x, chain(size(v) + 1, .false.), f, brk )
+    g = -7.0_R8
+    call Morph_LS_Velocity_Slopes ( f, v, g, st, limited=lim )
+    if ( .not. st%ok() ) g = -7.0_R8
+  end function slopes_of
+
+
+  !> The bits of a and b.
+  logical function bits ( a, b )
+    real(R8), intent(in) :: a(:), b(:)
+    integer(I4) :: k
+    bits = size(a) == size(b)
+    if ( bits ) bits = all( [ (same1(a(k), b(k)), k = 1, size(a)) ] )
+  end function bits
+
+
+  !> The middle one of three.
+  real(R8) function mid_of ( g )
+    real(R8), intent(in) :: g(3)
+    mid_of = g(2)
+  end function mid_of
+
+
+  !> The first and the last.
+  function ends_of ( g ) result ( e )
+    real(R8), intent(in) :: g(:)
+    real(R8) :: e(2)
+    e = [ g(1), g(size(g)) ]
+  end function ends_of
+
+
+  !> Segments of 1, 2 and 1 with the values v: the middle one slopes by s, its
+  !> line has a neighbour's value at one end and does not leave the two.
+  logical function inner_line ( v, s )
+    real(R8), intent(in) :: v(3), s
+    real(R8) :: g(3), e(2)
+    g = slopes_of ( [ 1.0_R8, 2.0_R8, 1.0_R8 ], v, 0, .true. )
+    e = [ v(2) - g(2), v(2) + g(2) ]
+    inner_line = same1( g(2), s ) .and. ( e(1) == v(1) .or. e(2) == v(3) ) .and. &
+                 minval(e) >= min( v(1), v(3) ) .and. maxval(e) <= max( v(1), v(3) )
+  end function inner_line
+
+
+  !> The limited slopes, every number dyadic; x^2 + 8 x + 8 at the middles
+  !> of three segments of 1 in P3, its slope 2 x + 8; x^2 + 16 x + 8 at the
+  !> middles of segments of 1, 1 and 5 in Q3, its slope 2 x + 16.
+  subroutine slopes_limited ()
+    real(R8), parameter :: B  = 0.5_R8, Z = 0.0_R8, O = 1.0_R8
+    real(R8), parameter :: LU(5) = [ 0.25_R8, 0.5_R8, 0.25_R8, 1.0_R8, 0.5_R8 ]
+    real(R8), parameter :: VL(5) = 1.0_R8 + B*[ 0.125_R8, 0.5_R8, 0.875_R8, 1.5_R8, 2.25_R8 ]
+    real(R8), parameter :: L3(3) = [ 1.0_R8, 1.0_R8, 1.0_R8 ], LV(3) = [ 1.0_R8, 2.0_R8, 1.0_R8 ]
+    real(R8), parameter :: LP(3) = [ 1.0_R8, 1.0_R8, 5.0_R8 ], LQ(3) = [ 5.0_R8, 1.0_R8, 1.0_R8 ]
+    real(R8), parameter :: P3(3) = [ 12.25_R8, 22.25_R8, 34.25_R8 ], Q3(3) = [ 16.25_R8, 34.25_R8, 100.25_R8 ]
+    real(R8), parameter :: LW(3) = [ 1.0_R8, 1.0_R8, 16.0_R8 ], LE(3) = [ 1.0_R8, 1.0_R8, 8.0_R8 ]
+    real(R8) :: e(2), r(2)
+
+    call check ( bits( slopes_of(LU, VL, 0, .true.), [ B, B, B, B, B ] ) .and. &
+                 bits( slopes_of(LU, -VL, 0, .true.), -[ B, B, B, B, B ] ), &
+                 'limited slopes, linear values on unequal segments: the line''s slope on all, the ends too, either sign' )
+    call check ( bits( slopes_of([ L3, O ], [ 1.0_R8, 1.0_R8, 5.0_R8, 5.0_R8 ], 0, .true.), [ Z, Z, Z, Z ] ) .and. &
+                 bits( slopes_of([ L3, O ], [ 5.0_R8, 5.0_R8, 1.0_R8, 1.0_R8 ], 0, .true.), [ Z, Z, Z, Z ] ), &
+                 'limited slopes: a jump, up or down, flat on both sides' )
+    call check ( bits( slopes_of(L3, [ 1.0_R8, 3.0_R8, 2.0_R8 ], 0, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 3.0_R8, 1.0_R8, 2.0_R8 ], 0, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 2.0_R8, 3.0_R8, 1.0_R8 ], 0, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 2.0_R8, 1.0_R8, 3.0_R8 ], 0, .true.), [ Z, Z, Z ] ), &
+                 'limited slopes: a maximum and a minimum flat, the larger difference before them or after, and the ends ' // &
+                 'beside them' )
+    call check ( inner_line( [ 0.0_R8, 1.0_R8, 8.0_R8 ], 1.0_R8 ) .and. inner_line( [ 8.0_R8, 7.0_R8, 0.0_R8 ], -1.0_R8 ), &
+                 'limited slopes: the line starts on the value of the segment before where that is nearer, either sign' )
+    call check ( inner_line( [ 0.0_R8, 7.0_R8, 8.0_R8 ], 1.0_R8 ) .and. inner_line( [ 8.0_R8, 1.0_R8, 0.0_R8 ], -1.0_R8 ), &
+                 'limited slopes: the line ends on the value of the segment after where that is nearer, either sign' )
+    call check ( bits( ends_of( slopes_of(L3, P3, 0, .true.) ), [ 9.0_R8, 13.0_R8 ] ) .and. &
+                 bits( ends_of( slopes_of(L3, P3(3:1:-1), 0, .true.) ), -[ 13.0_R8, 9.0_R8 ] ), &
+                 'limited slopes, the ends: the slope of the parabola through the three values, either end, either sign' )
+    call check ( bits( ends_of( slopes_of(LP, Q3, 0, .true.) ), [ 17.0_R8, 25.0_R8 ] ) .and. &
+                 bits( ends_of( slopes_of(LQ, Q3(3:1:-1), 0, .true.) ), -[ 25.0_R8, 17.0_R8 ] ), &
+                 'limited slopes, the ends of unequal segments: the parabola''s slope' )
+    call check ( bits( slopes_of(L3, [ 1.0_R8, 1.0_R8, 5.0_R8 ], 0, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 5.0_R8, 1.0_R8, 1.0_R8 ], 0, .true.), [ Z, Z, Z ] ), &
+                 'limited slopes: a jump beside the last segment, flat, either end' )
+    call check ( bits( ends_of( slopes_of(L3, [ 1.0_R8, 2.0_R8, 9.0_R8 ], 0, .true.) ), [ Z, 2.0_R8 ] ) .and. &
+                 bits( ends_of( slopes_of(L3, [ 9.0_R8, 2.0_R8, 1.0_R8 ], 0, .true.) ), [ -2.0_R8, Z ] ), &
+                 'limited slopes, the ends: at most twice the slope before them; 0 where the parabola turns' )
+    call check ( bits( ends_of( slopes_of(L3, [ 5.0_R8, 3.0_R8, 0.5_R8 ], 0, .true.) ), [ -1.75_R8, -1.0_R8 ] ) .and. &
+                 bits( ends_of( slopes_of(LP, [ 5.0_R8, 3.625_R8, 0.625_R8 ], 0, .true.) ), [ -1.46875_R8, -0.25_R8 ] ), &
+                 'limited slopes, the ends: the line does not pass the value 0' )
+    call check ( bits( ends_of( slopes_of(LW, [ 0.0_R8, 1.0_R8, 13.75_R8 ], 0, .true.) ), [ Z, 1.59375_R8 ] ) .and. &
+                 bits( ends_of( slopes_of(LW(3:1:-1), [ 13.75_R8, 1.0_R8, 0.0_R8 ], 0, .true.) ), [ -1.59375_R8, Z ] ), &
+                 'limited slopes, the ends: the inner end of the line on a long last segment stops at the value before it; ' // &
+                 'a last segment of value 0 has the bits of 0; either end' )
+    e = ends_of( slopes_of(LE, [ -5.0_R8, -4.0_R8, 2.0_R8 ], 0, .true.) )
+    r = ends_of( slopes_of(LE(3:1:-1), [ 2.0_R8, -4.0_R8, -5.0_R8 ], 0, .true.) )
+    call check ( same1( e(2), B ) .and. same1( r(1), -B ), &
+                 'limited slopes, the ends: between values of two signs the line''s inner end stops at 0, either end' )
+    call check ( bits( slopes_of([ L3, O ], [ 9.0_R8, 1.0_R8, 2.0_R8, 3.0_R8 ], 2, .true.), [ Z, O, O, O ] ) .and. &
+                 bits( slopes_of([ L3, O ], [ 1.0_R8, 2.0_R8, 3.0_R8, 9.0_R8 ], 4, .true.), [ O, O, O, Z ] ), &
+                 'limited slopes: a break vertex ends the chain, three segments on its one side keep the line' )
+    call check ( bits( slopes_of(L3, [ 1.0_R8, 2.0_R8, 3.0_R8 ], 2, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 1.0_R8, 2.0_R8, 3.0_R8 ], 3, .true.), [ Z, Z, Z ] ) .and. &
+                 bits( slopes_of(L3, [ 1.0_R8, 2.0_R8, 3.0_R8 ], 2), [ Z, O, O ] ), &
+                 'limited slopes: two segments between a break and an end are flat (without the limit they slope)' )
+    call check ( bits( slopes_of(LV, [ 0.0_R8, 1.0_R8, 8.0_R8 ], 0, .false.), slopes_of(LV, [ 0.0_R8, 1.0_R8, 8.0_R8 ], 0) ) &
+                 .and. .not. same1( mid_of( slopes_of(LV, [ 0.0_R8, 1.0_R8, 8.0_R8 ], 0) ), O ), &
+                 'limited given as false: the slopes without the limit' )
+  end subroutine slopes_limited
 
 
   subroutine vertex_rule ()

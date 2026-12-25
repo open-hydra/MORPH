@@ -48,6 +48,27 @@
 !> Every segment is computed on its own, so the bits do not depend on the
 !> number of threads.
 !>
+!> THE LIMITED SLOPES (limited = .true.), for values that may jump from one
+!> segment to the next without a break vertex between them; a value is
+!> taken at its segment's middle. With both neighbours, dl = val(s) -
+!> val(prev) and dr = val(next) - val(s): the slope of THE SPEED ON THE
+!> FRONT, 0 where dl and dr have not the same sign (an extremum, a segment
+!> beside a jump), else at most 2 min(|dl|, |dr|)/L(s) in size: the line on
+!> the segment does not leave the values of its two neighbours. THE END
+!> SIDES, with one neighbour j: one difference cannot tell a slope from a
+!> jump. With m the other neighbour of j (not across a break vertex), d1
+!> and d2 the arcs between the middles of s and j and of j and m,
+!>   q1 = (val(s) - val(j))/d1,  q2 = (val(j) - val(m))/d2,
+!>   q  = q1 + (q1 - q2) (d1/(d1 + d2)),
+!> the slope at the middle of s, toward the end, of the parabola through the
+!> three values: 0 where there is no m or q1, q2 and q have not the same
+!> sign (a jump after a flat stretch, a parabola that turns), and at most
+!> 2 min(|q2|, |val(s) - val(j)|/L(s), |val(s)|/L(s)) in size: no more than
+!> twice the slope before it (a jump after a slope is cut to that), the
+!> line's inner end between val(j) and val(s), and no value of the line of
+!> the other sign than val(s) (but for the rounding). Toward the end the
+!> line leaves val(s) by |val(s) - val(j)| at most.
+!>
 !> THE VERTEX RULE (Morph_LS_Velocity_Vertex). A nearest point at a vertex v
 !> where the segment si comes in and so goes out (t = 1 on si with a next, or
 !> t = 0 on so with a prev) goes to the side of the bisector:
@@ -104,16 +125,18 @@ contains
 
 
   !> The slopes g(ns) of the values val(ns) of the front's segments (THE SPEED
-  !> ON THE FRONT). Refused, g untouched: val or g not as long as the front
-  !> (MORPH_ERR_SHAPE), a value that is not finite (MORPH_ERR_INPUT). An empty
-  !> front has nothing to do.
-  subroutine Morph_LS_Velocity_Slopes ( front, val, g, status )
+  !> ON THE FRONT), with limited present and true THE LIMITED SLOPES. Refused,
+  !> g untouched: val or g not as long as the front (MORPH_ERR_SHAPE), a value
+  !> that is not finite (MORPH_ERR_INPUT). An empty front has nothing to do.
+  subroutine Morph_LS_Velocity_Slopes ( front, val, g, status, limited )
     type(morph_ls_front_t), intent(in)    :: front
     real(R8),               intent(in)    :: val(:)
     real(R8),               intent(inout) :: g(:)
     type(morph_status_t),   intent(out)   :: status
-    integer(I4) :: s, p, n
-    logical     :: hp, hn
+    logical, optional,      intent(in)    :: limited
+    integer(I4) :: s, p, n, m
+    logical     :: hp, hn, lim
+    real(R8)    :: gm
     character(len=MORPH_MSGLEN) :: msg
 
     call status%clear()
@@ -127,6 +150,8 @@ contains
       call status%fail ( MORPH_ERR_INPUT, 'level-set speed slopes: a value that is not finite' )
       return
     endif
+    lim = .false.
+    if ( present(limited) ) lim = limited
     do s = 1, front%ns
       p  = front%prev(s)
       n  = front%next(s)
@@ -143,8 +168,53 @@ contains
       else
         g(s) = 0.0_R8
       endif
+      if ( .not. lim ) cycle
+      if ( hp .and. hn ) then
+        gm = 0.0_R8
+        if ( same_sign ( val(s) - val(p), val(n) - val(s) ) ) &
+          gm = 2.0_R8*(min( abs(val(s) - val(p)), abs(val(n) - val(s)) )/front%slen(s))
+        if ( abs(g(s)) > gm ) g(s) = sign( gm, g(s) )
+        if ( gm == 0.0_R8 ) g(s) = 0.0_R8
+      else if ( hp ) then
+        m = front%prev(p)
+        if ( front%brk(front%seg(1,p)) ) m = 0
+        g(s) = end_slope ( val, front%slen, s, p, m )
+      else if ( hn ) then
+        m = front%next(n)
+        if ( front%brk(front%seg(2,n)) ) m = 0
+        g(s) = 0.0_R8 - end_slope ( val, front%slen, s, n, m )
+      endif
     enddo
   end subroutine Morph_LS_Velocity_Slopes
+
+
+  !> a and b are both > 0 or both < 0.
+  pure logical function same_sign ( a, b )
+    real(R8), intent(in) :: a, b
+    same_sign = ( a > 0.0_R8 .and. b > 0.0_R8 ) .or. ( a < 0.0_R8 .and. b < 0.0_R8 )
+  end function same_sign
+
+
+  !> The slope, toward the end, of side k that ends a chain (THE END SIDES):
+  !> j its one neighbour, m the other neighbour of j, 0 for none.
+  pure real(R8) function end_slope ( V, len, k, j, m ) result ( q )
+    real(R8),    intent(in) :: V(:), len(:)
+    integer(I4), intent(in) :: k, j, m
+    real(R8) :: d1, d2, q1, q2, qm
+
+    q = 0.0_R8
+    if ( m == 0 ) return
+    d1 = 0.5_R8*len(j) + 0.5_R8*len(k)
+    d2 = 0.5_R8*len(m) + 0.5_R8*len(j)
+    q1 = (V(k) - V(j))/d1
+    q2 = (V(j) - V(m))/d2
+    if ( .not. same_sign ( q1, q2 ) ) return
+    q  = q1 + (q1 - q2)*(d1/(d1 + d2))
+    if ( .not. same_sign ( q, q1 ) ) q = 0.0_R8
+    qm = 2.0_R8*min( abs(q2), abs(V(k) - V(j))/len(k), abs(V(k))/len(k) )
+    if ( abs(q) > qm ) q = sign( qm, q )
+    if ( qm == 0.0_R8 ) q = 0.0_R8
+  end function end_slope
 
 
   !> The vertex rule (module header) at the nearest point, segment s and

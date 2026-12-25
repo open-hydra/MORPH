@@ -178,7 +178,8 @@ contains
   !> spacing h, first node x0, owner(b) the rank of block b; casing and
   !> planes as Morph_LS_Inert_Field; plane_mirror(n) true at the planes that
   !> are symmetry planes, hold_vertex(nv) true at the wall vertices an
-  !> anchor stays on. A collective.
+  !> anchor stays on. A collective. No argument may be a part of reg (its
+  !> casing, its planes): reg is freed on entry, before they are read.
   subroutine Morph_Regression_Init ( reg, wall, nbn, nblk, h, x0, owner, par, material_at, exch, status, &
                                      casing, plane_p, plane_n, plane_mirror, hold_vertex )
     type(morph_regression_t),       intent(inout)        :: reg

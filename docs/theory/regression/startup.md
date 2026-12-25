@@ -85,7 +85,8 @@ displacement is extrapolated along the front from the nearest segment of its own
 - the initial burning front (`morph_ls_front_t`) and, per segment $s$ of length $\ell_s$, the accumulated
   displacement $\bar D_s$ (`dval`), its material (`smat`) and its slope $g_s$ along the arc (`dg`), from
   `Morph_LS_Velocity_Slopes` on $\bar D$ ([Speed in the Band](velocity.md)). No slope is taken across a break
-  vertex, so none across an interface between materials;
+  vertex, so none across an interface between materials; the sub-steps ask for the limited slopes, so a $\bar D$
+  that jumps from one segment to the next within a material needs no break;
 - per node: its nearest point on that front, the segment $s$ (`cps`) and the parameter $t \in [0, 1]$ along it
   (`cpt`), as `Morph_AABB_Nearest` and the vertex rule `Morph_LS_Velocity_Vertex` give them; its material $m$
   (`nmat`), 0 for a node outside every material (the fluid side, beyond the casing); and $\phi_0$.

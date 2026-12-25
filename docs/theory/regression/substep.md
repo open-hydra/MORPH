@@ -89,8 +89,10 @@ $\max_s D_s$, is within $t_0$ (equal to it included). In it steps 2 to 7 give wa
 ([Inert Bodies and Start-Up](startup.md)):
 
 - $\phi = \phi_0 + D_n$ at every node (`Morph_LS_Startup_Field`), with the $D$ of the end of the sub-step on the
-  segments of the initial front (segment $s$ of `front0` is wall segment $s$), their slopes
-  (`Morph_LS_Velocity_Slopes`) and the materials of the wall. A rank that refuses the field is taken by all;
+  segments of the initial front (segment $s$ of `front0` is wall segment $s$), their limited slopes
+  (`Morph_LS_Velocity_Slopes`, [Speed in the Band](velocity.md): a $D$ that jumps from one side to the next, a side
+  that does not burn beside one that does, needs no break) and the materials of the wall. A rank that refuses the
+  field is taken by all;
 - the fluid: `Morph_LS_Checks_Fluid` on the $\psi$ of step 1 and $\psi$ now;
 - no step, no band and no reinitialisation: the band of the start covers $M h + t_0$ from the initial front.
   `nreinit`, `nfall` and `e_last` stay as they are, and `nfell` adds the fallbacks of the field.

@@ -75,6 +75,10 @@
 !>     Morph_LS_Checks_Swept), within 2e-14. Printed: the largest offset
 !>     of a node from its line in the start, and after the call that
 !>     follows it.
+!>   * The port in a start of 2 h, half its sides at 0.5 h a call and half
+!>     still, one material, so nothing marks the two jumps: after each of the
+!>     four calls phi has grown at every node by no less than 0 and by no more
+!>     than the largest displacement, within 1e-15, and both are met.
 !>   * The start at an obtuse end: the strip's wall with its right end on
 !>     an inert plane that leans away from it (unit normal (-4/5, -3/5):
 !>     the propellant's wedge there is 126.87 degrees), t0 = 2 h, 0.5 h a
@@ -392,6 +396,7 @@ program test_morph_regression_advance
   call corner ()
   call start_stroke ()
   call start_tilt ()
+  call start_jump ()
   call start_obtuse ()
   call start_gon ()
   call start_island ()
@@ -737,6 +742,51 @@ contains
           e/H, '; after the call that follows: ', e5/H
     call Morph_Regression_Free ( reg )
   end subroutine start_tilt
+
+
+  !> The start on a port with half its sides still, the jump not marked: phi
+  !> grows within the sides' displacements.
+  subroutine start_jump ()
+    type(morph_regression_t) :: reg
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
+    real(R8)    :: d(64), frac, lo, hi, top
+    integer(I4) :: c, i, sl
+    logical     :: ok, okb, okm
+
+    call port_wall ( wall, 0.0_R8, 0.2_R8, 0.2_R8, 64 )
+    par    = params()
+    par%t0 = 2.0_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st )
+    ok  = st%ok() .and. reg%ready
+    okb = .true.
+    okm = .true.
+    d        = 0.5_R8*H
+    d(33:64) = 0.0_R8
+    do c = 1, 4
+      if ( .not. ok ) exit
+      call Morph_Regression_Advance ( reg, d, ex, ev, frac, st, material_at=mat_at )
+      ok = st%ok() .and. frac == 1.0_R8 .and. ev%n == 0 .and. allocated(reg%phi0)
+      if ( .not. ok ) exit
+      lo  =  huge(1.0_R8)
+      hi  = -huge(1.0_R8)
+      top = real(c, R8)*0.5_R8*H
+      do sl = 1, size(reg%grid%blk)
+        lo = min( lo, minval(reg%phi(:,:,sl) - reg%phi0(:,:,sl)) )
+        hi = max( hi, maxval(reg%phi(:,:,sl) - reg%phi0(:,:,sl)) )
+      enddo
+      okb = okb .and. lo >= -TOL_GON .and. hi <= top + TOL_GON
+      okm = okm .and. lo <= TOL_GON .and. hi >= top - TOL_GON
+    enddo
+    call check ( ok, 'the port in a start of 2 h, half its sides at 0.5 h a call and half still, one material: four ' // &
+                 'calls, each OK, fraction 1, no event, the start''s fields there' )
+    call check ( ok .and. okb, 'the port with half its sides still, in the start: at every node phi has grown by no less ' // &
+                 'than the least displacement of a side (0: no propellant comes back), no more than the largest, within 1e-15' )
+    call check ( ok .and. okm, 'the port with half its sides still, in the start: both are met' )
+    call Morph_Regression_Free ( reg )
+  end subroutine start_jump
 
 
   !> The start at an obtuse end: the front turns round the wall's end on an
@@ -1286,7 +1336,7 @@ contains
       if ( instart ) then
         o%fld%dval = d0 + d*(real(k, R8)/real(n, R8))
         o%fld%dg   = o%fld%dval
-        call Morph_LS_Velocity_Slopes ( o%fld%f0, o%fld%dval, o%fld%dg, st )
+        call Morph_LS_Velocity_Slopes ( o%fld%f0, o%fld%dval, o%fld%dg, st, limited=.true. )
         if ( .not. st%ok() ) return
         call Morph_LS_Startup_Field ( o%grid, o%fld%f0, o%fld%dval, o%fld%dg, o%fld%smat, o%cps, o%cpt, o%nmat, o%phi0, &
                                       o%phi, nfl, st )

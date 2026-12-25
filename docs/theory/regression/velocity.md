@@ -41,6 +41,43 @@ held constant would jump at every vertex; with the slope, a speed that varies li
 reproduced. For a segment index outside $1 .. n_s$ (an empty front gives 0) the speed is a NaN, which shows
 wherever it is used.
 
+## The limited slopes
+
+The slopes above take the values for smooth along the arc. For values that may jump from one segment to the next
+where no break vertex marks it (the displacement of the start, [Regression Sub-Steps](substep.md)),
+`Morph_LS_Velocity_Slopes` gives *limited* slopes when asked (`limited`). A value is taken at its segment's middle.
+With both neighbours, $d_l = \bar u_s - \bar u_p$ and $d_r = \bar u_n - \bar u_s$, the slope of the table is cut:
+
+$$
+g_s = 0 \ \text{ where } d_l \text{ and } d_r \text{ have not the same sign}, \qquad
+|g_s| \le \frac{2 \min(|d_l|, |d_r|)}{L_s} \ \text{ elsewhere} .
+$$
+
+The segment's line then stays between its two neighbours' values: it is flat at an extremum and beside a jump, and
+unchanged where the values are linear.
+
+A segment that ends a chain has one neighbour $j$, and one difference cannot tell a slope from a jump. With $m$ the
+other neighbour of $j$ (not across a break vertex), and $d_1$, $d_2$ the arcs between the middles of $s$ and $j$ and
+of $j$ and $m$,
+
+$$
+q_1 = \frac{\bar u_s - \bar u_j}{d_1}, \qquad q_2 = \frac{\bar u_j - \bar u_m}{d_2}, \qquad
+q = q_1 + (q_1 - q_2)\,\frac{d_1}{d_1 + d_2} ,
+$$
+
+where $q$ is the slope at the middle of $s$, toward the end, of the parabola through the three values. The slope is 0
+where there is no $m$ or where $q_1$, $q_2$ and $q$ have not the same sign (a jump after a flat stretch, a parabola
+that turns before the end); elsewhere it is $q$ cut to
+
+$$
+|q| \le 2 \min\Bigl( |q_2|,\ \frac{|\bar u_s - \bar u_j|}{L_s},\ \frac{|\bar u_s|}{L_s} \Bigr) .
+$$
+
+The three cuts keep it within twice the slope before it (a jump after a slope is cut to that), keep the line's inner
+end between $\bar u_j$ and $\bar u_s$, and keep every value of the line from the other sign than $\bar u_s$. Toward
+the end the line leaves $\bar u_s$ by $|\bar u_s - \bar u_j|$ at most. Linear values that do not change sign on the
+last segment keep their slope there too.
+
 ## The speed from a wall
 
 Once the front has left the wall's first place, the speed is still asked per side of the wall, not per segment of
@@ -181,7 +218,7 @@ The slopes of an empty front, and the speed from a wall on an empty front, have 
 
 | Routine | What it does |
 |---|---|
-| `Morph_LS_Velocity_Slopes` | the slope of each segment from its neighbours' values |
+| `Morph_LS_Velocity_Slopes` | the slope of each segment from its neighbours' values; limited when `limited` is given true |
 | `Morph_LS_Velocity_Wall` | the value, the slope and the bounds of each segment from the sides of a wall |
 | `Morph_LS_Velocity_At` | the speed at the point of parameter $t$ on segment $s$, within its bounds where given |
 | `Morph_LS_Velocity_Vertex` | the vertex rule: the nearest point moved to the segment on the node's side |
