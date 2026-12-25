@@ -1,13 +1,14 @@
 # Geometry and GCL
 
-Four unit programs test the geometry kernels and the update of a block without a solver and without the driver: the
+Five unit programs test the geometry kernels and the update of a block without a solver and without the driver: the
 three MORPH came with from FUSS, the GCL identity of a single cell under arbitrary motion (`test_morph_gcl`), the same
 identity over the whole per-step path of a block (`test_morph_block`) and the line law of a receding face
-(`test_morph_nodeshift`), and `test_morph_orient`, the orientation of a block and the volume of a cell. Each runs at
-1 and 8 threads, and the two outputs must be the same bytes.
+(`test_morph_nodeshift`), `test_morph_orient`, the orientation of a block and the volume of a cell, and
+`test_morph_handed_pair`, two blocks of opposite handedness that share a face. Each runs at 1 and 8 threads, and the
+two outputs must be the same bytes.
 
 ```bash
-ctest --test-dir build -R 'test_morph_(gcl|block|nodeshift|orient)'
+ctest --test-dir build -R 'test_morph_(gcl|block|nodeshift|orient|handed_pair)'
 ```
 
 The outputs quoted below come from the run of the suite made for these pages (gfortran 13.3 on x86_64,
@@ -64,6 +65,45 @@ on over hundreds of steps of non-uniform motion that follows no grid direction.
 
 Every volume, swept volume, area, normal, residual and ratio a check compares is first tested finite by its bits, in
 a check of its own: a comparison with a NaN is false, and a maximum over residuals drops one.
+
+## `test_morph_handed_pair`: two blocks of opposite handedness that share a face
+
+Block 1 (3 × 2 × 2 cells) and block 2 (2 × 2 × 2) share an $i$-face, in three numberings of block 2: as block 1 (A);
+numbered backwards along $i$ (B), so that its $i$-high face is the shared one; numbered backwards along $j$ (C), so
+that the connection's orientation map reverses the shared face's first axis. Block 2 of B and C is left-handed. A
+wall on the $k$-low face of both blocks recedes by the line law, with a displacement that varies over the wall, then
+the mesh is translated. Each node's position and each wall node's displacement is computed once and copied into both
+blocks, so the two copies of a shared node start with the same bits. Two meshes: a Cartesian mesh on multiples of
+$3 \cdot 2^{-12}$, where every operation of the volume and swept-volume expressions is exact, and the warped mesh of
+`test_morph_run`.
+
+| Check | Result |
+|-------|--------|
+| The sign of each block | block 2 of B and C $-1$, every other block $+1$ |
+| The surface built across the shared face in each numbering: wall nodes, faces and boundary edges | built in A, B and C: 18, 10 and 14 |
+| Every wall face turned with its normal into its block | every numbering, the left-handed block's faces too |
+| After each step: every node of B and C against the node of A it renumbers; the two copies of each node of the shared face; `Morph_Surface_Scatter` | bit for bit; the same bits; no node changed |
+| Cartesian mesh: the volumes of B and C against A's, at the start and after each step; after each step, the swept volumes and the GCL residual | bit for bit; equal by value (an exact zero takes the sign of its block: $-0$ in the right-handed one, $+0$ in the left-handed ones, on the faces the receding step does not move); exactly 0 in every cell |
+| Warped mesh: the volumes of B and C against A's, within 64 u of $\lvert V\rvert$ ($u = 2^{-53}$), a tolerance borrowed, not derived: twice the 32 u that `test_morph_orient` takes from FUSS's cell-volume check | largest 3.945 u |
+| Warped mesh: each numbering's $\lvert(V^{n+1} - V^n) - \sum_f \Delta V_f\rvert$, within 8 ulp of $\lvert V\rvert$, a tolerance borrowed, not derived: the tolerance of `test_morph_orient`'s last check, which measures 2.10 ulp there | largest 2.750 ulp |
+| Warped mesh: the swept volume of one face, B and C against A, in u of its cell's volume | largest 1.849 u, printed with no tolerance |
+| Cartesian mesh, A: block 2's copy of a shared wall node set one unit in the last place above block 1's in $z$, then both steps | still exactly one unit apart in $z$ after each step, the same bits in $x$ and $y$: the set-up, the surface build and the two laws neither reconcile the copies nor change their gap (`Morph_Surface_Scatter`, which reconciles them, is not called); a record of what the library does today, not a requirement |
+
+What is specific to the handedness is the sign, the orientation map (numbering C), the wall's counts and faces, and
+the volume and swept-volume lines. The node and copy lines are a regression of the indexing, not of a renumbering: the
+line law moves along $k$, which no numbering reverses, and a law that read the next line's displacement would split the
+copies in numbering A too. At the start every cell of the Cartesian mesh has the same volume, so that line cannot see a
+wrong cell map; after the receding step the volumes differ from cell to cell.
+
+Every node, volume, swept volume and difference a check compares is first tested finite by its bits, in a check of
+its own. Each of the 66 checks fails under at least one deliberate change of the library (the swept volumes, the
+stored volume or the update's quality check not given the block's sign, the orientation map ignored in the node
+pairing, the wall faces turned by their corner order, the into-block test of a wall face inverted, the scatter copying
+the positions of the step's start, the line law reading the next line's displacement, the block's sign always $+1$,
+the corners of an $i$-high face taken one layer inside, the join across the connection skipped, the copies of every
+wall node reconciled at the surface build or at the end of a step) or of the test's data (a NaN in a node, a volume or
+a swept volume), all but two on their own line: the two counts of wall nodes, faces and edges fail only where the
+surface build has refused. With the join skipped the build refuses; no change found makes it build with another count.
 
 ## `test_morph_nodeshift`: the line law
 
