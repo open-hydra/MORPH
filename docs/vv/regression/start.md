@@ -59,8 +59,8 @@ The cross-checks against emulations of the same order of operations are not part
 
 ## Results
 
-In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 111 of
-111 tests passed), the 142 checks of the program pass at 1 and 8 threads and the two outputs are the same bytes. The
+In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 114 of
+114 tests passed), the 142 checks of the program pass at 1 and 8 threads and the two outputs are the same bytes. The
 program prints the bits of the grain's $\phi_0$ and nodes folded, `C17476496A527649`, so that the comparison of the
 two outputs compares them, and the tilted plane's normal less $(1, 1)/\sqrt 2$, `0.00E+00` and `-1.11E-16`, in the
 wedge and in the slab alike.

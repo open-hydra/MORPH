@@ -8,9 +8,10 @@ stay sharp. A level set carries the wall through these changes of shape; chains 
 give the mesh its new boundary.
 
 !!! warning "The loop after the start"
-    The library holds the pieces of the regression, each tested on its own, its start (`Morph_Regression_Init`) and
-    the sub-steps that chain the pieces (`Morph_Regression_Advance`), through the start's stroke and after it. Not
-    written yet: the state for a restart, and the law that moves the interior nodes of the mesh with the wall.
+    The library holds the pieces of the regression, each tested on its own, its start (`Morph_Regression_Init`),
+    the sub-steps that chain the pieces (`Morph_Regression_Advance`), through the start's stroke and after it, and
+    the state of a run for a restart (`Morph_Regression_Pack`, `Morph_Regression_Unpack`). Not written yet: the law
+    that moves the interior nodes of the mesh with the wall.
 
 ## The fields
 
@@ -52,6 +53,7 @@ edges of the solid ([Wall Nodes](wall-nodes.md)).
 | The checks | `Morph_LS_Checks` | Walls that touch and islands that burn out, the volume change, the swept volume, the collapsed spans; the events | [Checks of a Sub-Step](checks.md) |
 | The start | `Morph_Regression`, `Morph_Regression_Wall` | From a 2-D wall (given, or taken from a mesh one cell thick) to every field and the wall nodes at $t = 0$ | [Regression Start](start.md) |
 | The sub-steps | `Morph_Regression_Substep` | A started regression moved by the displacement asked of each wall segment: the pieces chained in sub-steps, until all of it is applied or an event stops the call | [Regression Sub-Steps](substep.md) |
+| The state | `Morph_Regression_State` | A regression between two calls written into two arrays, and made again from them: a run restarted gives the bits of the run that was not interrupted | [Restart State](state.md) |
 
 ## How the pieces connect
 
@@ -85,7 +87,8 @@ contracts fix:
 - **Collectives.** The routines that talk to other ranks are collectives: every rank calls them, in the same order,
   outside any OpenMP region. They are `Morph_LS_HJ_Step`, `Morph_LS_Halo_Fill`, `Morph_LS_Grid_Update`, the
   reinitialisation and its measure on blocks, `Morph_LS_Contour`, `Morph_LS_Fill_Gather`, `Morph_LS_Fill_Blocks`,
-  `Morph_LS_Band_Follow`, `Morph_LS_Checks_Fluid`, `Morph_Regression_Init` and `Morph_Regression_Advance`. Every rank checks its own arguments and
+  `Morph_LS_Band_Follow`, `Morph_LS_Checks_Fluid`, `Morph_Regression_Init`, `Morph_Regression_Advance`, `Morph_Regression_Pack` and
+  `Morph_Regression_Unpack`. Every rank checks its own arguments and
   all share their verdicts in one allgather, so either every rank refuses or none does: a rank that returned alone
   would leave the others waiting in the next exchange. The library talks to the ranks only through the caller's
   exchange ([Ranks and Threads](../../development/parallel.md)).

@@ -34,7 +34,7 @@ that Newton cannot follow, its ends and anchors taken to the front by other ways
 
 The nodes (`morph_ls_nodes_t`) keep their places `x`, $u$, `alive` (the two ends of each open chain), `inert` and
 $h$, and at each anchor its reference ratio $r_0$ (the passing, below), its $k_p$ and, per side, its bend and $d_0$
-(the crests, below): what a restart keeps.
+(the crests, below): what a restart keeps ([Restart State](state.md)).
 
 The nodes read $\phi$ through the Catmull-Rom bicubic of the gathered $\phi$ (`Morph_LS_Fill_Gather`,
 `Morph_LS_Fill_Eval`: [Fill of New Blocks](fill.md)), the same on every rank. Where the bicubic would read a node

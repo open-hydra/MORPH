@@ -179,7 +179,8 @@ Beside the fields and the wall nodes, each sub-step updates in `reg`:
 | `e_last` | the eikonal error $E$ of the last sub-step |
 | `cnt` | what fired in the wall nodes' steps (`morph_ls_nodes_count_t`) |
 
-All are 0 at the start.
+All are 0 at the start. Between two calls `Morph_Regression_Pack` writes them, with the fields and the wall nodes, into
+the state of a restart ([Restart State](state.md)).
 
 ## The contract
 

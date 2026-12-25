@@ -29,7 +29,7 @@ the first one: a loop can call it without masking the earliest, and usually most
 | 4 | `MORPH_ERR_SHAPE` | Array extents that do not agree, or a call out of order |
 | 5 | `MORPH_ERR_GCL` | The discrete GCL residual of a step exceeds the tolerance of `Morph_Run` |
 | 6 | `MORPH_ERR_INPUT` | Inconsistent input data: a boundary file, connections, planes, a law or its parameters |
-| 7 | `MORPH_ERR_STATE` | A state that does not match: positions filled twice without an update, an update with nothing filled |
+| 7 | `MORPH_ERR_STATE` | A state that does not match: positions filled twice without an update, an update with nothing filled; a state of the regression that `Morph_Regression_Unpack` refuses ([Restart State](../../theory/regression/state.md)) |
 | 8 | `MORPH_ERR_EXCHANGE` | The caller's exchange between ranks (MPI, or the simulated ranks of the tests) failed |
 | 9 | `MORPH_ERR_SMOOTH` | The smoothed interior did not converge, or two neighbouring nodes coincide |
 

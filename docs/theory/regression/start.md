@@ -106,6 +106,7 @@ Beside the fields of step 6 and the nodes, the regression keeps what the steps t
 | `casing`, `has_casing` | the casing as given |
 | `plane_p`, `plane_n`, `plane_mirror` | the planes as given, and which of them are symmetry planes (none without the argument) |
 | `hold(nn)` | true at the nodes of the wall vertices marked in `hold_vertex` (none without the argument) |
+| `par0`, `wall_x(2, nv)`, `wall_seg(2, ns)` | the parameters, the wall's vertices and its segments as given: what a restart starts again from ([Restart State](state.md)) |
 
 Every segment of a started regression is `BURNING` (step 8), so segment $s$ of `front0` is the wall's segment $s$.
 

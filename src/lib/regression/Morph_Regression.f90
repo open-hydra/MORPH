@@ -82,6 +82,10 @@
 !> without the argument). Every segment of a started regression is BURNING
 !> (step 8): segment s of front0 is the wall's segment s.
 !>
+!> FOR A RESTART (Morph_Regression_State) the regression also keeps what the
+!> start was given and does not need afterwards: the wall's vertices and
+!> segments (wall_x, wall_seg) and its parameters (par0).
+!>
 !> THE SUB-STEPS (Morph_Regression_Substep) read the parameters ds_sub, t0,
 !> reinit_band, reinit_thr, reinit_iters, reinit_beta and axisym, and update
 !> the fields, the nodes, D and the sums vol_fluid, vol_swept, nsub, nreinit,
@@ -159,6 +163,9 @@ module Morph_Regression
     real(R8)    :: e_last = 0.0_R8          !> the E of the last sub-step,
     type(morph_ls_nodes_count_t) :: cnt     !> what fired in the nodes' steps
     type(morph_reg_params_t) :: par
+    type(morph_reg_params_t) :: par0        !> for a restart (Morph_Regression_State), what the start was given and
+    real(R8),    allocatable :: wall_x(:,:) !> does not keep otherwise: its parameters (par is read at every call,
+    integer(I4), allocatable :: wall_seg(:,:)  !> and the caller may change it), the wall's vertices and segments
     logical     :: ready = .false.
   end type morph_regression_t
 
@@ -513,6 +520,9 @@ contains
     endif
     reg%plane_mirror = .false.
     if ( present(plane_mirror) ) reg%plane_mirror = plane_mirror
+    reg%par0     = par                                                 ! kept for a restart
+    reg%wall_x   = wall%x
+    reg%wall_seg = wall%seg
     reg%ready = .true.
   end subroutine Morph_Regression_Init
 
@@ -718,6 +728,8 @@ contains
     if ( allocated(reg%hold) )      deallocate( reg%hold )
     if ( allocated(reg%plane_mirror) ) deallocate( reg%plane_mirror )
     if ( allocated(reg%x_ref) )     deallocate( reg%x_ref )
+    if ( allocated(reg%wall_x) )    deallocate( reg%wall_x )
+    if ( allocated(reg%wall_seg) )  deallocate( reg%wall_seg )
     if ( allocated(reg%plane_p) )   deallocate( reg%plane_p )
     if ( allocated(reg%plane_n) )   deallocate( reg%plane_n )
     reg = empty

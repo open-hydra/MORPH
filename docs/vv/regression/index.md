@@ -43,7 +43,8 @@ The measurements of these pages were made with gfortran 13.3 on aarch64, with th
 | `test_morph_ls_nodes`, `test_morph_ls_nodes_end` | 155, 121 | 556 | 485 (479, 5 by a crash, 1 by the time limit) | 71: the sub-steps' program catches 4; 67 pass the whole suite: the emulation catches 32 at the end of a wall; the others equivalent, or of paths no case reaches | [Wall Nodes](wall-nodes.md) |
 | `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
 | `test_morph_regression_init` | 142 | 111, of the extension's direction, of what the start keeps and of the map's block vertices | 109 (104, 5 by a crash) | 2 that pass: 1 of no effect, 1 guard of arguments that a later step refuses; the rest of the start and of its wall: no changes recorded, bit for bit against an emulation | [Regression Start](start.md) |
-| `test_morph_regression_advance` | 196 (163) | 174: 169 of the module, 5 of the field in the wall nodes | 167 (154 by a failed check, 11 by a crash, 2 by the time limit) | 7 that pass: 2 of a path no case reaches, 4 of no effect, 1 caught with the bounds checked | [Regression Sub-Steps](substep.md) |
+| `test_morph_regression_advance` | 196 (163) | 174: 169 of the module, 5 of the field in the wall nodes | 167 (155 by a failed check, 10 by a crash, 2 by the time limit) | 7 that pass: 2 of a path no case reaches, 4 of no effect, 1 caught with the bounds checked | [Regression Sub-Steps](substep.md) |
+| `test_morph_regression_state` | 71 (47) | 194 | 188 (181 by a failed check, 6 by a crash, 1 by the time limit) | 6 that pass, explained one by one on the page | [Restart State](state.md) |
 
 The numbers in brackets in the second column are the checks of a build without OpenMP, which skips the simulated
 ranks. A change caught "by the time limit" is one after which the ranks no longer make the same calls and wait for
@@ -54,8 +55,9 @@ each other: ctest stops such a test after 300 s.
 Every piece of the regression is pinned to the bit where its arithmetic allows it, against references that do not
 share its code: closed forms, oracles, brute force and independent emulations. Every piece gives the same bits for
 any split of its blocks among ranks and any number of threads. The deliberate changes show that the tests see what
-they claim to see: of the 2281 changes counted above, those the tests miss are explained one by one, as equivalent,
+they claim to see: of the 2475 changes counted above, those the tests miss are explained one by one, as equivalent,
 as an order of operations that only the emulations can pin, as a path no case reaches, as a guard of arguments that
 a later step refuses, as a race the test seldom shows, or as a read outside an array that only a build with the
 bounds checked stops. The sub-steps that chain the pieces are compared with the same chain written a second time in
-their test; what these programs do not verify is that chain against an independent emulation of the whole of it.
+their test; what these programs do not verify is that chain against an independent emulation of the whole of it. A
+regression restarted from its state is compared with the run that was not interrupted, within one build.

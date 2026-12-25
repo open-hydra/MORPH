@@ -150,6 +150,7 @@ nav:
       - Checks of a Sub-Step: theory/regression/checks.md
       - Regression Start: theory/regression/start.md
       - Regression Sub-Steps: theory/regression/substep.md
+      - Restart State: theory/regression/state.md
 
   - Verification & Validation:
     - vv/index.md
@@ -172,6 +173,7 @@ nav:
       - Checks of a Sub-Step: vv/regression/checks.md
       - Regression Start: vv/regression/start.md
       - Regression Sub-Steps: vv/regression/substep.md
+      - Restart State: vv/regression/state.md
 
   - Developer Guide:
     - development/index.md

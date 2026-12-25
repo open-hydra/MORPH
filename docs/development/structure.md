@@ -47,7 +47,7 @@ MORPH/
 | `run/` | `Morph_Run_m` | `Morph_Run`: the law installed, every step taken, checked and shown to an observer |
 | `surface/` | `Morph_Surface_Types`, `Morph_Surface`, `Morph_Fixed` | The boundary kinds and connections, the wall as one surface across the blocks, the planes, the fixed-node masks |
 | `levelset/` | `Morph_LS_HJ`, `Morph_LS_Grid`, `Morph_LS_Reinit`, `Morph_LS_Distance`, `Morph_AABB`, `Morph_LS_Velocity`, `Morph_LS_Fill`, `Morph_LS_Band`, `Morph_LS_Inert`, `Morph_LS_Startup`, `Morph_LS_Nodes`, `Morph_LS_Checks` | The 2-D level set of the surface regression: the step, the reinitialisation, the grid of blocks and its band, the front and the distance, the speed, the fill, the band that follows the front, the inert bodies and the start-up, the wall nodes, the checks of a sub-step |
-| `regression/` | `Morph_Regression`, `Morph_Regression_Wall`, `Morph_Regression_Substep` | The regression's start from a 2-D wall, that wall from a mesh one cell thick, and the sub-steps that move a started regression |
+| `regression/` | `Morph_Regression`, `Morph_Regression_Wall`, `Morph_Regression_Substep`, `Morph_Regression_State` | The regression's start from a 2-D wall, that wall from a mesh one cell thick, the sub-steps that move a started regression, and its state for a restart |
 | `parallel/` | `Morph_Exchange`, `Morph_Exchange_Sim` | The exchange between ranks: the interface the library calls and its caller implements (no MPI in the library), one rank's, and simulated ranks for the tests |
 
 `src/lib/CMakeLists.txt` collects every `.f90` under `src/lib` with `GLOB_RECURSE`: a new file is built without
@@ -151,6 +151,7 @@ graph TB
     Reg["Morph_Regression"]
     RegW["Morph_Regression_Wall"]
     RegS["Morph_Regression_Substep"]
+    RegT["Morph_Regression_State"]
 
     Grid --> HJ & Exch
     Reinit --> Grid
@@ -166,6 +167,7 @@ graph TB
     Reg --> Band & Nodes & Inert & Vel
     RegW --> Reg & Surface2["Morph_Surface"]
     RegS --> Reg & Checks & Reinit
+    RegT --> Reg & Grid & Dist
 ```
 
 `Morph_Block_m` holds `Morph_Init` and `Morph_Update`, moved out of the facade unchanged, so that the domain can use the
