@@ -100,7 +100,8 @@ contracts fix:
   value is then not used): a build that traps invalid operations or divisions by zero (`-ffpe-trap`) stops there; no
   build of this repository traps them.
 
-The level-set and regression modules are not exported by the facade `Morph_API` yet: a caller uses their modules
-directly ([Using MORPH as a Library](../../development/library.md)).
+The facade `Morph_API` exports the regression's start, sub-steps, restart state and free, with their types; the
+level-set modules are not exported: a caller uses them directly
+([Using MORPH as a Library](../../development/library.md)).
 
 See [Surface Regression](../../vv/regression/index.md) in Verification & Validation for how each piece is tested.

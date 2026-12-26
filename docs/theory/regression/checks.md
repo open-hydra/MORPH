@@ -4,8 +4,8 @@
 ([`src/lib/levelset/Morph_LS_Checks.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/levelset/Morph_LS_Checks.f90))
 compares the fluid region at the start and at the end of a sub-step of the regression: the walls that touched and the
 islands of propellant that burnt out, the change of the fluid's volume and the volume the burning faces swept, and the
-spans next to held anchors that collapsed. It turns what it finds into the events the regression reports; the two
-volumes are a balance for the caller.
+spans next to held anchors that collapsed, and the faces whose wall nodes became inert. It turns what it finds into
+the events the regression reports; the two volumes are a balance for the caller.
 
 ## The fluid region
 
@@ -164,6 +164,14 @@ remeshing. The collapsed spans give one `SPAN_BLOCKEDGE` event: its count the nu
 side of the first span, numbered as the swept volume's sides, with the stroke. It is a state, not a change: each
 sub-step that ends with a span collapsed gives it.
 
+### The faces that become inert
+
+`Morph_LS_Checks_Inert` compares the wall nodes' inert flags at the start and at the end of a sub-step: a node is
+inert where it lies on the casing or on an inert plane and the propellant is gone there ([Wall Nodes](wall-nodes.md)).
+A side of the chains is inert where both its nodes are. The sides inert at the end and not at the start give one
+`FACE_INERT` event: its count the sides, its face the first of them, numbered as the swept volume's sides, with the
+stroke. A node's flag is computed at every step from its place, so a side may become inert again.
+
 ### The events
 
 `Morph_LS_Checks_Events` turns the counts of `Morph_LS_Checks_Fluid` and the ends of the open chains into events,
@@ -175,12 +183,13 @@ appended in this order, each with the accumulated stroke:
 | `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | $n_\text{gone} > 0$: islands burnt out, their closed walls gone | $n_\text{gone}$ | 0 |
 | `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | ends of open chains alive at the start of the sub-step and dead at its end: finished where the front left the symmetry plane they slid on ([Wall Nodes](wall-nodes.md#the-end-of-a-wall)) | the ends | the wall face of the first, in chain order, a chain's start before its end |
 | `SPAN_BLOCKEDGE` | 2 | `Morph_LS_Checks_Spans` | spans next to a held anchor collapsed | the spans | the first side of the first |
+| `FACE_INERT` | 1 | `Morph_LS_Checks_Inert` | sides whose two nodes became inert | the sides | the first of them |
 
 !!! note "The events emitted today"
     `Morph_Events` ([`src/lib/base/Morph_Events.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/base/Morph_Events.f90))
-    defines eleven event codes. Only these three, `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`, are
-    emitted today, all by this module. An event is not an error: the status stays `MORPH_OK`. Codes below
-    `MORPH_EV_STOP_LIMIT` (100) stop the call, and these three all do. See
+    defines eleven event codes. Only these four, `FACE_INERT`, `FRONTS_MERGE`, `PATCH_CONSUMED` and
+    `SPAN_BLOCKEDGE`, are emitted today, all by this module. An event is not an error: the status stays `MORPH_OK`.
+    Codes below `MORPH_EV_STOP_LIMIT` (100) stop the call, and these four all do. See
     [Status Codes and Events](../../user/reference/status-codes.md).
 
 ## The contract
@@ -196,7 +205,7 @@ The contract that all the level-set modules share is on the [Surface Regression]
   each rank has (an allgather) and, where any rank has one, the changed nodes themselves (an allgather), and sum the
   volume and $n_\text{back}$ in block order (two ordered sums). $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and
   $n_\text{back}$ are then the same on every rank, with the same bits for any split of the blocks and any number of
-  threads. The other three routines talk to no other rank.
+  threads. The other four routines talk to no other rank.
 - **Threads.** The one parallel loop runs over the blocks of the rank, its index its only variable: each block writes
   its own partial sums and its own list of changed nodes.
 - **Refusals.** The routines never stop and write nothing. A refused call returns its status with the outputs 0 and
@@ -221,6 +230,9 @@ The contract that all the level-set modules share is on the [Surface Regression]
 | | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
 | | an anchor at an open chain's end; a held open end | `MORPH_ERR_INPUT` |
 | | a place that is not finite; a stroke that is not finite | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Inert` | the flags at the start and at the end not of one size, chain starts not `nch + 1` | `MORPH_ERR_SHAPE` |
+| | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | a stroke that is not finite | `MORPH_ERR_INPUT` |
 | `Morph_LS_Checks_Events` | the ends at the start not `(2, nch)`, the ends at the end or their faces not of that shape | `MORPH_ERR_SHAPE` |
 | | $n_\text{touch}$ or $n_\text{gone}$ below 0 | `MORPH_ERR_INPUT` |
 | | an end dead at the start of the sub-step and alive at its end | `MORPH_ERR_INPUT` |
@@ -235,6 +247,7 @@ The status codes are listed in [Status Codes and Events](../../user/reference/st
 | `Morph_LS_Checks_Fluid` | $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and $n_\text{back}$ of a sub-step from $\psi_\text{prev}$ and $\psi$, planar or in the meridian plane; a collective |
 | `Morph_LS_Checks_Swept` | the volume the burning wall faces swept in a sub-step |
 | `Morph_LS_Checks_Spans` | one `SPAN_BLOCKEDGE` for the spans next to held anchors that collapsed |
+| `Morph_LS_Checks_Inert` | one `FACE_INERT` for the sides whose two wall nodes became inert |
 | `Morph_LS_Checks_Events` | `FRONTS_MERGE` and `PATCH_CONSUMED` from the counts and the ends of the open chains |
 
 Verification: [Checks of a Sub-Step](../../vv/regression/checks.md).

@@ -48,6 +48,12 @@ module Morph_API
   use Morph_Fixed,             only: Morph_Fixed_Masks                ! the wall and the fixed nodes
   use Morph_Run_m,             only: morph_run_t, morph_run_step_t, morph_run_report_t, &
                                      morph_run_observer_t, Morph_Run   ! the whole run in one call
+  use Morph_Exchange,          only: morph_exchange_t, morph_exchange_serial_t   ! the caller's ranks
+  use Morph_Regression,        only: morph_regression_t, morph_wall2d_t, morph_reg_params_t, morph_material_at_i, &
+                                     MORPH_FACE_BURNING, MORPH_FACE_INHIBITED, Morph_Regression_Init, &
+                                     Morph_Regression_Free                       ! the 2-D regression: its start
+  use Morph_Regression_Substep,only: Morph_Regression_Advance                    ! its sub-steps
+  use Morph_Regression_State,  only: MORPH_REG_STATE_VERSION, Morph_Regression_Pack, Morph_Regression_Unpack
 
   implicit none
   private
@@ -69,6 +75,9 @@ module Morph_API
   public :: MORPH_EV_FACE_INERT, MORPH_EV_SPAN_BLOCKEDGE, MORPH_EV_PATCH_CONSUMED, MORPH_EV_FRONTS_MERGE
   public :: MORPH_EV_LINE_CONSUMED, MORPH_EV_BREAKTHROUGH, MORPH_EV_STEP_MIDWALL, MORPH_EV_QUALITY
   public :: MORPH_EV_MATERIAL, MORPH_EV_THIN, MORPH_EV_ANCHOR_BORN
+  public :: morph_exchange_t, morph_exchange_serial_t
+  public :: morph_regression_t, morph_wall2d_t, morph_reg_params_t, morph_material_at_i
+  public :: MORPH_FACE_BURNING, MORPH_FACE_INHIBITED, MORPH_REG_STATE_VERSION
 
   ! Status codes
   public :: MORPH_OK, MORPH_ERR_SINGULAR, MORPH_ERR_NEGVOL, MORPH_ERR_JACOBIAN
@@ -86,6 +95,8 @@ module Morph_API
   public :: Morph_Geom_Allocate
   public :: Morph_Run
   public :: Morph_Surface_Build, Morph_Surface_Scatter, Morph_Fixed_Masks
+  public :: Morph_Regression_Init, Morph_Regression_Advance, Morph_Regression_Pack, Morph_Regression_Unpack
+  public :: Morph_Regression_Free
 
 
 end module Morph_API

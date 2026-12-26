@@ -50,10 +50,11 @@
 !>     start asks of the wall;
 !> 10. Morph_LS_Checks_Swept on the nodes before and after step 9, each
 !>     side with the displacement of its wall segment in the sub-step,
-!>     disp/n as disp (1/n); D; Morph_LS_Checks_Spans (the face of its
-!>     event made the wall segment of that side) and
-!>     Morph_LS_Checks_Events (the touches and the ends of steps 5 and 7),
-!>     both with the stroke;
+!>     disp/n as disp (1/n); D; Morph_LS_Checks_Spans and
+!>     Morph_LS_Checks_Inert (the sides whose two nodes became inert in
+!>     step 9: FACE_INERT), the face of their events made the wall segment
+!>     of that side, and Morph_LS_Checks_Events (the touches and the ends of
+!>     steps 5 and 7), all with the stroke;
 !> 11. the sums of the regression: vol_fluid and vol_swept (the volumes of
 !>     steps 5, 7 and 10: their balance is read on the whole, never on one
 !>     sub-step), nsub, nreinit, nfall (the band's fallbacks), nback, e_last
@@ -138,7 +139,7 @@ module Morph_Regression_Substep
   use Morph_LS_Startup,  only: Morph_LS_Startup_Field, Morph_LS_Startup_Point
   use Morph_LS_Nodes,    only: Morph_LS_Nodes_Step
   use Morph_LS_Checks,   only: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, &
-                               Morph_LS_Checks_Events
+                               Morph_LS_Checks_Events, Morph_LS_Checks_Inert
   use Morph_Regression,  only: morph_regression_t, morph_material_at_i, MORPH_FACE_BURNING
 
   implicit none
@@ -192,7 +193,7 @@ contains
     real(R8),    allocatable :: got(:), d0(:), val(:), g(:), vlo(:), vhi(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:)
     real(R8),    allocatable :: xp(:,:), dside(:), vside(:)
     integer(I4), allocatable :: from(:)
-    logical,     allocatable :: alp(:,:), burning(:)
+    logical,     allocatable :: alp(:,:), burning(:), inp(:)
     integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0, nfell
     real(R8)    :: dmax, q, dt, fk, ds, m_on, eik, dvol, swept, stroke, lo, hi
     logical     :: ok, have, done, halt, touched, start, instart
@@ -314,6 +315,7 @@ contains
       if ( instart ) gath%exact => sfield
       xp   = reg%nodes%x                                                ! 9
       alp  = reg%nodes%alive
+      inp  = reg%nodes%inert
       if ( reg%has_casing ) then
         call Morph_LS_Nodes_Step ( reg%nodes, gath, front, tree, ds, .true., reg%cnt, st, casing=reg%casing, &
                                    plane_p=reg%plane_p, plane_n=reg%plane_n, plane_mirror=reg%plane_mirror, &
@@ -340,6 +342,8 @@ contains
       ne0    = events%n
       call Morph_LS_Checks_Spans ( reg%nodes%x, reg%x_ref, reg%nodes%first, reg%nodes%closed, reg%nodes%anchor, &
                                    reg%hold, stroke, events, st )
+      if ( failed () ) return
+      call Morph_LS_Checks_Inert ( inp, reg%nodes%inert, reg%nodes%first, reg%nodes%closed, stroke, events, st )
       if ( failed () ) return
       do e = ne0 + 1, events%n
         events%ev(e)%face = reg%cseg(events%ev(e)%face)

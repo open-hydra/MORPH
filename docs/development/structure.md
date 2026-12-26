@@ -37,7 +37,7 @@ MORPH/
 
 | Directory | Modules | Content |
 |-----------|---------|---------|
-| (top) | `Morph_API` | The facade: the only module a solver needs to use for the mesh motion |
+| (top) | `Morph_API` | The facade: the only module a solver needs to use for the mesh motion and the 2-D regression |
 | `base/` | `Morph_Types_m`, `Morph_Events` | Status codes and `morph_status_t`, the geometric primitives, `morph_geom_t`; the events and their list |
 | `metrics/` | `Morph_GCL`, `Morph_Metrics` | The signed cell volume, the swept volumes, the GCL residual and the outflow ratio; the metric tensor, the cell lengths, the face normals and areas, the mesh type |
 | `quality/` | `Morph_Quality` | The corner-Jacobian and signed-volume checks |
@@ -168,6 +168,7 @@ graph TB
     RegW --> Reg & Surface2["Morph_Surface"]
     RegS --> Reg & Checks & Reinit
     RegT --> Reg & Grid & Dist
+    API2["Morph_API"] --> Reg & RegS & RegT & Exch
 ```
 
 `Morph_Block_m` holds `Morph_Init` and `Morph_Update`, moved out of the facade unchanged, so that the domain can use the

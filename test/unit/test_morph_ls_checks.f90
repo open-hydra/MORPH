@@ -40,6 +40,10 @@
 !>     chains (the faces counted across them); a span collapsed with no held
 !>     end, a closed chain without anchors, its nodes held or not: none; a
 !>     held node that is not an anchor bounds no span; every refusal.
+!>   * The faces that became inert, on flags: a node alone, two inert
+!>     neighbours, a side already inert, the side across a closed chain's
+!>     start, a side of the second chain, a node no longer inert; every
+!>     refusal.
 !>   * 2 to 4 simulated ranks: the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
 !> so.
@@ -143,9 +147,11 @@ program test_morph_ls_checks
   call events_of_step ()
   call spans_of_step ()
   call spans_more ()
+  call inert_of_step ()
   call refusals_fluid ()
   call refusals_swept ()
   call refusals_spans ()
+  call refusals_inert ()
   call refusals_events ()
   call failing_exchange ()
   if ( omp ) then
@@ -1217,6 +1223,76 @@ contains
                  'spans: a held node that is not an anchor bounds no span: no event of its own, the held anchor''s one' )
     call ev%clear()
   end subroutine spans_more
+
+
+  !> Chain 1 open, nodes 1..4 (sides 1..3); chain 2 closed, nodes 5..9
+  !> (sides 4..8, side 8 from node 9 to node 5); the stroke 0.5.
+  subroutine inert_case ( p, q, n, face, what )
+    logical,          intent(in) :: p(9), q(9)
+    integer(I4),      intent(in) :: n, face
+    character(len=*), intent(in) :: what
+    type(morph_event_list_t) :: ev
+    type(morph_status_t) :: st
+    logical :: ok
+    call Morph_LS_Checks_Inert ( p, q, [1, 5, 10], [.false., .true.], 0.5_R8, ev, st )
+    ok = st%ok() .and. ev%n == min(n, 1)
+    if ( ok .and. n > 0 ) ok = ev%ev(1)%code == MORPH_EV_FACE_INERT .and. ev%ev(1)%stops .and. &
+                              ev%ev(1)%count == n .and. ev%ev(1)%face == face .and. ev%ev(1)%stroke == 0.5_R8
+    call check ( ok, 'inert: ' // what )
+  end subroutine inert_case
+
+
+  subroutine inert_of_step ()
+    logical, parameter :: F = .false., T = .true.
+    call inert_case ( [F,F,F,F,F,F,F,F,F], [T,F,F,F,F,F,F,F,F], 0, 0, &
+                      'one node alone, at an open end, makes no side inert' )
+    call inert_case ( [F,F,F,F,F,F,F,F,F], [T,T,F,F,F,F,F,F,F], 1, 1, &
+                      'two neighbours: FACE_INERT that stops, count 1, face 1, the stroke' )
+    call inert_case ( [T,T,F,F,F,F,F,F,F], [T,T,T,F,T,F,F,F,T], 2, 2, &
+                      'side 1 already inert not counted; sides 2 and 8 (across the closed chain''s start): count 2, face 2' )
+    call inert_case ( [T,T,T,F,T,F,F,F,T], [T,T,T,F,T,F,F,F,T], 0, 0, 'nothing new, no event' )
+    call inert_case ( [T,T,T,F,T,F,F,F,T], [T,F,T,T,T,F,F,F,T], 1, 3, &
+                      'node 2 no longer inert gives nothing; side 3 inert anew: count 1, face 3' )
+    call inert_case ( [F,F,F,F,F,F,F,F,F], [F,F,F,F,F,T,T,F,F], 1, 5, &
+                      'a side of the second chain: face 5, the sides counted across the chains' )
+  end subroutine inert_of_step
+
+
+  subroutine refusals_inert ()
+    type(morph_event_list_t) :: ev
+    type(morph_status_t) :: st
+    logical :: p(5), q(5), ok
+
+    p = .false.
+    q = .true.
+    call ev%add ( MORPH_EV_THIN, 'already there' )
+    call Morph_LS_Checks_Inert ( p, q, [1, 6], [.false.], 0.0_R8, ev, st )
+    ok = st%ok() .and. ev%n == 2
+    call ev%clear()
+    call ev%add ( MORPH_EV_THIN, 'already there' )
+    call check ( ok, 'inert refused: the input the refusals change gives an event' )
+    call Morph_LS_Checks_Inert ( p(1:4), q, [1, 6], [.false.], 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. ev%n == 1 .and. says(st, '4 flags at the start')
+    call Morph_LS_Checks_Inert ( p, q, [1, 3, 6], [.false.], 0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. ev%n == 1 .and. says(st, 'chain starts'), &
+                 'inert refused: flags of two sizes, first not nch + 1 (MORPH_ERR_SHAPE), the events untouched' )
+    call Morph_LS_Checks_Inert ( p, q, [1], [ logical :: ], 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'no chain') .and. ev%n == 1
+    call Morph_LS_Checks_Inert ( p, q, [2, 6], [.false.], 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'the chains start at 2') .and. ev%n == 1
+    call Morph_LS_Checks_Inert ( p, q, [1, 5], [.false.], 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'end before 5') .and. ev%n == 1
+    call Morph_LS_Checks_Inert ( p, q, [1, 2, 6], [.false., .false.], 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 1 nodes') .and. ev%n == 1
+    call Morph_LS_Checks_Inert ( p, q, [1, 3, 6], [.true., .false.], 0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 2 nodes') .and. ev%n == 1, &
+                 'inert refused: no chain, chains from 2 or ending early, an open chain of 1 node, a closed one of 2' )
+    call Morph_LS_Checks_Inert ( p, q, [1, 6], [.false.], QNAN, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1
+    call Morph_LS_Checks_Inert ( p, q, [1, 6], [.false.], -PINF, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1, &
+                 'inert refused: a stroke NaN or infinite (MORPH_ERR_INPUT), the events untouched' )
+  end subroutine refusals_inert
 
 
   subroutine refusals_swept ()

@@ -1,6 +1,7 @@
 !>@brief The checks of a sub-step of the regression in 2-D: the shape of the
 !> fluid region (walls that touch, islands that burn out), the change of its
-!> volume, the volume the wall faces swept, and the events they give.
+!> volume, the volume the wall faces swept, the faces that become inert, and
+!> the events they give.
 !>
 !> THE FLUID REGION. The caller gives psi on its active blocks, the field
 !> whose positive side is the fluid (Morph_LS_Psi); psi > 0 at a node is
@@ -82,6 +83,14 @@
 !> state, not a change: each sub-step that ends with a span collapsed gives
 !> it, and it stops the call.
 !>
+!> THE FACES THAT BECOME INERT (Morph_LS_Checks_Inert): a side, in the
+!> order of the swept volume's sides, is inert where both its nodes are
+!> (Morph_LS_Nodes: on the casing or an inert plane, the propellant gone
+!> there). The sides inert at the end of the sub-step and not at its start
+!> give one FACE_INERT (count the sides, face the first, the stroke): the
+!> propellant is gone along them. A node's flag is computed at every step
+!> from its place, so a side may become inert again after it was not.
+!>
 !> THE EVENTS (Morph_LS_Checks_Events): ntouch > 0 gives FRONTS_MERGE (count
 !> ntouch); ngone > 0 PATCH_CONSUMED with face 0 (count ngone: islands, their
 !> closed walls gone); the ends of open chains alive at the start of the
@@ -101,7 +110,7 @@
 !> gathers the changed nodes of all (no gather where no rank has one) and
 !> joins them by itself: ntouch, ngone, dvol and nback the same on every
 !> rank, with the same bits for any split of the blocks and any number of
-!> threads. The other three talk to no other rank.
+!> threads. The other four talk to no other rank.
 !>
 !> Never stops, no I/O: refused arguments return MORPH_ERR_SHAPE,
 !> MORPH_ERR_INPUT or MORPH_ERR_EXCHANGE in the status, with the outputs
@@ -110,7 +119,7 @@ module Morph_LS_Checks
   use iso_fortran_env,   only: I4 => int32, R8 => real64
   use Morph_Types_m
   use Morph_Events,      only: morph_event_list_t, MORPH_EV_FRONTS_MERGE, MORPH_EV_PATCH_CONSUMED, &
-                               MORPH_EV_SPAN_BLOCKEDGE
+                               MORPH_EV_SPAN_BLOCKEDGE, MORPH_EV_FACE_INERT
   use Morph_Exchange,    only: morph_exchange_t
   use Morph_LS_HJ,       only: MORPH_LS_NG
   use Morph_LS_Grid,     only: morph_ls_grid_t, Morph_LS_Halo_Fill
@@ -128,6 +137,7 @@ module Morph_LS_Checks
   end type changes_t
 
   public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, Morph_LS_Checks_Events
+  public :: Morph_LS_Checks_Inert
 
 contains
 
@@ -911,6 +921,82 @@ contains
       call events%add ( MORPH_EV_SPAN_BLOCKEDGE, msg, face = face, count = ncol, stroke = stroke )
     endif
   end subroutine Morph_LS_Checks_Spans
+
+
+  !> The faces that became inert in a sub-step (module header): inert_prev
+  !> and inert (nn) the wall nodes' flags at its start and at its end, first
+  !> (nch + 1) and closed (nch) the chains as Morph_LS_Nodes_Init takes them,
+  !> stroke the accumulated stroke. Appended to events. Refused, events
+  !> untouched: the two flags not of one size, first not nch + 1 values
+  !> (MORPH_ERR_SHAPE); no chain, chains that do not cover 1..nn in order, an
+  !> open chain of fewer than 2 nodes or a closed one of fewer than 3, a
+  !> stroke not finite (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Inert ( inert_prev, inert, first, closed, stroke, events, status )
+    logical,                  intent(in)    :: inert_prev(:), inert(:)
+    integer(I4),              intent(in)    :: first(:)
+    logical,                  intent(in)    :: closed(:)
+    real(R8),                 intent(in)    :: stroke
+    type(morph_event_list_t), intent(inout) :: events
+    type(morph_status_t),     intent(out)   :: status
+    integer(I4) :: nn, nch, c, nk, k, kn, sd, nnew, face
+    character(len=MORPH_MSGLEN) :: msg
+
+    call status%clear()
+    nn  = size(inert)
+    nch = size(closed)
+    if ( size(inert_prev) /= nn .or. size(first) /= nch + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A)') 'inert faces: ', size(inert_prev), ' flags at the start and ', nn, &
+            ' at the end, ', size(first), ' chain starts for ', nch, ' chains'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( nch < 1 ) then
+      call status%fail ( MORPH_ERR_INPUT, 'inert faces: no chain' )
+      return
+    endif
+    if ( first(1) /= 1 .or. first(nch+1) /= nn + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'inert faces: the chains start at ', first(1), ' and end before ', &
+            first(nch+1), ', not 1 and ', nn + 1, ''
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    do c = 1, nch
+      nk = first(c+1) - first(c)
+      if ( nk < 2 .or. ( closed(c) .and. nk < 3 ) ) then
+        write(msg,'(A,I0,A,I0,A)') 'inert faces: chain ', c, ' has ', max(nk, 0), ' nodes'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+    enddo
+    if ( .not. abs(stroke) <= huge(1.0_R8) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'inert faces: the stroke is not finite' )
+      return
+    endif
+
+    nnew = 0
+    face = 0
+    sd   = 0
+    do c = 1, nch
+      do k = first(c), first(c+1) - 1
+        if ( k < first(c+1) - 1 ) then
+          kn = k + 1
+        else if ( closed(c) ) then
+          kn = first(c)
+        else
+          exit
+        endif
+        sd = sd + 1
+        if ( .not. ( inert(k) .and. inert(kn) ) ) cycle         ! a side is inert where both its nodes are
+        if ( inert_prev(k) .and. inert_prev(kn) ) cycle         ! and was not at the start
+        nnew = nnew + 1
+        if ( nnew == 1 ) face = sd
+      enddo
+    enddo
+    if ( nnew > 0 ) then
+      write(msg,'(A,I0,A)') 'faces turned inert: ', nnew, ' side(s) of the wall with both nodes on a bare inert body'
+      call events%add ( MORPH_EV_FACE_INERT, msg, face = face, count = nnew, stroke = stroke )
+    endif
+  end subroutine Morph_LS_Checks_Inert
 
 
   !> The events of a sub-step (module header): ntouch and ngone from

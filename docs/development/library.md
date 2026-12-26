@@ -166,8 +166,11 @@ See [The Wall Across the Blocks](../theory/surface.md).
 
 ## The level set and the regression
 
-The modules of the surface regression (`Morph_LS_*`, `Morph_AABB`, `Morph_Regression*`) are not exported by the
-facade yet: a caller uses them directly. Their routines that talk to other ranks take an exchange, an object of a type
+The facade exports the regression of a 2-D wall, its start, its sub-steps, its state for a restart and its free, with
+their types and the exchange types ([Surface Regression](../theory/regression/index.md)). The modules of its pieces
+(`Morph_LS_*`, `Morph_AABB`) and the wall from a mesh one cell thick (`Morph_Regression_Wall`) are not exported: a
+caller uses them directly, also for a casing (`morph_ls_front_t`). The routines that talk to other ranks take an
+exchange, an object of a type
 that extends `morph_exchange_t`: `morph_exchange_serial_t` for one rank, or the caller's own, implemented with its MPI.
 See [Ranks and Threads](parallel.md) and [Surface Regression](../theory/regression/index.md).
 
@@ -180,8 +183,9 @@ See [Ranks and Threads](parallel.md) and [Surface Regression](../theory/regressi
 | Domain and run | `morph_domain_t`, `morph_block_t`, `morph_run_t`, `morph_run_step_t`, `morph_run_report_t`, `morph_run_observer_t` |
 | Surface | `morph_conn_t`, `morph_bface_t`, `morph_plane_t`, `morph_mask_t`, `morph_surface_t`, `morph_surface_stats_t`, `MORPH_BND_*` |
 | Events | `morph_event_t`, `morph_event_list_t`, `MORPH_EV_*`, `MORPH_EV_STOP_LIMIT` |
+| The 2-D regression | `morph_regression_t`, `morph_wall2d_t`, `morph_reg_params_t`, `morph_material_at_i`, `MORPH_FACE_BURNING`, `MORPH_FACE_INHIBITED`, `MORPH_REG_STATE_VERSION`; `morph_exchange_t`, `morph_exchange_serial_t` |
 | Status codes | `MORPH_OK`, `MORPH_ERR_SINGULAR`, `MORPH_ERR_NEGVOL`, `MORPH_ERR_JACOBIAN`, `MORPH_ERR_SHAPE`, `MORPH_ERR_GCL`, `MORPH_ERR_INPUT`, `MORPH_ERR_STATE`, `MORPH_ERR_EXCHANGE`, `MORPH_ERR_SMOOTH` |
-| Entry points | `Morph_Init`, `Morph_Update`, `Morph_Mesh_Type`, `Morph_GCL_Residual`, `Morph_GCL_Volume_Gap`, `Morph_Swept_Outflow_Ratio`, `Morph_Quality_Check`, `Morph_Geom_Allocate`, `Morph_Run`, `Morph_Surface_Build`, `Morph_Surface_Scatter`, `Morph_Fixed_Masks` |
+| Entry points | `Morph_Init`, `Morph_Update`, `Morph_Mesh_Type`, `Morph_GCL_Residual`, `Morph_GCL_Volume_Gap`, `Morph_Swept_Outflow_Ratio`, `Morph_Quality_Check`, `Morph_Geom_Allocate`, `Morph_Run`, `Morph_Surface_Build`, `Morph_Surface_Scatter`, `Morph_Fixed_Masks`, `Morph_Regression_Init`, `Morph_Regression_Advance`, `Morph_Regression_Pack`, `Morph_Regression_Unpack`, `Morph_Regression_Free` |
 
 `Morph_Metric_Tensor`, the per-cell kernel, is public in `Morph_Metrics` but not exported by the facade
 ([Origin and Roadmap](roadmap.md)).

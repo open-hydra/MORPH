@@ -24,7 +24,7 @@ dyadic lengths, so their sums and the quarter are exact. An exchange of one rank
 kind (allgather, swap, ordered sum) tests the returns after the collective calls; the simulated ranks are OpenMP
 threads ([Ranks and Threads](../../development/parallel.md)).
 
-What the test checks, 112 checks in all:
+What the test checks, 122 checks in all:
 
 | Group | Checks |
 |---|---|
@@ -36,7 +36,8 @@ What the test checks, 112 checks in all:
 | the swept volume | open and closed chains, a side that does not burn, two chains, in the plane and in the meridian plane, a slanted side at its mean radius |
 | the events | the touches, the islands gone and the ends dead, each event with its count, face and stroke, in order and after the events already there; an end dead before the sub-step not counted; none where nothing happened |
 | the spans | a quarter exactly gives no event and the double below it one; held at either end, across a closed chain's start, after chains of both kinds, both spans of a closed chain, the last of an open chain, a span of one side, each against its own reference; none from a held node that is not an anchor, nor in a closed chain without anchors, every node held |
-| the refusals | each refusal of the four routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
+| the faces that become inert | on the wall nodes' flags at the start and at the end of a sub-step: a node alone, two inert neighbours (`FACE_INERT` with its count, face and stroke), a side already inert, the side across a closed chain's start, a side of the second chain (the sides counted across the chains), a node no longer inert, nothing new |
+| the refusals | each refusal of the five routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
 | the ranks | 2 to 4 simulated ranks (block $b$ on rank $5b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
 
 <figure>
@@ -50,13 +51,15 @@ before and after, which check what the numbers mean. Neither is part of the ctes
 
 ## Results
 
-Measured with gfortran 13.3 on aarch64, with the release flags and with the bounds checked: the checks pass at 1 and 8
-threads with the same output; built without OpenMP, 107 pass, the simulated ranks skipped.
+Measured with gfortran 13.3.0 on x86_64, with the release flags and with the bounds checked: the 122 checks pass at
+1 and 8 threads with the same output; built without OpenMP, 117 pass, the simulated ranks skipped. The 112 checks
+before the faces that become inert were measured the same way with gfortran 13.3 on aarch64.
 
 In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 114 of
-114 tests passed), the 112 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing exchange
-counts the collective calls of `Morph_LS_Checks_Fluid`: 4 allgathers, 2 swaps and 2 ordered sums in a sub-step where
-two regions join, 3 allgathers, 2 swaps and 2 ordered sums in one where no node changes (no gather of changed nodes).
+114 tests passed), the 122 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing
+exchange counts the collective calls of `Morph_LS_Checks_Fluid`: 4 allgathers, 2 swaps and 2 ordered sums in a
+sub-step where two regions join, 3 allgathers, 2 swaps and 2 ordered sums in one where no node changes (no gather of
+changed nodes).
 
 Against the emulation, the Fortran gives the same bits on 1 and 3 simulated ranks in these cases:
 
@@ -90,15 +93,16 @@ fourteen cases are those of the emulation alone.
 
 ## Strength of the test
 
-Each of the 112 checks fails under at least one of 283 deliberate changes of the module, and the test catches 282 of
-them:
+Each of the 122 checks fails under at least one of 308 deliberate changes of the module, 25 of them of
+`Morph_LS_Checks_Inert`, and the test catches 307 of them:
 
 | Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
 |---|---|---|---|---|---|
-| 283 | 282 | 280 | 1 | 1 | 1, equivalent |
+| 308 | 307 | 305 | 1 | 1 | 1, equivalent |
 
-- **A failed check**: among them the verdict taken on one rank only, and each of the seven returns after a collective
-  call dropped.
+- **A failed check**: among them the verdict taken on one rank only, and each of the seven returns after a
+  collective call dropped; in `Morph_LS_Checks_Inert`, each half of each refusal's test and each return after a
+  refusal dropped.
 - **The crash**: the return after its refusals dropped: the step goes on with what it refused.
 - **The time limit**: the gather of the changed nodes skipped by a rank that has none: the ranks no longer make the
   same calls.
@@ -107,11 +111,12 @@ them:
   is 0 either way.
 
 The module has no OpenMP clause to change: its one parallel loop has its index as its only variable, private by
-OpenMP's rule, and each block writes its own partials and its own list of changed nodes. Some parts have no change in
-the list, being equivalent: which of the changed nodes of an edge or of a cell takes its term (they are neighbours, in
-one group either way); in `Morph_LS_Checks_Spans`, the return after its refusal of no chain (the first failure is
-kept, and with no chain there is no span to give an event) and the face's 0 at the start (read only once a span has
-set it).
+OpenMP's rule, and each block writes its own partials and its own list of changed nodes. Some parts have no change
+in the list, being equivalent: which of the changed nodes of an edge or of a cell takes its term (they are
+neighbours, in one group either way); in `Morph_LS_Checks_Spans`, the return after its refusal of no chain (the
+first failure is kept, and with no chain there is no span to give an event) and the face's 0 at the start (read only
+once a span has set it); in `Morph_LS_Checks_Inert`, the return after its refusal of no chain (the first failure is
+kept, and with no chain no side gives an event).
 
 ## Assessment
 

@@ -75,7 +75,8 @@ $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `
    nodes of the start. Every node must then lie at least 3 nodes inside the grid's edge, as the start asks of the wall.
 10. **The checks and the events**: the volume the burning sides swept (`Morph_LS_Checks_Swept`, each side with the
     displacement of its wall segment in the sub-step), $D$, the spans next to held anchors
-    (`Morph_LS_Checks_Spans`) and the events of the touches and of the ends (`Morph_LS_Checks_Events`).
+    (`Morph_LS_Checks_Spans`), the sides whose two wall nodes became inert (`Morph_LS_Checks_Inert`) and the events
+    of the touches and of the ends (`Morph_LS_Checks_Events`) ([The events of a sub-step](#the-events-of-a-sub-step)).
 11. **The sums** of the regression ([What the regression keeps](#what-the-regression-keeps)).
 
 The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step that is not of the
@@ -125,6 +126,16 @@ on the end sides of an open chain; a side whose two nodes coincide carries nothi
 The speed read at a node stays between the least and the largest of the displacements asked of that side and of
 the two beside it. A displacement that jumps from one wall segment to the next, between two materials or beside a
 segment that does not burn, therefore makes no overshoot and needs no flag, and the speed never changes sign.
+
+### The events of a sub-step
+
+Step 10 appends them in this order, each with the stroke: `SPAN_BLOCKEDGE`, `FACE_INERT`, then `FRONTS_MERGE` and
+`PATCH_CONSUMED` ([Checks of a Sub-Step](checks.md#the-events)). The face of an event is a wall segment, in the order
+of the wall the start was given, or 0 where the event has none (`FRONTS_MERGE`, an island burnt out): the first two
+give a side of the chains of wall nodes, which the sub-step makes the wall segment of that side; the ends of
+`PATCH_CONSUMED` are wall segments already. `FACE_INERT` gives the first face that became inert and their number;
+all of them are read from the regression: side $s$ of the chains, both of whose nodes have `reg%nodes%inert` set,
+is wall segment `reg%cseg(s)`.
 
 ### Why the fluid is compared before the band
 

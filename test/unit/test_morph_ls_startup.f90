@@ -946,6 +946,7 @@ contains
         w = SENT
         call Morph_LS_Inert_Field ( gr, v, s, casing=fc, plane_p=pp, plane_n=pn )
         ok = s%ok()
+        nf = -1
         call Morph_LS_Startup_Field ( gr, f, dval, dg, smat, cs, ct, materials(gr, 2), ph0, w, nf, s )
         ok = ok .and. s%ok() .and. nf == 0
         do k = 1, size(gr%blk)

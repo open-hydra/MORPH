@@ -50,6 +50,14 @@
 !>     D = 9 h but for the nodes' error at the corner (under half a cell:
 !>     not derived), count 1, its face the wall segment of the span's first
 !>     side, the last one (28), not the side's own number (1).
+!>   * The strip on its casing: its wall numbered backward (side 1 is wall
+!>     segment 16), its mirror planes, a casing y = 1/2 - 7 h/4 under it.
+!>     phi is linear: with calls of 0.7 h in 3 sub-steps the 7th ends at
+!>     D = 1.63 h, the 8th (call 3, fraction 2/3) at 1.87 h, with every node
+!>     cut onto the casing beyond the front: FACE_INERT, count 16, face 16,
+!>     the stroke that D. The call after it makes 3 sub-steps, no event.
+!>   * Through the facade: a module that uses nothing of MORPH but Morph_API
+!>     starts a round port, moves it, packs, frees, unpacks and moves it.
 !>   * The start's stroke t0 > 0: while the largest D at the end of a
 !>     sub-step is within t0, phi is phi0 + D at the nearest point of the
 !>     initial front and the wall nodes read that field itself. The strip
@@ -129,7 +137,8 @@
 !>     (the half island also under a casing: the plane a mirror beside a
 !>     casing), on the grain with its held corner through its event, with
 !>     its casing and with an inert plane in its place, and on half the
-!>     grain, its casing and a mirror plane. With a start's stroke (the
+!>     grain, its casing and a mirror plane, and on the strip on its casing
+!>     with a displacement that varies by side. With a start's stroke (the
 !>     sub-steps of the start made here from Morph_LS_Velocity_Slopes,
 !>     Morph_LS_Startup_Field and the fluid's check, the nodes on
 !>     Morph_LS_Startup_Point through a field of this program's own): the
@@ -309,6 +318,73 @@ contains
   end subroutine own_at
 end module test_morph_regression_advance_fld
 
+!> The regression through the facade: this module uses nothing of MORPH but
+!> Morph_API, so it compiles only where the facade exports what a caller of
+!> the regression needs. A round port of 32 sides, no body.
+module test_morph_regression_advance_api
+  use iso_fortran_env, only: I4 => int32, R8 => real64
+  use Morph_API
+  implicit none
+  private
+  public :: through_facade
+contains
+  pure integer(I4) function one ( x, y )
+    real(R8), intent(in) :: x, y
+    one = 1
+    if ( x /= x .or. y /= y ) one = 0
+  end function one
+
+  subroutine through_facade ( ok )
+    logical, intent(out) :: ok(5)
+    real(R8), parameter :: H = 1.0_R8 / 32.0_R8, PI = 3.14159265358979323846_R8
+    type(morph_regression_t)      :: reg
+    type(morph_wall2d_t)          :: wall
+    type(morph_reg_params_t)      :: par
+    type(morph_event_list_t)      :: ev
+    type(morph_status_t)          :: st
+    type(morph_exchange_serial_t) :: ex
+    integer(I4), allocatable :: ints(:)
+    real(R8),    allocatable :: reals(:)
+    real(R8)    :: frac, d(32), th
+    integer(I4) :: k
+    allocate( wall%x(2,32), wall%seg(2,32), wall%kind(32), wall%mat(32) )
+    do k = 1, 32
+      th = 2.0_R8*PI*real(k-1, R8)/32.0_R8
+      wall%x(:,k)   = [ 0.2_R8*cos(th), 0.2_R8 + 0.2_R8*sin(th) ]
+      wall%seg(:,k) = [ k, mod(k, 32) + 1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    par%M            = 10.0_R8
+    par%m_off        = 14.0_R8*H
+    par%reinit_iters = 2
+    call Morph_Regression_Init ( reg, wall, 8, [ 8, 6 ], H, [ -1.0_R8, -0.5_R8 ], [ (0, k = 1, 48) ], par, one, ex, st )
+    ok(1) = st%ok() .and. reg%ready
+    d = 0.5_R8*H
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    ok(2) = st%ok() .and. frac == 1.0_R8 .and. ev%n == 0
+    call Morph_Regression_Pack ( reg, ex, ints, reals, st )
+    ok(3) = st%ok() .and. allocated(ints) .and. allocated(reals)     ! each read guarded on its own: a refused call
+    if ( ok(3) ) ok(3) = size(ints) > 2 .and. size(reals) > 0        ! leaves the arrays unallocated
+    if ( ok(3) ) ok(3) = ints(2) == MORPH_REG_STATE_VERSION
+    call Morph_Regression_Free ( reg )
+    ok(4) = .not. reg%ready
+    if ( .not. ( allocated(ints) .and. allocated(reals) ) ) then
+      ok(4) = .false.
+      ok(5) = .false.
+      return
+    endif
+    call Morph_Regression_Unpack ( reg, ints, reals, [ (0, k = 1, 48) ], one, ex, st )
+    ok(4) = ok(4) .and. st%ok() .and. reg%ready
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    ok(5) = st%ok() .and. frac == 1.0_R8 .and. ev%n == 0
+    if ( ok(5) ) ok(5) = allocated(reg%D)                            ! a refused unpack leaves D unallocated
+    if ( ok(5) ) ok(5) = all( reg%D == H )
+    call Morph_Regression_Free ( reg )
+  end subroutine through_facade
+end module test_morph_regression_advance_api
+
+
 program test_morph_regression_advance
   use iso_fortran_env,     only: I4 => int32, I8 => int64, R8 => real64
   use Morph_Types_m
@@ -331,6 +407,7 @@ program test_morph_regression_advance
   use test_morph_regression_advance_mat
   use test_morph_regression_advance_fld
   use test_morph_regression_advance_fex
+  use test_morph_regression_advance_api
   !$ use omp_lib
 
   implicit none
@@ -394,6 +471,8 @@ program test_morph_regression_advance
   call island ()
   call half_island ()
   call corner ()
+  call inert_strip ()
+  call facade ()
   call start_stroke ()
   call start_tilt ()
   call start_jump ()
@@ -1315,7 +1394,7 @@ contains
     real(R8),    allocatable :: xp(:,:), vfree(:,:,:)
     type(morph_status_t)     :: stf
     integer(I4), allocatable :: from(:)
-    logical,     allocatable :: alp(:,:), burn(:)
+    logical,     allocatable :: alp(:,:), burn(:), inp(:)
     integer(I4) :: n, k, s, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl
     real(R8)    :: dmax, t, px, py, d2, qx, qy, dv, dv2, sw, eik, stroke
     logical     :: done, halt, instart
@@ -1415,6 +1494,7 @@ contains
       if ( instart ) gath%exact => o%fld
       xp  = o%nodes%x
       alp = o%nodes%alive
+      inp = o%nodes%inert
       if ( hasc ) then
         call Morph_LS_Nodes_Step ( o%nodes, gath, front, tree, dmax/real(n, R8), .true., o%cnt, st, casing=fc, &
                                    plane_p=pp, plane_n=pn, plane_mirror=mir, hold=o%hold )
@@ -1430,6 +1510,8 @@ contains
       stroke = maxval(o%D)
       ne0    = ev%n
       call Morph_LS_Checks_Spans ( o%nodes%x, o%xref, o%nodes%first, o%nodes%closed, o%nodes%anchor, o%hold, stroke, ev, st )
+      if ( .not. st%ok() ) return
+      call Morph_LS_Checks_Inert ( inp, o%nodes%inert, o%nodes%first, o%nodes%closed, stroke, ev, st )
       if ( .not. st%ok() ) return
       do e = ne0 + 1, ev%n
         ev%ev(e)%face = o%sseg(ev%ev(e)%face)
@@ -1563,6 +1645,78 @@ contains
   end subroutine both
 
 
+  !> The strip's wall numbered from its last segment to its first (segment j
+  !> joins vertices 17 - j and 18 - j), its two mirror planes, and a casing
+  !> y = 1/2 - 7 h/4 across the grid, the propellant above it.
+  subroutine strip_cased ( wall, fc, pp, pn )
+    type(morph_wall2d_t),   intent(out) :: wall
+    type(morph_ls_front_t), intent(out) :: fc
+    real(R8),               intent(out) :: pp(2,2), pn(2,2)
+    type(morph_status_t) :: st
+    integer(I4) :: j
+    call strip_wall ( wall, 0.5_R8 )
+    do j = 1, 16
+      wall%seg(:,j) = [ 17 - j, 18 - j ]
+    enddo
+    pp = reshape([ -0.5_R8, 0.5_R8, 0.5_R8, 0.5_R8 ], [2,2])
+    pn = reshape([ 1.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,2])
+    call Morph_LS_Front_Init ( reshape([ -2.0_R8, 0.5_R8 - 1.75_R8*H, 2.0_R8, 0.5_R8 - 1.75_R8*H ], [2,2]), &
+                               reshape([ 1, 2 ], [2,1]), fc, st )
+    if ( .not. st%ok() ) call check ( .false., 'the strip''s casing: ' // trim(st%message) )
+  end subroutine strip_cased
+
+
+  subroutine inert_strip ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_ls_front_t)   :: fc
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(16), frac, s, pp(2,2), pn(2,2)
+    integer(I4) :: i, made, n0
+    logical     :: ok
+
+    call strip_cased ( wall, fc, pp, pn )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, casing=fc, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    if ( ok ) ok = reg%nodes%nch == 1 .and. reg%cseg(1) == 16 .and. .not. any( reg%nodes%inert )
+    call check ( ok, 'the strip 7 h/4 above its casing: started, side 1 the wall segment 16, no node inert' )
+    if ( .not. st%ok() ) return
+    d = 0.7_R8*H
+    call run ( reg, d, 4, ev, made, frac, st )
+    ok = st%ok() .and. reg%ready .and. ev%n == 1 .and. made == 3 .and. frac == 2.0_R8/3.0_R8
+    s  = 0.0_R8
+    if ( ok ) then
+      s  = ev%ev(1)%stroke
+      ok = ev%ev(1)%code == MORPH_EV_FACE_INERT .and. ev%ev(1)%stops .and. ev%ev(1)%count == 16 .and. &
+           ev%ev(1)%face == 16 .and. all( reg%nodes%inert )
+    endif
+    call check ( ok, 'the strip on its casing: one event, FACE_INERT that stops, count 16, face 16, in call 3 at ' // &
+                 'the fraction 2/3, every node inert; the status OK, the regression ready' )
+    write(*,'(A,F8.4,A,I0,A,F7.4)') '   # the strip on its casing: inert at the stroke ', s/H, ' h, in call ', made, &
+          ', fraction ', frac
+    call check ( s == maxval(reg%D) .and. abs(s - (2.0_R8 + 2.0_R8/3.0_R8)*d(1)) <= 4.0_R8*epsilon(1.0_R8)*s, &
+                 'the strip on its casing: the stroke of the event 8 sub-steps of 0.7 h / 3, the D of the regression' )
+    n0 = reg%nsub
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( st%ok() .and. frac == 1.0_R8 .and. ev%n == 1 .and. reg%nsub == n0 + 3 .and. all( reg%nodes%inert ), &
+                 'the strip on its casing: the call after it makes its 3 sub-steps, no new event, every node inert' )
+    call Morph_Regression_Free ( reg )
+  end subroutine inert_strip
+
+
+  subroutine facade ()
+    logical :: ok(5)
+    call through_facade ( ok )
+    call check ( ok(1), 'through Morph_API alone: a round port of 32 sides started' )
+    call check ( ok(2), 'through Morph_API alone: one call of 0.5 h applied whole, no event' )
+    call check ( ok(3), 'through Morph_API alone: the state packed, of the version MORPH_REG_STATE_VERSION' )
+    call check ( ok(4), 'through Morph_API alone: freed, then unpacked, ready' )
+    call check ( ok(5), 'through Morph_API alone: the next call applied whole, D = h on every segment' )
+  end subroutine facade
+
+
   subroutine chains ()
     type(morph_wall2d_t)     :: wall
     type(morph_ls_front_t)   :: fc, fp, none
@@ -1637,6 +1791,10 @@ contains
     p1(:,1) = [ 0.0_R8, 0.375_R8 ]
     n1(:,1) = [ 1.0_R8, 0.0_R8 ]
     call both ( 'half the grain', wall, params(), d3(1:14), 20, .true., fc, p1, n1, [ .true. ], hv(1:15), 1 )
+    hv = .false.
+    call strip_cased ( wall, fc, pp, pn )
+    call both ( 'the strip on its casing', wall, params(), d2(1:16), 5, .true., fc, pp, pn, [ .true., .true. ], &
+                hv(1:17), 1 )
   end subroutine chains
 
 

@@ -43,6 +43,7 @@ MORPH later took the three `cmake/` flag files, also verbatim, and adapted:
 | 2026-12-18 to 2026-12-23 | The end of a wall in the wall nodes: symmetry planes flagged as mirrors, the lost nodes, the ends walked to the front's crossing with a symmetry plane, the lost anchors on the tip of the front, the thin tips; the start's extension along the body's normal where the propellant's wedge at an end is wider than 90 degrees |
 | 2026-12-24 | What the start keeps for the steps that follow, and the block vertices of the wall's map; the sub-steps of the regression (`Morph_Regression_Advance`), through the start's stroke and after it |
 | 2026-12-25 | The speed of the front from the sides of the wall, a limited line per side; the state of a regression for a restart (`Morph_Regression_Pack`, `Morph_Regression_Unpack`) |
+| 2026-12-26 | The faces that become inert on the casing or an inert plane (`FACE_INERT`); the regression exported by the facade |
 
 ## Next steps
 
