@@ -89,7 +89,7 @@ fill the results. Among those of the speed from a wall: a front on a wall whose 
 has no chain, and a front with a vertex that is a NaN. A rank with no active block has nothing to do.
 
 **Simulated ranks.** 2, 3 and 4 ranks (threads exchanging through `Morph_Exchange_Sim`), block $b$ on rank
-$3b \bmod n$, and 3 ranks with one rank owning only inactive blocks: each rank's blocks must have the bits of one rank,
+$5b \bmod n$, and 3 ranks with one rank owning only inactive blocks: each rank's blocks must have the bits of one rank,
 for the ellipse.
 
 ## Results

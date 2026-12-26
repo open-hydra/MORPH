@@ -20,7 +20,7 @@ ctest --test-dir build -R test_morph_regression_init
 ## Setup
 
 The start runs on a grid of 64 $\times$ 48 nodes, 8 $\times$ 6 blocks of 8 $\times$ 8, spacing $h = 1/32$, first
-node $(-1, -1/2)$, on one rank except in the simulated ranks (OpenMP threads, block $b$ on rank $3b \bmod n$). The
+node $(-1, -1/2)$, on one rank except in the simulated ranks (OpenMP threads, block $b$ on rank $5b \bmod n$). The
 expected values are written from the geometry, not from the kernels.
 
 | Case | What it is |

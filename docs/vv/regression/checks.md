@@ -37,7 +37,7 @@ What the test checks, 112 checks in all:
 | the events | the touches, the islands gone and the ends dead, each event with its count, face and stroke, in order and after the events already there; an end dead before the sub-step not counted; none where nothing happened |
 | the spans | a quarter exactly gives no event and the double below it one; held at either end, across a closed chain's start, after chains of both kinds, both spans of a closed chain, the last of an open chain, a span of one side, each against its own reference; none from a held node that is not an anchor, nor in a closed chain without anchors, every node held |
 | the refusals | each refusal of the four routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
-| the ranks | 2 to 4 simulated ranks (block $b$ on rank $3b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
+| the ranks | 2 to 4 simulated ranks (block $b$ on rank $5b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
 
 <figure>
   --8<-- "docs/vv/regression/images/checks-limit.svg"

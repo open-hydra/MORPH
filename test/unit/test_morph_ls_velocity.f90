@@ -1202,7 +1202,7 @@ contains
   end subroutine extension_ranks
 
 
-  !> n ranks, block b on rank mod(3 b, n); idle: rank n-1 owns only inactive
+  !> n ranks, block b on rank mod(5 b, n); idle: rank n-1 owns only inactive
   !> blocks. Each rank's V against one rank's, block by block.
   subroutine ranks_case ( n, idle )
     integer(I4), intent(in) :: n
@@ -1219,7 +1219,7 @@ contains
 
     act = pattern()
     do b = 1, NB
-      own(b) = mod(3*b, n)
+      own(b) = mod(5*b, n)
       if ( idle ) then
         own(b) = n - 1
         if ( act(b) ) own(b) = mod(b, n-1)

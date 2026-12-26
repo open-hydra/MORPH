@@ -39,7 +39,7 @@ The measurements of these pages were made with gfortran 13.3 on aarch64, with th
 | `test_morph_ls_velocity` | 119 (111) | 241: 86 of the slopes, the vertex rule and the extension, 46 of the limited slopes, 109 of the speed from a wall and of the bounds | of the 86: 84 (83, 1 by a crash); of the 46: all, each by a failed check; of the 109: 102 (100, 2 by a crash) and 6 races, each caught in 14 to 20 runs of 20 | 2 change only the order of operations, which the emulation catches; 1 writes outside an array, caught with the bounds checked | [Speed in the Band](velocity.md) |
 | `test_morph_ls_fill` | 62 (53) | 209 | 203 (197, 6 by a crash) | 6 within the test's tolerances; the emulation catches them | [Fill of New Blocks](fill.md) |
 | `test_morph_ls_band_follow` | 38 (28) | 72 | 69 (68, 1 by a crash) | 3 change no result | [Band That Follows the Front](band-follow.md) |
-| `test_morph_ls_startup` | 76 (73) | 108: 72 of the two field routines, 36 of the field at a point | of the 72: 67, 67 and 66 in three rounds, 67 in a fourth; of the 36: 34 | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
+| `test_morph_ls_startup` | 77 (74) | 111: 75 of the two field routines, 36 of the field at a point | of the 72: 67, 67 and 66 in three rounds, 67 in a fourth; of the 75: 69 in a fifth; of the 36: 34 | races the test seldom shows, and changes of no effect | [Inert Field and Start-Up](startup.md) |
 | `test_morph_ls_nodes`, `test_morph_ls_nodes_end` | 155, 121 | 556 | 485 (479, 5 by a crash, 1 by the time limit) | 71: the sub-steps' program catches 4; 67 pass the whole suite: the emulation catches 32 at the end of a wall; the others equivalent, or of paths no case reaches | [Wall Nodes](wall-nodes.md) |
 | `test_morph_ls_checks` | 112 (107) | 283 | 282 (280, 1 by a crash, 1 by the time limit) | 1 equivalent | [Checks of a Sub-Step](checks.md) |
 | `test_morph_regression_init` | 142 | 111, of the extension's direction, of what the start keeps and of the map's block vertices | 109 (104, 5 by a crash) | 2 that pass: 1 of no effect, 1 guard of arguments that a later step refuses; the rest of the start and of its wall: no changes recorded, bit for bit against an emulation | [Regression Start](start.md) |
@@ -55,7 +55,7 @@ each other: ctest stops such a test after 300 s.
 Every piece of the regression is pinned to the bit where its arithmetic allows it, against references that do not
 share its code: closed forms, oracles, brute force and independent emulations. Every piece gives the same bits for
 any split of its blocks among ranks and any number of threads. The deliberate changes show that the tests see what
-they claim to see: of the 2475 changes counted above, those the tests miss are explained one by one, as equivalent,
+they claim to see: of the 2478 changes counted above, those the tests miss are explained one by one, as equivalent,
 as an order of operations that only the emulations can pin, as a path no case reaches, as a guard of arguments that
 a later step refuses, as a race the test seldom shows, or as a read outside an array that only a build with the
 bounds checked stops. The sub-steps that chain the pieces are compared with the same chain written a second time in

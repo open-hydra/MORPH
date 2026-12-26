@@ -342,7 +342,8 @@ contains
     type(morph_ls_front_t) :: f, fe, fs
     type(morph_status_t)   :: st
     real(R8), allocatable  :: pi_(:,:,:), bad(:,:,:)
-    real(R8) :: pp(2,1), pn(2,1), p3(3,1)
+    real(R8) :: pp(2,1), pn(2,1), p3(3,1), u3(2,3)
+    integer(I4) :: kb
     call one_grid ( grid )
     call line_casing ( f )
     allocate( pi_(NBN, NBN, size(grid%blk)), bad(NBN, NBN, size(grid%blk) + 1) )
@@ -369,9 +370,12 @@ contains
     call Morph_LS_Inert_Field ( grid, pi_, st, plane_p=reshape([ QNAN, 0.0_R8 ], [2,1]), plane_n=pn )
     call check ( st%code == MORPH_ERR_INPUT .and. all( pi_ == SENT ), 'inert refused: a plane point that is NaN' )
     call Morph_LS_Inert_Field ( grid, pi_, st, plane_p=pp, plane_n=reshape([ PINF, 0.0_R8 ], [2,1]) )
-    call check ( st%code == MORPH_ERR_INPUT .and. all( pi_ == SENT ), 'inert refused: a normal that is infinite' )
+    call check ( st%code == MORPH_ERR_INPUT .and. all( pi_ == SENT ) .and. says( st, 'not finite' ), &
+                 'inert refused: a normal that is infinite' )
     call Morph_LS_Inert_Field ( grid, pi_, st, plane_p=pp, plane_n=reshape([ 0.0_R8, 0.0_R8 ], [2,1]) )
     call check ( st%code == MORPH_ERR_INPUT .and. all( pi_ == SENT ), 'inert refused: a normal of length zero' )
+    call Morph_LS_Inert_Unit ( reshape([ 3.0_R8, 4.0_R8, PINF, 0.0_R8, 0.0_R8, 0.0_R8 ], [2,3]), u3, kb )
+    call check ( kb == 2, 'the unit normals name the first plane whose normal is infinite' )
     call make_front ( reshape([ 0.0_R8, 0.0_R8 ], [2,1]), reshape([ integer(I4) :: ], [2,0]), fe )
     call Morph_LS_Inert_Field ( grid, pi_, st, casing=fe )
     call check ( st%code == MORPH_ERR_INPUT .and. all( pi_ == SENT ) .and. says( st, 'casing is empty' ), &
@@ -890,7 +894,7 @@ contains
 
   ! ------------------------------------------------------------ the ranks
 
-  !> n ranks, block b on rank mod(3 b, n): the inert field (casing and planes)
+  !> n ranks, block b on rank mod(5 b, n): the inert field (casing and planes)
   !> and the start-up (material 2 everywhere) of each rank against one rank's.
   subroutine ranks ( n )
     integer(I4), intent(in) :: n
@@ -906,7 +910,7 @@ contains
 
     act = pattern()
     do b = 1, NB
-      own(b) = mod(3*b, n)
+      own(b) = mod(5*b, n)
     enddo
     pp = reshape([ 1.0_R8, 0.0_R8, 0.0_R8, -0.5_R8 ], [2,2])
     pn = reshape([ -2.0_R8, 0.0_R8, 0.0_R8, 4.0_R8 ], [2,2])

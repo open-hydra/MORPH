@@ -17,7 +17,7 @@ The grid has 40 $\times$ 32 nodes, 5 $\times$ 4 blocks of 8 $\times$ 8, spacing 
 $(-3/4, -5/8)$, with blocks 1, 7 and 20 inactive. With $h$ dyadic, every node coordinate is exact, and the lengths and
 values of the cases are dyadic too: every operation is exact, so the expected values are written from the geometry,
 not from the kernels, and compared bit for bit. The simulated ranks are OpenMP threads, block $b$ on rank
-$3b \bmod n$ ([Ranks and Threads](../../development/parallel.md)).
+$5b \bmod n$ ([Ranks and Threads](../../development/parallel.md)).
 
 | Case | What is checked |
 |---|---|
@@ -33,7 +33,7 @@ $3b \bmod n$ ([Ranks and Threads](../../development/parallel.md)).
 | the field at a point (`Morph_LS_Startup_Point`), on the straight front | above, below and on the front: $\phi_0$ plus the segment's line, and as gradient the normal plus the slope along the segment; on a vertex and above it, no slope; a point of each material over the other's side: the line and the slope of the walk; material 0, and a material no segment has; with another line as the extended front, $\phi_0$ from it and $D$ from the initial one |
 | the field at a point on a square corner, on a front folded back, on three stretches of two materials | in the vertex's fan, the value of the segment on the point's side of the bisector and the radial gradient; on the vertex, its pseudo-normal; on the front's first and last vertex, each one's own normal; on the middle of the segment after the corner, that segment's normal; inside the solid's corner, the nearer segment's normal reversed and its slope; on the folded front's vertex, whose pseudo-normal has length 0, a segment's normal; between two stretches of its material, the nearer one's line and slope, backward or forward |
 | the field at a point without an extended front, without an initial front; at every node of the grid | $\phi_0$ `huge` and the slope alone; $\phi_0$ and its gradient; at every node, with its material, the value of `Morph_LS_Startup_Field`, bit for bit |
-| the refusals of both routines | each with an input that no later refusal rejects, or its own message where the next refusal has the same code; $\phi$, $\phi_I$ and the count untouched |
+| the refusals of both routines | each with an input that no later refusal rejects, or its own message where the next refusal has the same code; $\phi$, $\phi_I$ and the count untouched; the unit normals of three planes, the second's normal infinite: `Morph_LS_Inert_Unit` names the second |
 | 2, 3 and 4 simulated ranks | each rank's blocks have the bits of one rank, inert field and start-up |
 
 The cross-check against an emulation: a Python emulation computes both routines node by node, in the same order of
@@ -42,8 +42,8 @@ operations, and the Fortran built with `-ffp-contract=off` must give its bits. I
 ## Results
 
 Measured with gfortran 13.3.0 on x86_64, with the release flags (`-O3 -march=native -flto`, OpenMP), with
-`-ffp-contract=off` and with the bounds checked: the 76 checks pass at 1 and 8 threads, with the same output; built
-without OpenMP, 73 pass, the simulated ranks skipped. The 53 checks of the two field routines were measured the same
+`-ffp-contract=off` and with the bounds checked: the 77 checks pass at 1 and 8 threads, with the same output; built
+without OpenMP, 74 pass, the simulated ranks skipped. The 53 checks of the two field routines were measured the same
 way with gfortran 13.3 on aarch64. In the run of the whole suite on this machine (114 of 114 tests passed) the two
 outputs of the test are the same bytes. The test prints the counts of its straight front:
 
@@ -69,10 +69,11 @@ node's material, to the bit. With the displacement linear in $x$, the same formu
 
 ## Strength of the test
 
-Each of the 76 checks fails under at least one of 108 deliberate changes of the two modules: 72 of the two field
+Each of the 77 checks fails under at least one of 111 deliberate changes of the two modules: 75 of the two field
 routines (the inert value is now computed in `Morph_LS_Inert_Value`, which the wall nodes share) and 36 of the field
-at a point. The test was run on the 72 in three rounds with gfortran 13.3 on aarch64, and once more, on the tree with
-the field at a point, with gfortran 13.3.0 on x86_64 (round 4):
+at a point. The test was run on 72 of them in three rounds with gfortran 13.3 on aarch64, and once more, on the tree
+with the field at a point, with gfortran 13.3.0 on x86_64 (round 4); round 5 runs the 75, with three changes more of
+the refusal of a normal whose length is zero or not finite in `Morph_LS_Inert_Unit`, with gfortran 13.3.0 on x86_64:
 
 | Round | Caught | by a failed check | by the time limit | by a crash |
 |---|---|---|---|---|
@@ -80,15 +81,21 @@ the field at a point, with gfortran 13.3.0 on x86_64 (round 4):
 | 2 | 67 | 64 | 1 | 2 |
 | 3 | 66 | 63 | 1 | 2 |
 | 4 | 67 | 65 | 1 | 1 |
+| 5 | 69 | 67 | 1 | 1 |
 
 The time limit catches the walk without its bound on a closed front. The crashes are the shape of the nearest
-segments and their upper bound not checked: they are then read out of bounds. In round 4 the upper bound of the
-nearest segments, not checked, fails a check in place of the crash.
+segments and their upper bound not checked: they are then read out of bounds. In rounds 4 and 5 the upper bound of
+the nearest segments, not checked, fails a check in place of the crash. Of the three changes added in round 5 to the
+refusal in `Morph_LS_Inert_Unit`, the two that let an infinite normal through fail a check; the third, which
+compares the length with `huge` strictly, is equivalent: a finite sum of two squares is at most `huge`, so a length
+is at most its square root, far below `huge`, or not finite, and never `huge` itself. It passes. The field routine's
+own refusal of a normal that is not finite, removed, is caught by its message: `Morph_LS_Inert_Unit` then refuses
+the same normal with the same code.
 
 The 11 changes that drop a variable from a loop's private list or remove a reduction were each run 20 times at 8
 threads. Of these, 5 are caught in every round, in 3 to 20 runs of 20. The flag of a fallback shared is caught in 4,
-1 and 0 runs of 20 in rounds 1 to 3, a race the test seldom shows there, and in 20 of 20 in round 4. The 5 others
-are not caught, in any round:
+1 and 0 runs of 20 in rounds 1 to 3, a race the test seldom shows there, and in 20 of 20 in rounds 4 and 5. The 5
+others are not caught, in any round:
 
 | Change | Why the test does not fail |
 |---|---|
@@ -96,7 +103,7 @@ are not caught, in any round:
 | the nearest point and the body of the inert value shared | the field does not use them |
 | the flag of a point beyond the casing shared | a race between its assignment and its reading next to it, which the test did not show in 20 runs |
 
-In round 4 the five caught in every round before are each caught in 20 runs of 20.
+In rounds 4 and 5 the five caught in every round before are each caught in 20 runs of 20.
 
 The 36 changes of the field at a point were run once each, with gfortran 13.3.0 on x86_64. The test catches 34: 33
 by a failed check and 1 by a crash (without an initial front the routine goes on and reads a segment that is not
@@ -113,6 +120,7 @@ written for it; the refusals and the simulated ranks are checked too. The emulat
 sub-steps of the start, is checked in closed form on dyadic data, value and gradient, at each kind of place (off the
 front, on it, on a vertex and in its fan, inside a corner, between two stretches of a material), and against the
 field routine at every node. Every change of the two field routines that is not an OpenMP clause is caught, in every
-round, and every change of the field at a point but two that change no result. The limit is the threads: of the two
-shared flags that are races, the test shows one in 0 to 20 runs of 20, by the round and the machine, and never the
-other; the reduction it does not catch changes only the number in a refusal's message.
+round, but the equivalent one added in round 5 (the length compared with `huge` strictly); and every change of the
+field at a point but two that change no result. The limit is the threads: of the two shared flags that are races,
+the test shows one in 0 to 20 runs of 20, by the round and the machine, and never the other; the reduction it does
+not catch changes only the number in a refusal's message.

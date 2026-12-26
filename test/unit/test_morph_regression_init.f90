@@ -132,6 +132,7 @@ program test_morph_regression_init
     write(*,'(A)') 'ALL PASS'
   else
     write(*,'(A,I0,A)') 'FAIL: ', nfail, ' checks'
+    error stop 1
   endif
 
 contains
@@ -1044,7 +1045,7 @@ contains
   end subroutine refusals
 
 
-  !> n ranks, block b on rank mod(3 b, n): phi0, phiP0, phi_I, cp0 and nmat of
+  !> n ranks, block b on rank mod(5 b, n): phi0, phiP0, phi_I, cp0 and nmat of
   !> each rank's blocks and the nodes against one rank's.
   subroutine ranks ( n )
     integer(I4), intent(in) :: n
@@ -1059,7 +1060,7 @@ contains
     logical     :: oks(0:n-1)
 
     do b = 1, NB
-      own(b) = mod(3*b, n)
+      own(b) = mod(5*b, n)
     enddo
     call grain_wall ( wall )
     call line_casing ( fc )

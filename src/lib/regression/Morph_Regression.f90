@@ -50,7 +50,8 @@
 !>     w.d > OBTUSE, else d. Without a body on the end, e = d; planes whose
 !>     shapes step 6 will refuse are not read, and a plane without a unit
 !>     normal (of length zero, or after one) gives no direction;
-!>  4. refused: a wall vertex outside [x0 + 3 h, x0 + (N - 4) h] on an axis;
+!>  4. refused, before the extensions of step 3 are made: a wall vertex
+!>     outside [x0 + 3 h, x0 + (N - 4) h] on an axis;
 !>  5. the band: block b active when Morph_LS_Band_Block on the extended
 !>     front with thr = M h + t0 wants it (every rank decides every block);
 !>  6. at each node of this rank's active blocks: phi0 the signed distance

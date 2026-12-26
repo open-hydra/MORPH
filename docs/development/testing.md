@@ -27,7 +27,7 @@ newer, CMake registers no driver test, with only a warning.
 ## Unit programs
 
 Each program prints one line per check. A line that matches `FAIL` fails its test (ctest's
-`FAIL_REGULAR_EXPRESSION`), and every program but `test_morph_regression_init` also ends with `error stop 1` on a
+`FAIL_REGULAR_EXPRESSION`), and every program also ends with `error stop 1` on a
 failed check. `test/unit/run_unit.sh` runs a program in a directory of its own (some programs write files) with
 `OMP_NUM_THREADS` set, and keeps its output, which `test/same_files.sh` compares between 1 and 8 threads.
 

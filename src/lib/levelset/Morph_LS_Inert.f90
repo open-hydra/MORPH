@@ -141,8 +141,9 @@ contains
 
 
   !> The unit normals u(2, n) of the planes: un = n / sqrt(nx*nx + ny*ny);
-  !> bad = the first plane whose normal has length zero (or is not finite),
-  !> 0 if none (u is then not to be used).
+  !> bad = the first plane whose normal has no length to divide by (zero, or
+  !> not finite: a NaN, an infinite component, squares that overflow), 0 if
+  !> none; with bad /= 0, u is not to be used.
   pure subroutine Morph_LS_Inert_Unit ( plane_n, u, bad )
     real(R8),    intent(in)  :: plane_n(:,:)
     real(R8),    intent(out) :: u(:,:)
@@ -153,7 +154,7 @@ contains
     u   = 0.0_R8
     do kp = 1, size(plane_n,2)
       nrm = sqrt(plane_n(1,kp)*plane_n(1,kp) + plane_n(2,kp)*plane_n(2,kp))
-      if ( .not. (nrm > 0.0_R8) ) then
+      if ( .not. (nrm > 0.0_R8 .and. nrm <= huge(1.0_R8)) ) then
         bad = kp
         return
       endif

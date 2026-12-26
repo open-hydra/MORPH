@@ -26,8 +26,8 @@
 !>     an active block within m_off kept (at m_off included), beyond it
 !>     switched off: the set written by hand and the oracle's; the new blocks
 !>     hold the exact distance.
-!>   * A growing circle (V = -1, dt = 0.3h): the band at the start as the
-!>     prototype's (every block active, m_off = m_on), then 60 steps of
+!>   * A growing circle (V = -1, dt = 0.3h): the band at the start is what
+!>     Follow keeps of every block (m_off = m_on), then 60 steps of
 !>     Morph_LS_HJ_Step each followed by Morph_LS_Band_Follow (m_on 6.5h,
 !>     m_off 14.5h): at every step the oracle's set, from, count and bits, no
 !>     NaN; blocks switched on and off.

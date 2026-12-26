@@ -202,7 +202,7 @@ field routines (and the wall nodes' step) check them first. The status codes are
 |---|---|
 | `Morph_LS_Inert_Field` | $\phi_I$ at the nodes of this rank's active blocks |
 | `Morph_LS_Inert_Value` | $\phi_I$ at one point, the body that gives it, the nearest point on that body, and whether the nearest casing point is an open end |
-| `Morph_LS_Inert_Unit` | the unit normals of the planes, and the first plane whose normal has length zero |
+| `Morph_LS_Inert_Unit` | the unit normals of the planes, and the first plane whose normal has a length that is zero or not finite |
 | `Morph_LS_Psi` | $\min(\max(\phi_{P0}, \phi), \phi_I)$ at a node (elemental) |
 | `Morph_LS_Startup_Field` | $\phi = \phi_0 + D_n$ at the nodes of this rank's active blocks, and the fallbacks |
 | `Morph_LS_Startup_Value` | $D_n$ at one node, whether it fell back and, where asked, the slope of the line that gave it |

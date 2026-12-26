@@ -1585,7 +1585,7 @@ contains
     act(16) = .false.
     act(20) = .false.
     do b = 1, NB
-      own(b) = mod(3*b, n)
+      own(b) = mod(5*b, n)
     enddo
     call merge_fields ( f0, f1 )
     call island_fields ( g0, g1 )
