@@ -44,7 +44,7 @@
 !>     ranks; a refusal on one rank taken by all; grids of different sizes.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
 !> so. The output must be the same at 1 and 8 threads.
-module test_band_failing_exchange
+module test_band_follow_failing_exchange
   use iso_fortran_env, only: I4 => int32, R8 => real64
   use Morph_Types_m
   use Morph_Exchange,  only: morph_exchange_serial_t
@@ -86,7 +86,7 @@ contains
     if ( self%calls(2) == self%fail(2) ) call status%fail ( MORPH_ERR_EXCHANGE, 'failing exchange: swap' )
   end subroutine f_swap
 
-end module test_band_failing_exchange
+end module test_band_follow_failing_exchange
 
 
 program test_morph_ls_band_follow
@@ -100,7 +100,7 @@ program test_morph_ls_band_follow
   use Morph_AABB
   use Morph_LS_Fill
   use Morph_LS_Band
-  use test_band_failing_exchange
+  use test_band_follow_failing_exchange
 
   implicit none
 
