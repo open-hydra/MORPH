@@ -75,8 +75,9 @@ $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `
    nodes of the start. Every node must then lie at least 3 nodes inside the grid's edge, as the start asks of the wall.
 10. **The checks and the events**: the volume the burning sides swept (`Morph_LS_Checks_Swept`, each side with the
     displacement of its wall segment in the sub-step), $D$, the spans next to held anchors
-    (`Morph_LS_Checks_Spans`), the sides whose two wall nodes became inert (`Morph_LS_Checks_Inert`) and the events
-    of the touches and of the ends (`Morph_LS_Checks_Events`) ([The events of a sub-step](#the-events-of-a-sub-step)).
+    (`Morph_LS_Checks_Spans`), the sides whose two wall nodes became inert (`Morph_LS_Checks_Inert`), the fin pairs of
+    the start within `fin_angle` (`Morph_LS_Checks_Fins`) and the events of the touches and of the ends
+    (`Morph_LS_Checks_Events`) ([The events of a sub-step](#the-events-of-a-sub-step)).
 11. **The sums** of the regression ([What the regression keeps](#what-the-regression-keeps)).
 
 The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step that is not of the
@@ -129,9 +130,11 @@ segment that does not burn, therefore makes no overshoot and needs no flag, and 
 
 ### The events of a sub-step
 
-Step 10 appends them in this order, each with the stroke: `SPAN_BLOCKEDGE`, `FACE_INERT`, then `FRONTS_MERGE` and
-`PATCH_CONSUMED` ([Checks of a Sub-Step](checks.md#the-events)). The face of an event is a wall segment, in the order
-of the wall the start was given, or 0 where the event has none (`FRONTS_MERGE`, an island burnt out): the first two
+Step 10 appends them in this order, each with the stroke: `SPAN_BLOCKEDGE`, `FACE_INERT`, `FIN_CONSUMED`, then
+`FRONTS_MERGE` and `PATCH_CONSUMED` ([Checks of a Sub-Step](checks.md#the-events)). The face of an event is a wall
+segment, in the order of the wall the start was given, or 0 where the event has none (`FRONTS_MERGE`, an island
+burnt out). After a `FIN_CONSUMED` the caller gives the wall anew (a new start on a new mesh); a call made without
+it advances one sub-step and returns the event again. The first three
 give a side of the chains of wall nodes, which the sub-step makes the wall segment of that side; the ends of
 `PATCH_CONSUMED` are wall segments already. `FACE_INERT` gives the first face that became inert and their number;
 all of them are read from the regression: side $s$ of the chains, both of whose nodes have `reg%nodes%inert` set,
@@ -168,6 +171,7 @@ nodes; the difference does not accumulate.
 | `reinit_thr` | 0.03 | $E$ above this reinitialises |
 | `reinit_iters` | 4 | the iterations of a reinitialisation; $4\,\texttt{reinit\_iters} \le M - 2$ |
 | `reinit_beta` | 0.5 | its $\beta$ |
+| `fin_angle` | 2 degrees (0.03490658503988659 rad) | the largest half-angle of a fin pair that gives `FIN_CONSUMED` ([Checks of a Sub-Step](checks.md#the-fins-that-vanish-all-at-once)); at most $\pi/4$ |
 | `axisym` | false | the volumes in the meridian plane $(x, r)$, about the axis $r = 0$ |
 | `t0` | 0 | [m] the start's stroke: the sub-steps are of the start while the largest accumulated displacement is within it |
 
@@ -220,6 +224,7 @@ The contract that all the level-set modules share is on the [Surface Regression]
 | $4\,\texttt{reinit\_iters} > M - 2$ | `MORPH_ERR_INPUT` |
 | an open chain of wall nodes with neither a casing nor a plane for its ends | `MORPH_ERR_INPUT` |
 | a start's stroke `t0` negative or not finite | `MORPH_ERR_INPUT` |
+| `fin_angle` below 0, above $\pi/4$ or not finite | `MORPH_ERR_INPUT` |
 | more sub-steps than half the largest integer | `MORPH_ERR_INPUT` |
 | `material_at` not given, where the first sub-step of the call is of the start | `MORPH_ERR_INPUT` |
 | ranks that ask different largest displacements | `MORPH_ERR_INPUT` |

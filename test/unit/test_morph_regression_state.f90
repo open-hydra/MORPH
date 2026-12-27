@@ -21,7 +21,12 @@
 !>  * the grain on a plane that is no mirror, a corner held, of material 3
 !>    (the materials of its segments are not their kinds): 12 calls, with
 !>    reinitialisations, nodes that pass an anchor, and its event; its
-!>    first vertex is in no segment (vertex v is node v - 1).
+!>    first vertex is in no segment (vertex v is node v - 1);
+!>  * a tooth tapered 2.5 degrees between the mirror planes, 12 h tall, its
+!>    top 6 h wide: 5 calls of 0.7 h; after the second the caller makes
+!>    fin_angle 3 degrees (it was 2 at the start): the fin's event in call
+!>    4 and again in call 5, a state restarted after the change continues
+!>    with 3 degrees (fin_angle packed and unpacked).
 !>
 !> WHAT IS CHECKED, in each scene:
 !>  - the state packed after the start and after every call is read here,
@@ -154,13 +159,13 @@ program test_morph_regression_state
   integer(I4), parameter :: NBLK(2) = [ 8, 6 ]
   integer(I4), parameter :: NB      = NBLK(1)*NBLK(2)
   integer(I4), parameter :: OWN1(NB) = 0
-  integer(I4), parameter :: NSC     = 4            ! the scenes
+  integer(I4), parameter :: NSC     = 5            ! the scenes
   integer(I4), parameter :: MAXC    = 13           ! the calls of a scene, at most
   integer(I4), parameter :: MAXE    = 4            ! the events of a call kept
   !> the arrays of a state, as the module's header gives them: the mark (the
   !> bytes of MRST), the integers of the header, those of the sums, the real
   !> parameters, and the check value's place, multiplier and modulus
-  integer(I4), parameter :: MARK = 1297240916, NHEAD = 21, NSUM = 16, NPAR = 8, KCHK = 5
+  integer(I4), parameter :: MARK = 1297240916, NHEAD = 21, NSUM = 16, NPAR = 9, KCHK = 5
   integer(I8), parameter :: FMUL = 65599_I8, FMOD = 2147483647_I8
 
   !> What a call leaves: the state, and what the call returned.
@@ -177,7 +182,7 @@ program test_morph_regression_state
 
   !> A scene: the arguments of its start, the displacement of each call, the
   !> calls, and the change of the parameters the caller makes after call kpar
-  !> (chg 1: M = 12; chg 2: reinit_thr = 1e-9).
+  !> (chg 1: M = 12; chg 2: reinit_thr = 1e-9; chg 3: fin_angle = 3 degrees).
   type :: scene_t
     character(len=28)        :: name = ''
     type(morph_wall2d_t)     :: wall
@@ -286,6 +291,35 @@ contains
   end subroutine island_wall
 
 
+  !> A tooth 12 h tall between the mirror planes x = -+1/2, its base at y =
+  !> 1/4, its top 6 h wide, its flanks tapered by a (rad): 12 sides along
+  !> each part of the base and each flank, 6 along the top.
+  subroutine tooth_wall ( wall, a )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8),             intent(in)  :: a
+    real(R8)    :: xb
+    integer(I4) :: k
+    xb = 3.0_R8*H + (12.0_R8*H)*tan(a)
+    allocate( wall%x(2,55), wall%seg(2,54), wall%kind(54), wall%mat(54) )
+    do k = 0, 12
+      wall%x(:,k+1)  = [ -0.5_R8 + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), 0.25_R8 ]
+      wall%x(:,k+43) = [ xb + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), 0.25_R8 ]
+    enddo
+    do k = 1, 11
+      wall%x(:,k+13) = [ -xb + (xb - 3.0_R8*H)*(real(k, R8)/12.0_R8), 0.25_R8 + real(k, R8)*H ]
+      wall%x(:,k+31) = [ 3.0_R8*H + (xb - 3.0_R8*H)*(real(k, R8)/12.0_R8), 0.625_R8 - real(k, R8)*H ]
+    enddo
+    do k = 0, 6
+      wall%x(:,k+25) = [ -3.0_R8*H + real(k, R8)*H, 0.625_R8 ]
+    enddo
+    do k = 1, 54
+      wall%seg(:,k) = [ k, k+1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+  end subroutine tooth_wall
+
+
   !> The grain's wall from (1/2, 3/4) down to (1/2, 3/8), along y = 3/8 to
   !> (-1/2, 3/8) (to (0, 3/8) when half) and up to (-1/2, 3/4), nodes 1/16
   !> apart; segment ns + 1 - k from vertex k to k + 1.
@@ -390,6 +424,20 @@ contains
       sc(4)%d(k) = (0.8_R8*H)*(1.0_R8 + 0.1_R8*cos(real(k, R8)))
     enddo
     sc(4)%ncalls = 12
+
+    sc(5)%name = 'a tooth tapered 2.5 degrees'
+    call tooth_wall ( sc(5)%wall, 0.04363323129985824_R8 )
+    sc(5)%par  = params()
+    allocate( sc(5)%pp(2,2), sc(5)%pn(2,2), sc(5)%d(54) )
+    sc(5)%pp(:,1) = [ -0.5_R8, 0.25_R8 ]
+    sc(5)%pn(:,1) = [  1.0_R8, 0.0_R8 ]
+    sc(5)%pp(:,2) = [  0.5_R8, 0.25_R8 ]
+    sc(5)%pn(:,2) = [ -1.0_R8, 0.0_R8 ]
+    sc(5)%mir     = [ .true., .true. ]
+    sc(5)%d       = 0.7_R8*H
+    sc(5)%ncalls  = 5
+    sc(5)%kpar    = 2
+    sc(5)%chg     = 3
   end subroutine scenes
 
 
@@ -441,6 +489,7 @@ contains
     if ( st%ok() .and. c == s%kpar ) then
       if ( s%chg == 1 ) reg%par%M = 12.0_R8
       if ( s%chg == 2 ) reg%par%reinit_thr = 1.0e-9_R8
+      if ( s%chg == 3 ) reg%par%fin_angle = 0.05235987755982989_R8
     endif
   end subroutine advance
 
@@ -578,10 +627,10 @@ contains
          size(p%reals) == 3 + 2*NPAR + 2*nv + 4*cnv + 3*cns + 4*npl + ns + 3 + 18*nn + 3*n2*nact
     if ( .not. ok ) return
     associate ( a => p%ints, r => p%reals )
-      ok = all( a(1:NHEAD) == [ MARK, 1, size(a), size(r), own_check ( a, r ), NBN, NBLK(1), NBLK(2), nv, ns, nn, nch, &
+      ok = all( a(1:NHEAD) == [ MARK, 2, size(a), size(r), own_check ( a, r ), NBN, NBLK(1), NBLK(2), nv, ns, nn, nch, &
                                 npl, cnv, cns, nact, b2i(allocated(reg%phi0)), b2i(s%par%axisym), s%par%reinit_iters, &
                                 b2i(reg%par%axisym), reg%par%reinit_iters ] )
-      ok = ok .and. MORPH_REG_STATE_VERSION == 1
+      ok = ok .and. MORPH_REG_STATE_VERSION == 2
       ki = NHEAD
       ok = ok .and. all( a(ki+1:ki+2*ns) == reshape( s%wall%seg, [ 2*ns ] ) )
       ki = ki + 2*ns
@@ -628,10 +677,11 @@ contains
       ok = ok .and. eqr ( r(1:3), [ H, X0(1), X0(2) ] )
       kr = 3
       ok = ok .and. eqr ( r(kr+1:kr+NPAR), [ s%par%M, s%par%t0, s%par%m_off, s%par%anchor_angle, s%par%ds_sub, &
-                                            s%par%reinit_band, s%par%reinit_thr, s%par%reinit_beta ] )
+                                            s%par%reinit_band, s%par%reinit_thr, s%par%reinit_beta, s%par%fin_angle ] )
       kr = kr + NPAR
       ok = ok .and. eqr ( r(kr+1:kr+NPAR), [ reg%par%M, reg%par%t0, reg%par%m_off, reg%par%anchor_angle, reg%par%ds_sub, &
-                                            reg%par%reinit_band, reg%par%reinit_thr, reg%par%reinit_beta ] )
+                                            reg%par%reinit_band, reg%par%reinit_thr, reg%par%reinit_beta, &
+                                            reg%par%fin_angle ] )
       kr = kr + NPAR
       ok = ok .and. eqr ( r(kr+1:kr+2*nv), reshape( s%wall%x, [ 2*nv ] ) )
       kr = kr + 2*nv
@@ -752,6 +802,12 @@ contains
     case ( 4 )
       if ( ok ) ok2 = nstop >= 1 .and. reg%nreinit > 0 .and. reg%cnt%passed > 0 .and. count(reg%hold) == 1
       call check ( ok .and. ok2, nm // ': an event that stops; reinitialisations; nodes that passed an anchor; a held node' )
+    case ( 5 )
+      if ( ok ) ok2 = nstop == 2 .and. nevt == 2 .and. sn(4,q)%nev == 1 .and. sn(5,q)%nev == 1 .and. &
+                      sn(4,q)%ecode(1) == MORPH_EV_FIN_CONSUMED .and. sn(3,q)%nev == 0 .and. &
+                      reg%par%fin_angle == 0.05235987755982989_R8 .and. reg%par0%fin_angle == 0.03490658503988659_R8
+      call check ( ok .and. ok2, nm // ': no event before call 4; after fin_angle was raised to 3 degrees, ' // &
+                   'FIN_CONSUMED in call 4 and again in call 5; fin_angle 3 degrees now and 2 at the start' )
     end select
     ok2 = ok
     if ( ok2 ) then
@@ -887,6 +943,7 @@ contains
       reg%par%reinit_band  = 1.5_R8
       reg%par%reinit_thr   = 0.0625_R8
       reg%par%reinit_beta  = 0.25_R8
+      reg%par%fin_angle    = 0.4375_R8
       reg%par%reinit_iters = 3
       reg%par%axisym       = .true.
       do j = 1, size(reg%D)
@@ -1040,10 +1097,18 @@ contains
 
     ok = .true.
     a  = a0
-    a(2) = 2
+    a(2) = 3
     a(KCHK) = own_check ( a, r0 )
-    call bad ( a, r0, 'a state of version 2', ok )
+    call bad ( a, r0, 'a state of version 3', ok )
     call check ( ok, 'refused: another version' )
+
+    ok = .true.
+    a  = a0
+    a(2) = 1
+    a(KCHK) = own_check ( a, r0 )
+    call bad ( a, r0, 'a state of version 1', ok )
+    call check ( ok, 'refused: a state of version 1, written before fin_angle was a parameter (its message names ' // &
+                 'the version)' )
 
     ok = .true.
     a  = a0
@@ -1106,18 +1171,18 @@ contains
 
     ! a state written by hand, its check value computed apart from the formula of the module's header (in Python:
     ! the low and the high 16 bits of each integer but the fifth, then each real's 64 bits 16 at a time from the
-    ! lowest; f = mod(65599 f + bits, 2**31 - 1) from f = 0): 1974838303
-    ai = [ 1297240916, MORPH_REG_STATE_VERSION, 37, 22, 0, ( 0, j = 1, 11 ), 1, 0, 7, 1, -3, &
+    ! lowest; f = mod(65599 f + bits, 2**31 - 1) from f = 0): 1280417260
+    ai = [ 1297240916, MORPH_REG_STATE_VERSION, 37, 24, 0, ( 0, j = 1, 11 ), 1, 0, 7, 1, -3, &
            ( 1000003*j - 7000000, j = 1, 16 ) ]
-    ri = [ ( 0.375_R8*real(j - 11, R8), j = 1, 22 ) ]
-    ok = own_check ( ai, ri ) == 1974838303
-    ai(KCHK) = 1974838303
+    ri = [ ( 0.375_R8*real(j - 11, R8), j = 1, 24 ) ]
+    ok = own_check ( ai, ri ) == 1280417260
+    ai(KCHK) = 1280417260
     call start ( sc(1), reg, ex, OWN1, st )
     ok = ok .and. st%ok()
     call Morph_Regression_Unpack ( reg, ai, ri, OWN1, mat_two, ex, st )
     ok = ok .and. .not. st%ok() .and. index(st%message, 'regression unpack') == 0 .and. .not. reg%ready
     call Morph_Regression_Free ( reg )
-    ai(KCHK) = 1974838304
+    ai(KCHK) = 1280417261
     call bad ( ai, ri, 'check value', ok )
     call check ( ok, 'the check value of a state written here is the one computed apart from the formula: with it ' // &
                  'the state reaches the start, which refuses it; with another it is refused for its check value' )

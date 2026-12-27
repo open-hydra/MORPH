@@ -52,7 +52,9 @@
 !>     side with the displacement of its wall segment in the sub-step,
 !>     disp/n as disp (1/n); D; Morph_LS_Checks_Spans and
 !>     Morph_LS_Checks_Inert (the sides whose two nodes became inert in
-!>     step 9: FACE_INERT), the face of their events made the wall segment
+!>     step 9: FACE_INERT) and Morph_LS_Checks_Fins (the fin pairs of the
+!>     start of half-angle at most fin_angle, each side with the D of its
+!>     wall segment: FIN_CONSUMED), the face of their events made the wall segment
 !>     of that side, and Morph_LS_Checks_Events (the touches and the ends of
 !>     steps 5 and 7), all with the stroke;
 !> 11. the sums of the regression: vol_fluid and vol_swept (the volumes of
@@ -114,8 +116,9 @@
 !> not finite and positive, a reinit_thr that is a NaN, 4 reinit_iters >
 !> M - 2 (the reinitialisation would reach the nodes within 2 h of the front
 !> from the edge of the band), an open chain without casing and planes, a
-!> start's stroke t0 negative or not finite, material_at not given where
-!> the call's first sub-step is of the start (MORPH_ERR_INPUT). A status
+!> start's stroke t0 negative or not finite, fin_angle not finite, below 0
+!> or above pi/4, material_at not given where the call's first sub-step is
+!> of the start (MORPH_ERR_INPUT). A status
 !> that is not MORPH_OK from a sub-step (an
 !> exchange that fails, the zero level at the edge of the band or none left,
 !> a block just activated beyond an open end of the casing, a wall node
@@ -139,7 +142,7 @@ module Morph_Regression_Substep
   use Morph_LS_Startup,  only: Morph_LS_Startup_Field, Morph_LS_Startup_Point
   use Morph_LS_Nodes,    only: Morph_LS_Nodes_Step
   use Morph_LS_Checks,   only: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, &
-                               Morph_LS_Checks_Events, Morph_LS_Checks_Inert
+                               Morph_LS_Checks_Events, Morph_LS_Checks_Inert, Morph_LS_Checks_Fins, MORPH_LS_FIN_FACE
   use Morph_Regression,  only: morph_regression_t, morph_material_at_i, MORPH_FACE_BURNING
 
   implicit none
@@ -252,6 +255,10 @@ contains
       code = MORPH_ERR_INPUT
       write(msg,'(A,ES10.3,A)') 'regression advance: the start''s stroke t0 is ', reg%par%t0, &
             ' (finite and >= 0)'
+    else if ( .not. ( reg%par%fin_angle >= 0.0_R8 .and. reg%par%fin_angle <= MORPH_LS_FIN_FACE ) ) then
+      code = MORPH_ERR_INPUT
+      write(msg,'(A,ES10.3,A)') 'regression advance: the fin angle fin_angle is ', reg%par%fin_angle, &
+            ' rad (finite, >= 0 and <= pi/4)'
     else
       dmax = maxval(disp)
       q    = dmax/(reg%par%ds_sub*reg%grid%h)
@@ -344,6 +351,9 @@ contains
                                    reg%hold, stroke, events, st )
       if ( failed () ) return
       call Morph_LS_Checks_Inert ( inp, reg%nodes%inert, reg%nodes%first, reg%nodes%closed, stroke, events, st )
+      if ( failed () ) return
+      call Morph_LS_Checks_Fins ( reg%fin_a, reg%fin_b, reg%fin_gap, reg%fin_half, reg%nodes%first, reg%nodes%closed, &
+                                  reg%D(reg%cseg), reg%par%fin_angle, reg%grid%h, stroke, events, st )
       if ( failed () ) return
       do e = ne0 + 1, events%n
         events%ev(e)%face = reg%cseg(events%ev(e)%face)

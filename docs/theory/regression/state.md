@@ -85,7 +85,7 @@ A logical is an integer, 1 or 0. The integers begin with a header of 21:
 | | |
 |---|---|
 | 1 | the mark, 1297240916 (the bytes of `MRST`) |
-| 2 | the version, `MORPH_REG_STATE_VERSION` (1) |
+| 2 | the version, `MORPH_REG_STATE_VERSION` (2; a state of version 1, whose reals have no `fin_angle`, is refused as any other version) |
 | 3, 4 | the lengths of the integers and of the reals |
 | 5 | the check value |
 | 6 to 8 | `nbn`, `nblk(1)`, `nblk(2)` |
@@ -102,8 +102,8 @@ Then, in this order: the wall's segments, kinds and materials; the casing's `seg
 flags; the held vertices; the active blocks; `nsub`, `nreinit`, `nfall`, `nback`, `nfell` and the 11 counts of `cnt`;
 of the nodes `alive`, `anchor`, `inert`, `bend_on` and `bend_cvx`.
 
-The reals, in this order: $h$ and $x_0$; `M`, `t0`, `m_off`, `anchor_angle`, `ds_sub`, `reinit_band`, `reinit_thr` and
-`reinit_beta` as the start was given them, then as they are now; the wall's vertices; the casing's `x`, `slen`, `tu`
+The reals, in this order: $h$ and $x_0$; `M`, `t0`, `m_off`, `anchor_angle`, `ds_sub`, `reinit_band`, `reinit_thr`,
+`reinit_beta` and `fin_angle` as the start was given them, then as they are now; the wall's vertices; the casing's `x`, `slen`, `tu`
 and `pn`; the planes' points, then their normals; $D$; `vol_fluid`, `vol_swept`, `e_last`; of the nodes `x`, `u`,
 `r0`, `d0`, `kp`, `bend_x` and `bend_n`; then, for each active block in block order, $\phi$, $\phi_{P0}$ and $\phi_I$.
 

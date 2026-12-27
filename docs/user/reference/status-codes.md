@@ -72,11 +72,12 @@ grows as events are added (`add`), is emptied by `clear`, and `any_stop()` says 
 | 7 | `MORPH_EV_STEP_MIDWALL` | yes | A step born in the middle of the wall |
 | 8 | `MORPH_EV_QUALITY` | yes | A scaled Jacobian below the threshold |
 | 9 | `MORPH_EV_MATERIAL` | yes | A buried material uncovered (reserved for a follow-up) |
+| 10 | `MORPH_EV_FIN_CONSUMED` | yes | A fin within half a cell of vanishing all at once: the wall needs a new mesh |
 | 101 | `MORPH_EV_THIN` | no | A thickness below the resolution of the level set |
 | 102 | `MORPH_EV_ANCHOR_BORN` | no | A convex corner born from a fillet |
 
-The events belong to the surface regression. Today four of them are emitted, all by the checks of a sub-step
-(`Morph_LS_Checks`): `FACE_INERT`, `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`. See
+The events belong to the surface regression. Today five of them are emitted, all by the checks of a sub-step
+(`Morph_LS_Checks`): `FACE_INERT`, `FIN_CONSUMED`, `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`. See
 [Checks of a Sub-Step](../../theory/regression/checks.md). `Morph_Regression_Advance` returns them, and ends its call
 at the end of the sub-step that gave one ([Regression Sub-Steps](../../theory/regression/substep.md)). The other codes
 are defined for the regression to come.

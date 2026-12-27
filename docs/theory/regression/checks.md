@@ -172,6 +172,48 @@ A side of the chains is inert where both its nodes are. The sides inert at the e
 `FACE_INERT` event: its count the sides, its face the first of them, numbered as the swept volume's sides, with the
 stroke. A node's flag is computed at every step from its place, so a side may become inert again.
 
+### The fins that vanish all at once
+
+A fin is a piece of propellant between two straight stretches of the wall that face each other across it, or between
+one stretch and a symmetry plane: when the faces burn parallel to themselves they meet along their whole length at
+once, and the wall that is left needs a new mesh. `Morph_LS_Checks_Fin_Pairs` finds the pairs on the wall of the start
+(the start's step 9, [Start of the Regression](start.md)); `Morph_LS_Checks_Fins` compares them with the
+accumulated displacement at the end of each sub-step.
+
+A run is a maximal stretch of consecutive sides of a chain whose directions turn by at most $0.5°$ from its first
+side's (a side of zero length ends it); a closed chain's runs start at a side that turns by more than that from the
+one before it. Its length $L$ is the sum of its sides'; $\mathbf a_0$, $\mathbf a_1$ are its first and last nodes,
+$\mathbf d$ the unit direction of $\mathbf a_1 - \mathbf a_0$, $\mathbf n = (d_y, -d_x)$ the normal on the
+propellant's side, $\mathbf m$ its middle. Runs with $L \ge 2h$ pair, for each run $A$ with each later run $B$ of its
+chain, then with each symmetry plane, where:
+
+| | Two runs $A$, $B$ | A run $A$ and a symmetry plane ($\mathbf p$, unit normal $\mathbf u$) |
+|---|---|---|
+| angle | half-angle $\tfrac12\operatorname{atan2}(\lvert\mathbf d_A\times\mathbf d_B\rvert, -\mathbf d_A\cdot\mathbf d_B) \le 45°$ | $\operatorname{atan2}(\lvert\mathbf d_A\cdot\mathbf u\rvert, \lvert\mathbf d_A\times\mathbf u\rvert) \le 45°$ |
+| facing | $(\mathbf m_B - \mathbf m_A)\cdot\mathbf n_A > 0$ and $(\mathbf m_A - \mathbf m_B)\cdot\mathbf n_B > 0$ | the plane on $A$'s propellant side: $-v\,\mathbf u\cdot\mathbf n_A > 0$, $v = (\mathbf m_A - \mathbf p)\cdot\mathbf u$ |
+| overlap | $B$ projected on $A$'s line, clipped to $A$: at least $2h$ | |
+| nothing between | the segment from the overlap's middle on $A$ to its foot on $B$ crosses no side of any chain but those of $A$, $B$ and the sides next to their ends | the segment from $\mathbf m_A$ to the plane, likewise |
+| gap $g$ | the least distance between the overlap of $A$ and $B$ | the least of $\lvert(\mathbf a_0 - \mathbf p)\cdot\mathbf u\rvert$, $\lvert(\mathbf a_1 - \mathbf p)\cdot\mathbf u\rvert$ |
+| begin $b$ | $g/2$ | $g$ |
+| stroke $s$ | $(s_A + s_B)/2$ | $s_A$ |
+
+$s_A$ is the largest accumulated displacement over $A$'s sides (each side's that of its wall segment). A pair of
+half-angle at most `fin_angle` (2° by default; a plane pair: the angle) fires when $s \ge b - h/2$: the two faces,
+moved parallel to themselves, meet first at $b$, and the event comes half a cell before it. A pair built at
+`fin_angle` exactly fires: the comparison allows $2^{-30}$ rad above it, which covers the rounding of the half-angle,
+at most $1.6\times10^{-16}\,X/h$ rad with $X$ the wall's largest coordinate, for $X$ up to $5.9\times10^{6}\,h$, and is
+$1.1\times10^{-7}$ of the $0.5°$ to the first angle that must not fire. The pairs that fire give one `FIN_CONSUMED`:
+its count the pairs, its face the first side of the first one's $A$, with the stroke. It is a state, as
+`SPAN_BLOCKEDGE`: each sub-step that ends with a pair fired gives it, and it stops the call. The caller then gives the
+wall anew (a new start on a new mesh); a call made without it advances one sub-step and returns the event again. A
+tooth whose flanks meet at a point within `fin_angle` (begin 0) fires in the first sub-step: such a mesh asks for a
+new one at once.
+
+Not covered: two different chains facing each other across the propellant are not paired. Their walls meet as two
+walls that touch, `FRONTS_MERGE` (`test_morph_ls_checks`, `events_of_step`: "two walls that touch give one
+FRONTS_MERGE"; `test_morph_regression_advance`, `ports`: two ports that burn into each other); the sides of every
+chain block the way between the faces of a pair.
+
 ### The events
 
 `Morph_LS_Checks_Events` turns the counts of `Morph_LS_Checks_Fluid` and the ends of the open chains into events,
@@ -184,12 +226,13 @@ appended in this order, each with the accumulated stroke:
 | `PATCH_CONSUMED` | 3 | `Morph_LS_Checks_Events` | ends of open chains alive at the start of the sub-step and dead at its end: finished where the front left the symmetry plane they slid on ([Wall Nodes](wall-nodes.md#the-end-of-a-wall)) | the ends | the wall face of the first, in chain order, a chain's start before its end |
 | `SPAN_BLOCKEDGE` | 2 | `Morph_LS_Checks_Spans` | spans next to a held anchor collapsed | the spans | the first side of the first |
 | `FACE_INERT` | 1 | `Morph_LS_Checks_Inert` | sides whose two nodes became inert | the sides | the first of them |
+| `FIN_CONSUMED` | 10 | `Morph_LS_Checks_Fins` | fin pairs of half-angle at most `fin_angle` with $s \ge b - h/2$ | the pairs | the first side of the first one's $A$ |
 
 !!! note "The events emitted today"
     `Morph_Events` ([`src/lib/base/Morph_Events.f90`](https://github.com/open-hydra/MORPH/blob/main/src/lib/base/Morph_Events.f90))
-    defines eleven event codes. Only these four, `FACE_INERT`, `FRONTS_MERGE`, `PATCH_CONSUMED` and
-    `SPAN_BLOCKEDGE`, are emitted today, all by this module. An event is not an error: the status stays `MORPH_OK`.
-    Codes below `MORPH_EV_STOP_LIMIT` (100) stop the call, and these four all do. See
+    defines twelve event codes. Only these five, `FACE_INERT`, `FIN_CONSUMED`, `FRONTS_MERGE`, `PATCH_CONSUMED`
+    and `SPAN_BLOCKEDGE`, are emitted today, all by this module. An event is not an error: the status stays
+    `MORPH_OK`. Codes below `MORPH_EV_STOP_LIMIT` (100) stop the call, and these five all do. See
     [Status Codes and Events](../../user/reference/status-codes.md).
 
 ## The contract
@@ -205,7 +248,7 @@ The contract that all the level-set modules share is on the [Surface Regression]
   each rank has (an allgather) and, where any rank has one, the changed nodes themselves (an allgather), and sum the
   volume and $n_\text{back}$ in block order (two ordered sums). $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and
   $n_\text{back}$ are then the same on every rank, with the same bits for any split of the blocks and any number of
-  threads. The other four routines talk to no other rank.
+  threads. The other six routines talk to no other rank.
 - **Threads.** The one parallel loop runs over the blocks of the rank, its index its only variable: each block writes
   its own partial sums and its own list of changed nodes.
 - **Refusals.** The routines never stop and write nothing. A refused call returns its status with the outputs 0 and
@@ -237,6 +280,13 @@ The contract that all the level-set modules share is on the [Surface Regression]
 | | $n_\text{touch}$ or $n_\text{gone}$ below 0 | `MORPH_ERR_INPUT` |
 | | an end dead at the start of the sub-step and alive at its end | `MORPH_ERR_INPUT` |
 | | a stroke that is not finite | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Fin_Pairs` | places not `(2, nn)`, chain starts not `nch + 1`, plane points and normals not both `(2, npl)`, mirror flags not one per plane | `MORPH_ERR_SHAPE` |
+| | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | a place, a plane's point or normal that is not finite; $h$ not finite and positive | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Fins` | runs not both `(2, np)`, gaps or half-angles not `np`, chain starts not `nch + 1`, displacements not one per side | `MORPH_ERR_SHAPE` |
+| | no chain; chains that do not start at node 1; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | a run that is not one of the chains' sides | `MORPH_ERR_INPUT` |
+| | a gap, a half-angle or a displacement negative or not finite; `fin_angle` below 0, above $\pi/4$ or not finite; $h$ not finite and positive; a stroke that is not finite | `MORPH_ERR_INPUT` |
 
 The status codes are listed in [Status Codes and Events](../../user/reference/status-codes.md).
 
@@ -248,6 +298,8 @@ The status codes are listed in [Status Codes and Events](../../user/reference/st
 | `Morph_LS_Checks_Swept` | the volume the burning wall faces swept in a sub-step |
 | `Morph_LS_Checks_Spans` | one `SPAN_BLOCKEDGE` for the spans next to held anchors that collapsed |
 | `Morph_LS_Checks_Inert` | one `FACE_INERT` for the sides whose two wall nodes became inert |
+| `Morph_LS_Checks_Fin_Pairs` | the fin pairs of a wall: two runs that face each other across the propellant, or a run and a symmetry plane, each with its gap and half-angle |
+| `Morph_LS_Checks_Fins` | one `FIN_CONSUMED` for the fin pairs within `fin_angle` whose stroke has reached half a cell before their begin |
 | `Morph_LS_Checks_Events` | `FRONTS_MERGE` and `PATCH_CONSUMED` from the counts and the ends of the open chains |
 
 Verification: [Checks of a Sub-Step](../../vv/regression/checks.md).

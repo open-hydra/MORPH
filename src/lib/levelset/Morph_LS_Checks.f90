@@ -1,7 +1,7 @@
 !>@brief The checks of a sub-step of the regression in 2-D: the shape of the
 !> fluid region (walls that touch, islands that burn out), the change of its
-!> volume, the volume the wall faces swept, the faces that become inert, and
-!> the events they give.
+!> volume, the volume the wall faces swept, the faces that become inert, the
+!> fins that vanish all at once, and the events they give.
 !>
 !> THE FLUID REGION. The caller gives psi on its active blocks, the field
 !> whose positive side is the fluid (Morph_LS_Psi); psi > 0 at a node is
@@ -91,6 +91,57 @@
 !> propellant is gone along them. A node's flag is computed at every step
 !> from its place, so a side may become inert again after it was not.
 !>
+!> THE FINS THAT VANISH ALL AT ONCE (Morph_LS_Checks_Fin_Pairs on the wall
+!> of the start, Morph_LS_Checks_Fins at the end of each sub-step). A run is
+!> a maximal stretch of consecutive sides of a chain, each of nonzero
+!> length, whose directions turn from its first side's by at most
+!> FIN_STRAIGHT (the angle atan2(|t1 x t|, t1 . t)); an open chain's runs
+!> start at its first side, a closed chain's at its first side that turns by
+!> more than FIN_STRAIGHT from the one before it or follows one of zero
+!> length (its first side where none does), and go round. Its length L is
+!> the sum of its sides', a0 and a1 its first and last nodes, d the unit
+!> direction of a1 - a0, n = (d_y, -d_x) its right normal (the propellant's
+!> side), m = (a0 + a1)/2. The runs of L >= FIN_LMIN h pair, in this order:
+!> for each run A, with each run B after it in its chain, then with each
+!> mirror plane in order:
+!>  * A and B: the half-angle atan2(|dA x dB|, -dA . dB)/2 at most
+!>    MORPH_LS_FIN_FACE; each middle on the other's propellant side,
+!>    (mB - mA).nA > 0 and (mA - mB).nB > 0; [lo, hi], lo = max(0, min(s0,
+!>    s1)), hi = min(LA, max(s0, s1)), s0 = (b0 - a0).dA and s1 = (b1 -
+!>    a0).dA, at least FIN_LMIN h long; and the segment from pm = a0 +
+!>    ((lo + hi)/2) dA to qm = b0 + t dB, t = (pm - b0).dB within [0, LB],
+!>    crossing no side of any chain but those of A and of B and the side
+!>    next to each end of either. gap = the least distance between a0 +
+!>    [lo, hi] dA and the segment b0 b1 (the least of each end's distance
+!>    from the other segment);
+!>  * A and a mirror plane of point p and unit normal u (the normal given,
+!>    divided by its length; none where it is 0): the angle between their
+!>    lines, atan2(|dA . u|, |dA x u|), at most MORPH_LS_FIN_FACE; the plane
+!>    on A's propellant side, (-v u).nA > 0, v = (mA - p).u; and the segment
+!>    from mA to mA - v u crossing no side but A's and the sides next to its
+!>    ends. gap = the least of |(a0 - p).u| and |(a1 - p).u|.
+!> A segment p q crosses side a b where den = (q - p) x (b - a) /= 0,
+!> ((a - p) x (b - a))/den is in (FIN_TOL, 1 - FIN_TOL) and ((a - p) x (q -
+!> p))/den in [-FIN_TOL, 1 + FIN_TOL]: a way through a vertex of the wall
+!> meets both its sides, whatever their rounding (in [0, 1] it can pass
+!> between them: 1 + 1.1e-15 on one, -1.2e-15 on the other). A pair keeps A and B (their first side, numbered as
+!> the swept volume's, and their number of sides; B none for a plane), gap
+!> and the half-angle (with a plane, the angle). At the end of a sub-step
+!> a pair of half-angle at most fin_angle + FIN_MARGIN fires when its
+!> stroke, (sA + sB)/2 with sA and sB the largest accumulated displacement
+!> over A's and over B's sides (a plane: sA), is at least its begin less
+!> FIN_EARLY h, the begin gap/2 (a plane: gap): there the two runs, moved
+!> parallel to themselves, meet first, and the piece of propellant between
+!> them is within half a cell of vanishing all at once. The pairs that fire
+!> give one FIN_CONSUMED (count the pairs, face the first side of the first
+!> one's A, the stroke): the wall needs a new mesh. It is a state, as
+!> SPAN_BLOCKEDGE: each sub-step that ends with a pair fired gives it, and
+!> it stops the call: the caller gives the wall anew (a new start on a new
+!> mesh); a call made without it advances one sub-step and gives it again.
+!> A fin whose two flanks meet at a point (begin 0) within fin_angle fires
+!> in the first sub-step: such a wall asks for a new mesh at once. Two
+!> chains are never paired: walls of two chains meet as FRONTS_MERGE.
+!>
 !> THE EVENTS (Morph_LS_Checks_Events): ntouch > 0 gives FRONTS_MERGE (count
 !> ntouch); ngone > 0 PATCH_CONSUMED with face 0 (count ngone: islands, their
 !> closed walls gone); the ends of open chains alive at the start of the
@@ -110,7 +161,7 @@
 !> gathers the changed nodes of all (no gather where no rank has one) and
 !> joins them by itself: ntouch, ngone, dvol and nback the same on every
 !> rank, with the same bits for any split of the blocks and any number of
-!> threads. The other four talk to no other rank.
+!> threads. The other six talk to no other rank.
 !>
 !> Never stops, no I/O: refused arguments return MORPH_ERR_SHAPE,
 !> MORPH_ERR_INPUT or MORPH_ERR_EXCHANGE in the status, with the outputs
@@ -119,7 +170,7 @@ module Morph_LS_Checks
   use iso_fortran_env,   only: I4 => int32, R8 => real64
   use Morph_Types_m
   use Morph_Events,      only: morph_event_list_t, MORPH_EV_FRONTS_MERGE, MORPH_EV_PATCH_CONSUMED, &
-                               MORPH_EV_SPAN_BLOCKEDGE, MORPH_EV_FACE_INERT
+                               MORPH_EV_SPAN_BLOCKEDGE, MORPH_EV_FACE_INERT, MORPH_EV_FIN_CONSUMED
   use Morph_Exchange,    only: morph_exchange_t
   use Morph_LS_HJ,       only: MORPH_LS_NG
   use Morph_LS_Grid,     only: morph_ls_grid_t, Morph_LS_Halo_Fill
@@ -131,13 +182,27 @@ module Morph_LS_Checks
   integer(I4), parameter :: NG = MORPH_LS_NG
   real(R8),    parameter :: TWOPI = 6.283185307179586_R8
 
+  !> The fins (module header). FIN_MARGIN: a fin built at fin_angle exactly
+  !> fires. Its half-angle comes from two chords of at least 2 h cos(0.5
+  !> degrees), each end within e = 2**(-53) X of its place on each axis, X the
+  !> largest |coordinate| of the wall: each chord's direction within
+  !> 2 sqrt(2) e over its length, the half-angle within the mean of the two,
+  !> at most 1.6e-16 X/h rad. 2**(-30) rad covers X up to 5.9e6 h, and is
+  !> 1.1e-7 of the 0.5 degrees to the first angle that must not fire.
+  real(R8),    parameter, public :: MORPH_LS_FIN_FACE = 0.7853981633974483_R8   !> pi/4: the largest half-angle
+  real(R8),    parameter :: FIN_STRAIGHT = 0.008726646259971648_R8   ! 0.5 degrees: the turn within a run
+  real(R8),    parameter :: FIN_LMIN     = 2.0_R8                    ! the least run and overlap, in h
+  real(R8),    parameter :: FIN_EARLY    = 0.5_R8                    ! the event this much before the begin, in h
+  real(R8),    parameter :: FIN_TOL      = 1.0e-9_R8                 ! a crossing: strictly inside the segment
+  real(R8),    parameter :: FIN_MARGIN   = 2.0_R8**(-30)             ! rad, above
+
   !> A block's changed nodes, three numbers each (sum_groups).
   type :: changes_t
     real(R8), allocatable :: r(:)
   end type changes_t
 
   public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, Morph_LS_Checks_Events
-  public :: Morph_LS_Checks_Inert
+  public :: Morph_LS_Checks_Inert, Morph_LS_Checks_Fin_Pairs, Morph_LS_Checks_Fins
 
 contains
 
@@ -997,6 +1062,432 @@ contains
       call events%add ( MORPH_EV_FACE_INERT, msg, face = face, count = nnew, stroke = stroke )
     endif
   end subroutine Morph_LS_Checks_Inert
+
+
+  !> The pairs of runs of the wall of the start (module header, THE FINS
+  !> THAT VANISH AT ONCE): x (2, nn) the wall nodes' places, first (nch + 1)
+  !> and closed (nch) the chains as Morph_LS_Nodes_Init takes them, plane_p
+  !> and plane_n (2, npl) the planes' points and normals, plane_mirror (npl)
+  !> true at a symmetry plane, h the grid's spacing. Out: for pair p,
+  !> pa(:,p) the first side of its run A and its number of sides (the sides
+  !> numbered as the swept volume's), pb(:,p) those of B (0 for a plane),
+  !> gap(p) and half(p). Refused, the outputs of no pair: x not (2, nn),
+  !> first not nch + 1 values, plane_p and plane_n not (2, npl) both,
+  !> plane_mirror not one per plane (MORPH_ERR_SHAPE); no chain, chains that
+  !> do not cover 1..nn in order, an open chain of fewer than 2 nodes or a
+  !> closed one of fewer than 3, a place, a plane's point or normal not
+  !> finite, h not finite and positive (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Fin_Pairs ( x, first, closed, plane_p, plane_n, plane_mirror, h, pa, pb, gap, half, status )
+    real(R8),                 intent(in)  :: x(:,:), plane_p(:,:), plane_n(:,:), h
+    integer(I4),              intent(in)  :: first(:)
+    logical,                  intent(in)  :: closed(:), plane_mirror(:)
+    integer(I4), allocatable, intent(out) :: pa(:,:), pb(:,:)
+    real(R8),    allocatable, intent(out) :: gap(:), half(:)
+    type(morph_status_t),     intent(out) :: status
+    integer(I4), allocatable :: rc(:), rj(:), rm(:), sd0(:), nsc(:), ta(:,:), tb(:,:)
+    real(R8),    allocatable :: rl(:), tg(:), th(:)
+    integer(I4) :: nn, nch, npl, c, m, j, js, q, mr, j0, j1, nr, r, s, k, np
+    real(R8)    :: lj, l1, ax, ay, ex, ey, bx, by, fx, fy, dax, day, dbx, dby, la, lb, amx, amy, bmx, bmy, hf
+    real(R8)    :: s1, s2, lo, hi, px, py, t, ux, uy, un, v, g
+    character(len=MORPH_MSGLEN) :: msg
+
+    allocate( pa(2,0), pb(2,0), gap(0), half(0) )
+    nn  = size(x,2)
+    nch = size(closed)
+    npl = size(plane_p,2)
+    if ( size(x,1) /= 2 .or. size(first) /= nch + 1 .or. size(plane_p,1) /= 2 .or. size(plane_n,1) /= 2 &
+         .or. size(plane_n,2) /= npl .or. size(plane_mirror) /= npl ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'fin pairs: places ', size(x,1), ' x ', nn, ', ', &
+            size(first), ' chain starts for ', nch, ' chains, plane points ', size(plane_p,1), ' x ', npl, &
+            ' and normals ', size(plane_n,1), ' x ', size(plane_n,2), ', ', size(plane_mirror), ' mirror flags'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( nch < 1 ) call status%fail ( MORPH_ERR_INPUT, 'fin pairs: no chain' )   ! nothing below pairs without a chain
+    if ( first(1) /= 1 .or. first(nch+1) /= nn + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'fin pairs: the chains start at ', first(1), ' and end before ', &
+            first(nch+1), ', not 1 and ', nn + 1, ''
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    allocate( sd0(nch), nsc(nch) )
+    s = 0
+    do c = 1, nch
+      m = first(c+1) - first(c)
+      if ( m < 2 .or. ( closed(c) .and. m < 3 ) ) then
+        write(msg,'(A,I0,A,I0,A)') 'fin pairs: chain ', c, ' has ', max(m, 0), ' nodes'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+      nsc(c) = m - 1
+      if ( closed(c) ) nsc(c) = m
+      sd0(c) = s
+      s = s + nsc(c)
+    enddo
+    if ( .not. ( all( abs(x) <= huge(1.0_R8) ) .and. all( abs(plane_p) <= huge(1.0_R8) ) .and. &
+                 all( abs(plane_n) <= huge(1.0_R8) ) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'fin pairs: a place, or a plane''s point or normal, that is not finite' )
+      return
+    endif
+    if ( .not. ( h > 0.0_R8 .and. h <= huge(1.0_R8) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'fin pairs: the spacing h is not finite and positive' )
+      return
+    endif
+
+    allocate( rc(s), rj(s), rm(s), rl(s) )
+    nr = 0
+    do c = 1, nch                                          ! the runs
+      js = 0
+      if ( closed(c) ) then
+        do j = 0, nsc(c) - 1
+          if ( side_len ( c, j ) > 0.0_R8 .and. ( side_len ( c, modulo(j-1, nsc(c)) ) == 0.0_R8 .or. &
+               turn ( c, modulo(j-1, nsc(c)), j ) > FIN_STRAIGHT ) ) then
+            js = j
+            exit
+          endif
+        enddo
+      endif
+      q = 0
+      do while ( q < nsc(c) )
+        j0 = modulo(js + q, nsc(c))
+        l1 = side_len ( c, j0 )
+        if ( l1 == 0.0_R8 ) then
+          q = q + 1
+          cycle
+        endif
+        mr = 1
+        do while ( q + mr < nsc(c) )
+          j1 = modulo(js + q + mr, nsc(c))
+          lj = side_len ( c, j1 )
+          if ( lj == 0.0_R8 ) exit
+          if ( turn ( c, j0, j1 ) > FIN_STRAIGHT ) exit
+          l1 = l1 + lj
+          mr = mr + 1
+        enddo
+        if ( l1 >= FIN_LMIN*h ) then
+          nr = nr + 1
+          rc(nr) = c
+          rj(nr) = j0
+          rm(nr) = mr
+          rl(nr) = l1
+        endif
+        q = q + mr
+      enddo
+    enddo
+
+    np = 0
+    allocate( ta(2,8), tb(2,8), tg(8), th(8) )
+    do r = 1, nr                                           ! the pairs, A = run r
+      call chord ( r, ax, ay, ex, ey, dax, day, la )
+      amx = 0.5_R8*(ax + ex)
+      amy = 0.5_R8*(ay + ey)
+      do k = r + 1, nr
+        if ( rc(k) /= rc(r) ) cycle
+        call chord ( k, bx, by, fx, fy, dbx, dby, lb )
+        bmx = 0.5_R8*(bx + fx)
+        bmy = 0.5_R8*(by + fy)
+        hf = 0.5_R8*atan2(abs(dax*dby - day*dbx), -(dax*dbx + day*dby))
+        if ( hf > MORPH_LS_FIN_FACE ) cycle
+        if ( (bmx - amx)*day - (bmy - amy)*dax <= 0.0_R8 ) cycle
+        if ( (amx - bmx)*dby - (amy - bmy)*dbx <= 0.0_R8 ) cycle
+        s1 = (bx - ax)*dax + (by - ay)*day
+        s2 = (fx - ax)*dax + (fy - ay)*day
+        lo = max( 0.0_R8, min( s1, s2 ) )
+        hi = min( la, max( s1, s2 ) )
+        if ( hi - lo < FIN_LMIN*h ) cycle
+        px = ax + (0.5_R8*(lo + hi))*dax
+        py = ay + (0.5_R8*(lo + hi))*day
+        t  = min( max( (px - bx)*dbx + (py - by)*dby, 0.0_R8 ), lb )
+        if ( crossed ( px, py, bx + t*dbx, by + t*dby, r, k ) ) cycle
+        g = seg_gap ( ax + lo*dax, ay + lo*day, ax + hi*dax, ay + hi*day, bx, by, fx, fy )
+        call keep ( r, k, g, hf )
+      enddo
+      do k = 1, npl
+        if ( .not. plane_mirror(k) ) cycle
+        un = sqrt(plane_n(1,k)*plane_n(1,k) + plane_n(2,k)*plane_n(2,k))
+        if ( un == 0.0_R8 ) cycle                          ! no direction, as the start reads such a plane
+        ux = plane_n(1,k)/un
+        uy = plane_n(2,k)/un
+        hf = atan2(abs(dax*ux + day*uy), abs(day*ux - dax*uy))
+        if ( hf > MORPH_LS_FIN_FACE ) cycle
+        v = (amx - plane_p(1,k))*ux + (amy - plane_p(2,k))*uy
+        if ( (-v*ux)*day - (-v*uy)*dax <= 0.0_R8 ) cycle
+        if ( crossed ( amx, amy, amx - v*ux, amy - v*uy, r, 0 ) ) cycle
+        g = min( abs((ax - plane_p(1,k))*ux + (ay - plane_p(2,k))*uy), abs((ex - plane_p(1,k))*ux + (ey - plane_p(2,k))*uy) )
+        call keep ( r, 0, g, hf )
+      enddo
+    enddo
+    pa  = ta(:,1:np)
+    pb  = tb(:,1:np)
+    gap = tg(1:np)
+    half = th(1:np)
+
+  contains
+
+    !> Wall node k of chain c's local side j, its start (e = 0) or its end.
+    pure integer(I4) function node_of ( c, j, e )
+      integer(I4), intent(in) :: c, j, e
+      node_of = first(c) + modulo(j + e, first(c+1) - first(c))
+    end function node_of
+
+    pure real(R8) function side_len ( c, j )
+      integer(I4), intent(in) :: c, j
+      real(R8) :: dx, dy
+      dx = x(1,node_of(c, j, 1)) - x(1,node_of(c, j, 0))
+      dy = x(2,node_of(c, j, 1)) - x(2,node_of(c, j, 0))
+      side_len = sqrt(dx*dx + dy*dy)
+    end function side_len
+
+    !> The angle between the directions of chain c's sides j0 and j1, both of
+    !> nonzero length.
+    pure real(R8) function turn ( c, j0, j1 )
+      integer(I4), intent(in) :: c, j0, j1
+      real(R8) :: ux0, uy0, ux1, uy1
+      ux0 = x(1,node_of(c, j0, 1)) - x(1,node_of(c, j0, 0))
+      uy0 = x(2,node_of(c, j0, 1)) - x(2,node_of(c, j0, 0))
+      ux1 = x(1,node_of(c, j1, 1)) - x(1,node_of(c, j1, 0))
+      uy1 = x(2,node_of(c, j1, 1)) - x(2,node_of(c, j1, 0))
+      turn = atan2(abs(ux0*uy1 - uy0*ux1), ux0*ux1 + uy0*uy1)
+    end function turn
+
+    !> Run r: its first node (px, py), its last (qx, qy), the unit direction
+    !> of its chord (dx, dy), its length (the sum of its sides).
+    subroutine chord ( r, px, py, qx, qy, dx, dy, ls )
+      integer(I4), intent(in)  :: r
+      real(R8),    intent(out) :: px, py, qx, qy, dx, dy, ls
+      real(R8) :: lc
+      px = x(1,node_of(rc(r), rj(r), 0))
+      py = x(2,node_of(rc(r), rj(r), 0))
+      qx = x(1,node_of(rc(r), rj(r) + rm(r) - 1, 1))
+      qy = x(2,node_of(rc(r), rj(r) + rm(r) - 1, 1))
+      lc = sqrt((qx - px)*(qx - px) + (qy - py)*(qy - py))
+      dx = (qx - px)/lc
+      dy = (qy - py)/lc
+      ls = rl(r)
+    end subroutine chord
+
+    !> True when the segment (px, py)-(qx, qy) crosses a side of a chain but
+    !> those of runs r and k (k = 0: none) and the side next to each of
+    !> their ends (module header).
+    logical function crossed ( px, py, qx, qy, r, k )
+      real(R8),    intent(in) :: px, py, qx, qy
+      integer(I4), intent(in) :: r, k
+      integer(I4) :: cc, jj, ka, kb
+      real(R8)    :: den, tt, uu, sx, sy
+      crossed = .false.
+      do cc = 1, nch
+        do jj = 0, nsc(cc) - 1
+          if ( next_to ( cc, jj, r ) ) cycle
+          if ( k > 0 ) then
+            if ( next_to ( cc, jj, k ) ) cycle
+          endif
+          ka = node_of ( cc, jj, 0 )
+          kb = node_of ( cc, jj, 1 )
+          sx = x(1,kb) - x(1,ka)
+          sy = x(2,kb) - x(2,ka)
+          den = (qx - px)*sy - (qy - py)*sx
+          if ( den == 0.0_R8 ) cycle
+          tt = ((x(1,ka) - px)*sy - (x(2,ka) - py)*sx)/den
+          uu = ((x(1,ka) - px)*(qy - py) - (x(2,ka) - py)*(qx - px))/den
+          if ( tt > FIN_TOL .and. tt < 1.0_R8 - FIN_TOL .and. uu >= -FIN_TOL .and. uu <= 1.0_R8 + FIN_TOL ) crossed = .true.
+        enddo
+      enddo
+    end function crossed
+
+    !> True when chain cc's side jj is one of run r's or next to one of its
+    !> ends.
+    pure logical function next_to ( cc, jj, r )
+      integer(I4), intent(in) :: cc, jj, r
+      next_to = .false.
+      if ( cc /= rc(r) ) return
+      if ( closed(cc) ) then
+        next_to = modulo(jj - (rj(r) - 1), nsc(cc)) <= rm(r) + 1
+      else
+        next_to = jj >= rj(r) - 1 .and. jj <= rj(r) + rm(r)
+      endif
+    end function next_to
+
+    !> The least distance between the segments p0-p1 and q0-q1 that do not
+    !> cross: the least of each end's distance from the other segment.
+    pure real(R8) function seg_gap ( p0x, p0y, p1x, p1y, q0x, q0y, q1x, q1y )
+      real(R8), intent(in) :: p0x, p0y, p1x, p1y, q0x, q0y, q1x, q1y
+      seg_gap = min( min( to_seg ( p0x, p0y, q0x, q0y, q1x, q1y ), to_seg ( p1x, p1y, q0x, q0y, q1x, q1y ) ), &
+                     min( to_seg ( q0x, q0y, p0x, p0y, p1x, p1y ), to_seg ( q1x, q1y, p0x, p0y, p1x, p1y ) ) )
+    end function seg_gap
+
+    pure real(R8) function to_seg ( zx, zy, ax_, ay_, bx_, by_ )
+      real(R8), intent(in) :: zx, zy, ax_, ay_, bx_, by_
+      real(R8) :: ex, ey, ee, tt, fx, fy
+      ex = bx_ - ax_
+      ey = by_ - ay_
+      ee = ex*ex + ey*ey                                   ! > 0: an overlap or a run's chord, >= FIN_LMIN h
+      tt = min( max( ((zx - ax_)*ex + (zy - ay_)*ey)/ee, 0.0_R8 ), 1.0_R8 )
+      fx = zx - (ax_ + tt*ex)
+      fy = zy - (ay_ + tt*ey)
+      to_seg = sqrt(fx*fx + fy*fy)
+    end function to_seg
+
+    !> Pair (r, k) kept (k = 0: a plane), the arrays doubled when full.
+    subroutine keep ( r, k, g, hf )
+      integer(I4), intent(in) :: r, k
+      real(R8),    intent(in) :: g, hf
+      integer(I4), allocatable :: ia(:,:), ib(:,:)
+      real(R8),    allocatable :: rg(:), rh(:)
+      if ( np == size(tg) ) then
+        allocate( ia(2,2*np), ib(2,2*np), rg(2*np), rh(2*np) )
+        ia(:,1:np) = ta(:,1:np)
+        ib(:,1:np) = tb(:,1:np)
+        rg(1:np)   = tg(1:np)
+        rh(1:np)   = th(1:np)
+        call move_alloc ( ia, ta )
+        call move_alloc ( ib, tb )
+        call move_alloc ( rg, tg )
+        call move_alloc ( rh, th )
+      endif
+      np = np + 1
+      ta(:,np) = [ sd0(rc(r)) + rj(r) + 1, rm(r) ]
+      tb(:,np) = 0
+      if ( k > 0 ) tb(:,np) = [ sd0(rc(k)) + rj(k) + 1, rm(k) ]
+      tg(np) = g
+      th(np) = hf
+    end subroutine keep
+
+  end subroutine Morph_LS_Checks_Fin_Pairs
+
+
+  !> The fins at the end of a sub-step (module header): pa, pb, gap and
+  !> half the pairs of the start (Morph_LS_Checks_Fin_Pairs), first (nch +
+  !> 1) and closed (nch) the chains, disp the accumulated displacement of
+  !> each side (the sides numbered as the swept volume's), fin_angle the
+  !> largest half-angle of a fin, h the grid's spacing, stroke the
+  !> accumulated stroke. Appended to events. Refused, events untouched: pa
+  !> and pb not (2, np) both, gap or half not np values, first not nch + 1
+  !> values, disp not one per side (MORPH_ERR_SHAPE); no chain, chains that
+  !> do not start at node 1, an open chain of fewer than 2 nodes or a closed
+  !> one of fewer than 3, a run that is not one of the chains' sides, a gap,
+  !> a half-angle or a displacement negative or not finite, fin_angle not
+  !> finite or outside [0, MORPH_LS_FIN_FACE], h not finite and positive, a stroke not
+  !> finite (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Fins ( pa, pb, gap, half, first, closed, disp, fin_angle, h, stroke, events, status )
+    integer(I4),              intent(in)    :: pa(:,:), pb(:,:), first(:)
+    real(R8),                 intent(in)    :: gap(:), half(:), disp(:), fin_angle, h, stroke
+    logical,                  intent(in)    :: closed(:)
+    type(morph_event_list_t), intent(inout) :: events
+    type(morph_status_t),     intent(out)   :: status
+    integer(I4), allocatable :: sd0(:), nsc(:)
+    integer(I4) :: np, nch, c, m, s, p, nfire, face
+    real(R8)    :: sa, b
+    character(len=MORPH_MSGLEN) :: msg
+
+    np  = size(gap)
+    nch = size(closed)
+    if ( size(pa,1) /= 2 .or. size(pa,2) /= np .or. size(pb,1) /= 2 .or. size(pb,2) /= np .or. size(half) /= np &
+         .or. size(first) /= nch + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'fins: runs A ', size(pa,1), ' x ', size(pa,2), &
+            ' and B ', size(pb,1), ' x ', size(pb,2), ', ', np, ' gaps, ', size(half), ' half-angles, ', size(first), &
+            ' chain starts for ', nch, ' chains'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( nch < 1 ) call status%fail ( MORPH_ERR_INPUT, 'fins: no chain' )   ! no run below is one of no chain's sides
+    if ( first(1) /= 1 ) then
+      write(msg,'(A,I0,A)') 'fins: the chains start at ', first(1), ', not 1'
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    allocate( sd0(nch), nsc(nch) )
+    s = 0
+    do c = 1, nch
+      m = first(c+1) - first(c)
+      if ( m < 2 .or. ( closed(c) .and. m < 3 ) ) then
+        write(msg,'(A,I0,A,I0,A)') 'fins: chain ', c, ' has ', max(m, 0), ' nodes'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+      nsc(c) = m - 1
+      if ( closed(c) ) nsc(c) = m
+      sd0(c) = s
+      s = s + nsc(c)
+    enddo
+    if ( size(disp) /= s ) then
+      write(msg,'(A,I0,A,I0,A)') 'fins: ', size(disp), ' displacements for ', s, ' sides'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    do p = 1, np
+      if ( .not. ( run_of ( pa(:,p) ) .and. ( all( pb(:,p) == 0 ) .or. run_of ( pb(:,p) ) ) ) ) then
+        write(msg,'(A,I0,A)') 'fins: pair ', p, ' has a run that is not one of the chains'' sides'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+    enddo
+    if ( .not. ( all( gap >= 0.0_R8 .and. gap <= huge(1.0_R8) ) .and. all( half >= 0.0_R8 .and. half <= huge(1.0_R8) ) &
+                 .and. all( disp >= 0.0_R8 .and. disp <= huge(1.0_R8) ) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'fins: a gap, a half-angle or a displacement negative or not finite' )
+      return
+    endif
+    if ( .not. ( fin_angle >= 0.0_R8 .and. fin_angle <= MORPH_LS_FIN_FACE ) ) then
+      write(msg,'(A,ES10.3,A)') 'fins: the fin angle is ', fin_angle, ' rad (finite, >= 0 and <= pi/4)'
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    if ( .not. ( h > 0.0_R8 .and. h <= huge(1.0_R8) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'fins: the spacing h is not finite and positive' )
+      return
+    endif
+    if ( .not. abs(stroke) <= huge(1.0_R8) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'fins: the stroke is not finite' )
+      return
+    endif
+
+    nfire = 0
+    do p = 1, np
+      if ( half(p) > fin_angle + FIN_MARGIN ) cycle
+      sa = run_max ( pa(:,p) )
+      if ( pb(1,p) > 0 ) then
+        sa = (sa + run_max ( pb(:,p) ))/2.0_R8
+        b  = gap(p)/2.0_R8
+      else
+        b  = gap(p)
+      endif
+      if ( .not. ( sa >= b - FIN_EARLY*h ) ) cycle
+      nfire = nfire + 1
+      if ( nfire == 1 ) face = pa(1,p)
+    enddo
+    if ( nfire > 0 ) then
+      write(msg,'(A,I0,A)') 'fin: ', nfire, ' piece(s) of propellant between faces parallel within the fin angle, ' // &
+            'within half a cell of vanishing at once'
+      call events%add ( MORPH_EV_FIN_CONSUMED, msg, face = face, count = nfire, stroke = stroke )
+    endif
+
+  contains
+
+    !> True when run q (its first side, its number of sides) lies in one
+    !> chain's sides.
+    pure logical function run_of ( q )
+      integer(I4), intent(in) :: q(2)
+      integer(I4) :: cc
+      run_of = .false.
+      do cc = 1, nch
+        if ( q(1) > sd0(cc) .and. q(1) <= sd0(cc) + nsc(cc) ) then
+          run_of = q(2) >= 1 .and. q(2) <= nsc(cc)
+          if ( .not. closed(cc) ) run_of = run_of .and. q(1) - sd0(cc) - 1 + q(2) <= nsc(cc)
+        endif
+      enddo
+    end function run_of
+
+    !> The largest displacement over run q's sides.
+    pure real(R8) function run_max ( q )
+      integer(I4), intent(in) :: q(2)
+      integer(I4) :: cc, kk
+      run_max = 0.0_R8
+      cc = count( sd0 < q(1) )
+      do kk = 0, q(2) - 1
+        run_max = max( run_max, disp(sd0(cc) + modulo(q(1) - sd0(cc) - 1 + kk, nsc(cc)) + 1) )
+      enddo
+    end function run_max
+
+  end subroutine Morph_LS_Checks_Fins
 
 
   !> The events of a sub-step (module header): ntouch and ngone from

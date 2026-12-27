@@ -74,7 +74,7 @@ module Morph_API
   public :: morph_event_t, morph_event_list_t, MORPH_EV_STOP_LIMIT
   public :: MORPH_EV_FACE_INERT, MORPH_EV_SPAN_BLOCKEDGE, MORPH_EV_PATCH_CONSUMED, MORPH_EV_FRONTS_MERGE
   public :: MORPH_EV_LINE_CONSUMED, MORPH_EV_BREAKTHROUGH, MORPH_EV_STEP_MIDWALL, MORPH_EV_QUALITY
-  public :: MORPH_EV_MATERIAL, MORPH_EV_THIN, MORPH_EV_ANCHOR_BORN
+  public :: MORPH_EV_MATERIAL, MORPH_EV_THIN, MORPH_EV_ANCHOR_BORN, MORPH_EV_FIN_CONSUMED
   public :: morph_exchange_t, morph_exchange_serial_t
   public :: morph_regression_t, morph_wall2d_t, morph_reg_params_t, morph_material_at_i
   public :: MORPH_FACE_BURNING, MORPH_FACE_INHIBITED, MORPH_REG_STATE_VERSION

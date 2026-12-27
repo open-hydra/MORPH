@@ -23,6 +23,7 @@ module Morph_Events
   integer(I4), parameter, public :: MORPH_EV_STEP_MIDWALL   = 7   !> step born in the middle of the wall
   integer(I4), parameter, public :: MORPH_EV_QUALITY        = 8   !> scaled Jacobian below the threshold
   integer(I4), parameter, public :: MORPH_EV_MATERIAL       = 9   !> buried material uncovered (follow-up: reserved)
+  integer(I4), parameter, public :: MORPH_EV_FIN_CONSUMED   = 10  !> a fin within half a cell of vanishing all at once
   integer(I4), parameter, public :: MORPH_EV_THIN           = 101 !> thickness below the level-set resolution (report only)
   integer(I4), parameter, public :: MORPH_EV_ANCHOR_BORN    = 102 !> a convex corner born from a fillet (report only)
 

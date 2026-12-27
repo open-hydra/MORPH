@@ -58,6 +58,27 @@
 !>     the stroke that D. The call after it makes 3 sub-steps, no event.
 !>   * Through the facade: a module that uses nothing of MORPH but Morph_API
 !>     starts a round port, moves it, packs, frees, unpacks and moves it.
+!>   * The fins (FIN_CONSUMED: two runs of the wall of the start, or a run
+!>     and a symmetry plane, within fin_angle, within half a cell of the
+!>     stroke where they meet). Half a fin 3 h wide and 12 h tall on the
+!>     mirror plane x = -1/2, its wall numbered backward: one pair, its flank
+!>     against the plane, gap 3 h; the flank's segments 0.35 h a call, the
+!>     others 0.175 h, in 2 sub-steps (ceiling(0.35/0.3)): the 14th sub-step
+!>     ends at 2.45 h, the 15th at 2.625 h >= 3 h - h/2: FIN_CONSUMED in call 8,
+!>     fraction 1/2,
+!>     count 1, face the wall segment of the flank's first side (41), the
+!>     stroke that D; each of the two calls after it stops in its first
+!>     sub-step with the same event (a state: the caller gives the wall anew).
+!>     A tooth whose flanks meet at a point, 1.5 degrees: FIN_CONSUMED in the
+!>     first sub-step of the first call. Whole teeth 12 h tall,
+!>     their top 6 h wide, between the two mirror planes: tapered by 2
+!>     degrees, the event in call 4 (the flanks meet first at the top's
+!>     corners, 6 h apart); by 2.5 degrees none in four calls, and with
+!>     fin_angle 3 degrees the event in call 4. A slab, a closed rectangle of
+!>     propellant 16 h by 6 h: FIN_CONSUMED in call 4, fraction 2/3, before
+!>     the island burns out (one event). The chain made here and 2 to 4
+!>     simulated ranks run half the fin through its event; fin_angle below 0,
+!>     above pi/4, a NaN and infinite are refused, 0 and pi/4 accepted.
 !>   * The start's stroke t0 > 0: while the largest D at the end of a
 !>     sub-step is within t0, phi is phi0 + D at the nearest point of the
 !>     initial front and the wall nodes read that field itself. The strip
@@ -448,7 +469,8 @@ program test_morph_regression_advance
     type(morph_ls_nodes_count_t) :: cnt
     type(morph_ls_front_t)       :: fw
     type(morph_aabb_t)           :: tw
-    integer(I4), allocatable     :: sseg(:), endf(:,:)
+    integer(I4), allocatable     :: sseg(:), endf(:,:), fa(:,:), fb(:,:)
+    real(R8),    allocatable     :: fgap(:), fhalf(:)
     logical,     allocatable     :: hold(:)
     integer(I4) :: nbound = 0                !> node readings of the speed held by its bounds
     real(R8)    :: vf = 0.0_R8, vs = 0.0_R8, e = 0.0_R8
@@ -472,6 +494,10 @@ program test_morph_regression_advance
   call half_island ()
   call corner ()
   call inert_strip ()
+  call fin_half ()
+  call fin_teeth ()
+  call fin_slab ()
+  call fin_point ()
   call facade ()
   call start_stroke ()
   call start_tilt ()
@@ -494,9 +520,10 @@ program test_morph_regression_advance
     write(*,'(A)') '   SKIP the simulated ranks: built without OpenMP'
   else
     do n = 2, 4
-      call ranks ( n, .false., 0.0_R8 )
-      call ranks ( n, .true., 0.0_R8 )
-      call ranks ( n, .false., 2.0_R8*H )
+      call ranks ( n, 0, 0.0_R8 )
+      call ranks ( n, 1, 0.0_R8 )
+      call ranks ( n, 0, 2.0_R8*H )
+      call ranks ( n, 2, 0.0_R8 )
     enddo
   endif
   if ( nfail == 0 ) then
@@ -1371,6 +1398,8 @@ contains
         if ( all( wall%x(:,v) == reg%nodes%x(:,ka) ) ) o%hold(ka) = hv(v)
       enddo
     enddo
+    call Morph_LS_Checks_Fin_Pairs ( o%xref, o%nodes%first, o%nodes%closed, reg%plane_p, reg%plane_n, reg%plane_mirror, &
+                                     H, o%fa, o%fb, o%fgap, o%fhalf, st )
   end subroutine own_start
 
 
@@ -1512,6 +1541,9 @@ contains
       call Morph_LS_Checks_Spans ( o%nodes%x, o%xref, o%nodes%first, o%nodes%closed, o%nodes%anchor, o%hold, stroke, ev, st )
       if ( .not. st%ok() ) return
       call Morph_LS_Checks_Inert ( inp, o%nodes%inert, o%nodes%first, o%nodes%closed, stroke, ev, st )
+      if ( .not. st%ok() ) return
+      call Morph_LS_Checks_Fins ( o%fa, o%fb, o%fgap, o%fhalf, o%nodes%first, o%nodes%closed, o%D(o%sseg), par%fin_angle, &
+                                  H, stroke, ev, st )
       if ( .not. st%ok() ) return
       do e = ne0 + 1, ev%n
         ev%ev(e)%face = o%sseg(ev%ev(e)%face)
@@ -1706,6 +1738,266 @@ contains
   end subroutine inert_strip
 
 
+  !> Half a fin 3 h wide and 12 h tall on the mirror plane x = -1/2: its top
+  !> from (-1/2, 5/8) to (-1/2 + 3 h, 5/8), its flank down to y = 1/4, its
+  !> base on to the mirror plane x = 1/2, every side h long (nodes 1 to 45);
+  !> wall segment j joins vertices 45 - j and 46 - j.
+  subroutine half_fin_wall ( wall, pp, pn )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8),             intent(out) :: pp(2,2), pn(2,2)
+    integer(I4) :: k
+    allocate( wall%x(2,45), wall%seg(2,44), wall%kind(44), wall%mat(44) )
+    do k = 0, 3
+      wall%x(:,k+1) = [ -0.5_R8 + real(k, R8)*H, 0.625_R8 ]
+    enddo
+    do k = 1, 12
+      wall%x(:,k+4) = [ -0.5_R8 + 3.0_R8*H, 0.625_R8 - real(k, R8)*H ]
+    enddo
+    do k = 1, 29
+      wall%x(:,k+16) = [ -0.5_R8 + real(3 + k, R8)*H, 0.25_R8 ]
+    enddo
+    do k = 1, 44
+      wall%seg(:,45-k) = [ k, k+1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    pp = reshape([ -0.5_R8, 0.25_R8, 0.5_R8, 0.25_R8 ], [2,2])
+    pn = reshape([ 1.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,2])
+  end subroutine half_fin_wall
+
+
+  !> A whole tooth 12 h tall between the mirror planes x = -+1/2, its base at
+  !> y = 1/4, its top 6 h wide, its flanks tapered by a (rad): 12 sides along
+  !> each part of the base and along each flank, 6 along the top (sides 1-12
+  !> the base, 13-24 the left flank, 25-30 the top, 31-42, 43-54).
+  subroutine tooth_wall ( wall, a, pp, pn )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8),             intent(in)  :: a
+    real(R8),             intent(out) :: pp(2,2), pn(2,2)
+    real(R8)    :: xb
+    integer(I4) :: k
+    xb = 3.0_R8*H + (12.0_R8*H)*tan(a)
+    allocate( wall%x(2,55), wall%seg(2,54), wall%kind(54), wall%mat(54) )
+    do k = 0, 12
+      wall%x(:,k+1)  = [ -0.5_R8 + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), 0.25_R8 ]
+      wall%x(:,k+43) = [ xb + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), 0.25_R8 ]
+    enddo
+    do k = 1, 11
+      wall%x(:,k+13) = [ -xb + (xb - 3.0_R8*H)*(real(k, R8)/12.0_R8), 0.25_R8 + real(k, R8)*H ]
+      wall%x(:,k+31) = [ 3.0_R8*H + (xb - 3.0_R8*H)*(real(k, R8)/12.0_R8), 0.625_R8 - real(k, R8)*H ]
+    enddo
+    do k = 0, 6
+      wall%x(:,k+25) = [ -3.0_R8*H + real(k, R8)*H, 0.625_R8 ]
+    enddo
+    do k = 1, 54
+      wall%seg(:,k) = [ k, k+1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    pp = reshape([ -0.5_R8, 0.25_R8, 0.5_R8, 0.25_R8 ], [2,2])
+    pn = reshape([ 1.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,2])
+  end subroutine tooth_wall
+
+
+  subroutine fin_half ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(44), frac, s, pp(2,2), pn(2,2)
+    integer(I4) :: i, made, n0
+    logical     :: ok
+
+    call half_fin_wall ( wall, pp, pn )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    if ( ok ) ok = size(reg%fin_gap) == 1 .and. reg%cseg(4) == 41
+    if ( ok ) ok = all( reg%fin_a(:,1) == [4, 12] ) .and. all( reg%fin_b(:,1) == [0, 0] ) .and. &
+                   reg%fin_gap(1) == 3.0_R8*H .and. reg%fin_half(1) == 0.0_R8
+    call check ( ok, 'half the fin on its mirror plane: started, one pair, its flank (sides 4 to 15) against the plane, ' // &
+                 'gap 3 h, half-angle 0; side 4 the wall segment 41' )
+    if ( .not. st%ok() ) return
+    d = 0.175_R8*H
+    d(30:41) = 0.35_R8*H                                   ! the flank's segments
+    call run ( reg, d, 10, ev, made, frac, st )
+    ok = st%ok() .and. reg%ready .and. ev%n == 1 .and. made == 8 .and. frac == 0.5_R8
+    s  = 0.0_R8
+    if ( ok ) then
+      s  = ev%ev(1)%stroke
+      ok = ev%ev(1)%code == MORPH_EV_FIN_CONSUMED .and. ev%ev(1)%stops .and. ev%ev(1)%count == 1 .and. &
+           ev%ev(1)%face == 41 .and. s == maxval(reg%D) .and. abs(s - 7.5_R8*d(30)) <= 4.0_R8*epsilon(1.0_R8)*s
+    endif
+    call check ( ok, 'half the fin: one event, FIN_CONSUMED that stops, count 1, face 41, in call 8 at the fraction 1/2, ' // &
+                 'the stroke 15 sub-steps of the flank''s 0.35 h / 2 (2.625 h >= 3 h - h/2; the rest burns half as fast)' )
+    write(*,'(A,F8.4,A,I0,A,F7.4)') '   # half the fin: the event at the stroke ', s/H, ' h, in call ', made, ', fraction ', frac
+    ok = .true.
+    do i = 2, 3
+      n0 = reg%nsub
+      if ( ok ) call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+      ok = ok .and. st%ok() .and. frac == 0.5_R8 .and. ev%n == i .and. reg%nsub == n0 + 1
+      if ( ok ) ok = ev%ev(i)%code == MORPH_EV_FIN_CONSUMED .and. ev%ev(i)%face == 41 .and. ev%ev(i)%stops
+    enddo
+    call check ( ok, 'half the fin: each of the two calls after it gives FIN_CONSUMED again in its first sub-step ' // &
+                 '(a state, until the wall is given anew), fraction 1/2 (at 2.8 h and 2.975 h, before the flank ' // &
+                 'reaches the plane)' )
+    call Morph_Regression_Free ( reg )
+  end subroutine fin_half
+
+
+  subroutine fin_teeth ()
+    real(R8), parameter :: A2 = 0.03490658503988659_R8, A25 = 0.04363323129985824_R8, A3 = 0.05235987755982989_R8
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_reg_params_t) :: par
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(54), frac, pp(2,2), pn(2,2)
+    integer(I4) :: i, made, k
+    logical     :: ok(3)
+    real(R8)    :: ang(3), fa(3)
+    integer(I4) :: nev(3)
+
+    ang = [ A2, A25, A25 ]
+    fa  = [ A2, A2, A3 ]
+    nev = [ 1, 0, 1 ]
+    d   = 0.7_R8*H
+    do k = 1, 3
+      call tooth_wall ( wall, ang(k), pp, pn )
+      par = params()
+      par%fin_angle = fa(k)
+      call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st, &
+                                   plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+      ok(k) = st%ok()
+      if ( ok(k) ) ok(k) = size(reg%fin_gap) == 1
+      if ( ok(k) ) ok(k) = all( reg%fin_a(:,1) == [13, 12] ) .and. all( reg%fin_b(:,1) == [31, 12] ) .and. &
+                           abs(reg%fin_gap(1) - 6.0_R8*H) <= 1.0e-15_R8
+      call ev%clear()
+      if ( ok(k) ) call run ( reg, d, 4, ev, made, frac, st )
+      ok(k) = ok(k) .and. st%ok() .and. ev%n == nev(k)
+      if ( ok(k) .and. nev(k) == 1 ) ok(k) = ev%ev(1)%code == MORPH_EV_FIN_CONSUMED .and. made == 4 .and. &
+                                             frac == 2.0_R8/3.0_R8 .and. ev%ev(1)%face == 13
+      if ( ok(k) .and. nev(k) == 0 ) ok(k) = made == 4 .and. frac == 1.0_R8
+      call Morph_Regression_Free ( reg )
+      deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+    enddo
+    call check ( ok(1), 'a tooth tapered by 2 degrees: one pair, its flanks (sides 13 to 24, 31 to 42), gap 6 h; ' // &
+                 'FIN_CONSUMED in call 4 at the fraction 2/3, face 13' )
+    call check ( ok(2), 'a tooth tapered by 2.5 degrees: no event in four calls (2.8 h, past the 2.57 h of the ' // &
+                 '2-degree tooth''s) at fin_angle 2 degrees' )
+    call check ( ok(3), 'the same tooth at fin_angle 3 degrees: FIN_CONSUMED in call 4 at the fraction 2/3, face 13' )
+  end subroutine fin_teeth
+
+
+  !> A slab: the strip's wall at y = 0 and, in the fluid above it, a closed
+  !> rectangle of propellant 16 h by 6 h, from (-8 h, 1/4) up, along y = 1/4
+  !> + 6 h, down and back along y = 1/4, every side h long (segments 17 to
+  !> 60, its chain from the least); the island's two mirror planes.
+  subroutine fin_slab ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall, ws
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(60), frac, pp(2,2), pn(2,2)
+    integer(I4) :: i, k, made
+    logical     :: ok
+
+    call island_wall ( ws, pp, pn )
+    allocate( wall%x(2,61), wall%seg(2,60), wall%kind(60), wall%mat(60) )
+    wall%x(:,1:17)   = ws%x(:,1:17)
+    wall%seg(:,1:16) = ws%seg(:,1:16)
+    do k = 0, 5
+      wall%x(:,k+18) = [ -8.0_R8*H, 0.25_R8 + real(k, R8)*H ]
+      wall%x(:,k+40) = [  8.0_R8*H, 0.25_R8 + real(6 - k, R8)*H ]
+    enddo
+    do k = 0, 15
+      wall%x(:,k+24) = [ -8.0_R8*H + real(k, R8)*H, 0.25_R8 + 6.0_R8*H ]
+      wall%x(:,k+46) = [  8.0_R8*H - real(k, R8)*H, 0.25_R8 ]
+    enddo
+    do k = 1, 44
+      wall%seg(:,16+k) = [ 17 + k, 17 + mod(k, 44) + 1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    if ( ok ) ok = size(reg%fin_gap) == 2 .and. reg%nodes%nch == 2
+    if ( ok ) ok = all( reg%fin_a(:,1) == [17, 6] ) .and. all( reg%fin_b(:,1) == [39, 6] ) .and. &
+                   all( reg%fin_a(:,2) == [23, 16] ) .and. all( reg%fin_b(:,2) == [45, 16] ) .and. &
+                   reg%fin_gap(1) == 16.0_R8*H .and. reg%fin_gap(2) == 6.0_R8*H
+    d = 0.7_R8*H
+    if ( ok ) call run ( reg, d, 6, ev, made, frac, st )
+    ok = ok .and. st%ok() .and. ev%n == 1 .and. made == 4 .and. frac == 2.0_R8/3.0_R8
+    if ( ok ) ok = ev%ev(1)%code == MORPH_EV_FIN_CONSUMED .and. ev%ev(1)%count == 1 .and. ev%ev(1)%face == 23
+    call check ( ok, 'a slab 16 h by 6 h above the strip: two pairs (gaps 16 h, 6 h); FIN_CONSUMED for the long ' // &
+                 'sides, face 23, in call 4 at the fraction 2/3, before the island burns out (one event)' )
+    call Morph_Regression_Free ( reg )
+  end subroutine fin_slab
+
+
+  !> A tooth whose flanks meet at a point: 30 h tall from its base at y =
+  !> -1/4, its half-angle a, between the mirror planes x = -+1/2; 12 sides
+  !> along each part of the base, 30 along each flank (sides 13-42, 43-72).
+  subroutine point_wall ( wall, a, pp, pn )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8),             intent(in)  :: a
+    real(R8),             intent(out) :: pp(2,2), pn(2,2)
+    real(R8)    :: xb
+    integer(I4) :: k
+    xb = (30.0_R8*H)*tan(a)
+    allocate( wall%x(2,85), wall%seg(2,84), wall%kind(84), wall%mat(84) )
+    do k = 0, 12
+      wall%x(:,k+1)  = [ -0.5_R8 + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), -0.25_R8 ]
+      wall%x(:,k+73) = [ xb + (0.5_R8 - xb)*(real(k, R8)/12.0_R8), -0.25_R8 ]
+    enddo
+    do k = 1, 29
+      wall%x(:,k+13) = [ -xb*(1.0_R8 - real(k, R8)/30.0_R8), -0.25_R8 + real(k, R8)*H ]
+      wall%x(:,k+43) = [  xb*(real(k, R8)/30.0_R8), -0.25_R8 + real(30 - k, R8)*H ]
+    enddo
+    wall%x(:,43) = [ 0.0_R8, -0.25_R8 + 30.0_R8*H ]
+    do k = 1, 84
+      wall%seg(:,k) = [ k, k+1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    pp = reshape([ -0.5_R8, -0.25_R8, 0.5_R8, -0.25_R8 ], [2,2])
+    pn = reshape([ 1.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,2])
+  end subroutine point_wall
+
+
+  subroutine fin_point ()
+    real(R8), parameter :: A15 = 0.02617993877991494_R8
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(84), frac, pp(2,2), pn(2,2)
+    integer(I4) :: i, made, e, nfin
+    logical     :: ok
+
+    call point_wall ( wall, A15, pp, pn )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    if ( ok ) ok = size(reg%fin_gap) == 1
+    if ( ok ) ok = all( reg%fin_a(:,1) == [13, 30] ) .and. all( reg%fin_b(:,1) == [43, 30] ) .and. &
+                   reg%fin_gap(1) <= 1.0e-15_R8 .and. abs(reg%fin_half(1) - A15) <= 2.0_R8**(-30)
+    d = 0.7_R8*H
+    if ( ok ) call run ( reg, d, 2, ev, made, frac, st )
+    ok = ok .and. st%ok() .and. made == 1 .and. frac == 1.0_R8/3.0_R8 .and. reg%nsub == 1
+    nfin = 0
+    do e = 1, ev%n
+      if ( ev%ev(e)%code == MORPH_EV_FIN_CONSUMED .and. ev%ev(e)%count == 1 .and. ev%ev(e)%face == 13 ) nfin = nfin + 1
+    enddo
+    call check ( ok .and. nfin == 1, 'a tooth whose flanks meet at a point, 1.5 degrees: one pair, gap 0 (to 1e-15), ' // &
+                 'FIN_CONSUMED (face 13) in the first sub-step of the first call: the wall asks for a new mesh at once' )
+    write(*,'(A,I0,A,99(1X,I0))') '   # the pointed tooth: ', ev%n, ' events of the first sub-step, codes', &
+          ( ev%ev(e)%code, e = 1, ev%n )
+    call Morph_Regression_Free ( reg )
+  end subroutine fin_point
+
+
   subroutine facade ()
     logical :: ok(5)
     call through_facade ( ok )
@@ -1795,6 +2087,9 @@ contains
     call strip_cased ( wall, fc, pp, pn )
     call both ( 'the strip on its casing', wall, params(), d2(1:16), 5, .true., fc, pp, pn, [ .true., .true. ], &
                 hv(1:17), 1 )
+    call half_fin_wall ( wall, pp, pn )
+    call both ( 'half the fin', wall, params(), [ ( 0.7_R8*H, k = 1, 44 ) ], 5, .false., none, pp, pn, &
+                [ .true., .true. ], hv(1:45), 1 )
   end subroutine chains
 
 
@@ -1955,6 +2250,14 @@ contains
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a reinitialisation''s beta that is infinite', 'beta is' )
     reg%par%reinit_beta = nan
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a reinitialisation''s beta that is a NaN', 'beta is' )
+    reg%par%fin_angle = -1.0e-300_R8
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a fin angle below 0', 'fin angle' )
+    reg%par%fin_angle = nearest( MORPH_LS_FIN_FACE, 1.0_R8 )
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a fin angle an ulp above pi/4', 'fin angle' )
+    reg%par%fin_angle = nan
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a fin angle that is a NaN', 'fin angle' )
+    reg%par%fin_angle = inf
+    call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a fin angle that is infinite', 'fin angle' )
     reg%par%reinit_band = 0.0_R8
     call refused ( reg, r0, d, MORPH_ERR_INPUT, 'a reinitialisation''s band of 0', 'band is' )
     reg%par%reinit_band = inf
@@ -2013,6 +2316,23 @@ contains
     frac = -1.0_R8
     call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
     call check ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 1, 'a reinitialisation''s beta of 0: accepted, one sub-step' )
+    reg = r0
+    reg%par%fin_angle = 0.0_R8
+    frac = -1.0_R8
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    i = 0
+    if ( st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 1 ) i = 1
+    reg = r0
+    reg%par%fin_angle = MORPH_LS_FIN_FACE
+    frac = -1.0_R8
+    call Morph_Regression_Advance ( reg, d, ex, ev, frac, st )
+    call check ( i == 1 .and. st%ok() .and. frac == 1.0_R8 .and. reg%nsub == 1, &
+                 'a fin angle of 0, and one of pi/4: accepted, one sub-step' )
+    block
+      type(morph_reg_params_t) :: p0
+      call check ( abs(p0%fin_angle - atan(1.0_R8)/22.5_R8) <= 4.0_R8*epsilon(1.0_R8)*p0%fin_angle, &
+                   'the fin angle by default: 2 degrees' )
+    end block
     reg = r0
     reg%par%t0 = H
     d    = 0.0_R8
@@ -2144,12 +2464,12 @@ contains
   end subroutine adv
 
 
-  !> n simulated ranks against one: the port (isl false) or the island; with
-  !> t0 > 0 (the port) a start of t0 and the material function mat_two.
-  !> Block b on rank 5 b mod min(n, 3): every rank but the fourth has blocks.
-  subroutine ranks ( n, isl, t0 )
-    integer(I4), intent(in) :: n
-    logical,     intent(in) :: isl
+  !> n simulated ranks against one: the port (sc 0), the island (1) or half
+  !> the fin (2); with t0 > 0 (the port) a start of t0 and the material
+  !> function mat_two. Block b on rank 5 b mod min(n, 3): every rank but the
+  !> fourth has blocks.
+  subroutine ranks ( n, sc, t0 )
+    integer(I4), intent(in) :: n, sc
     real(R8),    intent(in) :: t0
     type(morph_sim_world_t), target :: world
     type(morph_regression_t) :: r1
@@ -2169,7 +2489,14 @@ contains
     par    = params()
     par%t0 = t0
     wm     = t0 > 0.0_R8
-    if ( isl ) then
+    if ( sc == 2 ) then
+      what = 'half the fin'
+      call half_fin_wall ( wall, pp, pn )
+      allocate( d(44) )
+      d = 0.7_R8*H
+      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st1, &
+                                   plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    else if ( sc == 1 ) then
       what = 'the island'
       call island_wall ( wall, pp, pn )
       allocate( d(32) )
@@ -2221,7 +2548,7 @@ contains
       !$ tt = omp_get_thread_num()
       xs%me = tt
       xs%world => world
-      if ( isl ) then
+      if ( sc > 0 ) then
         call Morph_Regression_Init ( rg, wall, NBN, NBLK, H, X0, own, par, mat_at, xs, s, &
                                      plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
       else if ( wm ) then
@@ -2296,7 +2623,7 @@ contains
     call check ( st%ok() .and. all( okr ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                  ': ranks that ask different displacements all refused, nothing moved' )
     call check ( st1%ok() .and. all( oks ) .and. sum(nbr) == count(r1%grid%active) .and. &
-                 ( ev1%n == 1 .eqv. isl ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
+                 ( ev1%n == 1 .eqv. sc > 0 ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                  ': each rank''s blocks, the nodes, D, the sums, the events and the fractions have the bits of one rank' )
     if ( wm ) then
       call check ( r1%nfell > 0 .and. .not. allocated(r1%phi0), achar(48+n) // ' simulated ranks, ' // trim(what) // &

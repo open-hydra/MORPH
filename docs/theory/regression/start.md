@@ -92,6 +92,10 @@ first: a start needs no `Morph_Regression_Free` before it.
    with $h$ ($u$, $r_0$, the crests' bends, $d_0$ and $k_p$: [Wall Nodes](wall-nodes.md)). They lie on the front by
    construction and are not moved.
 
+9. **The fin pairs**: `Morph_LS_Checks_Fin_Pairs` on `x_ref`, the chains and the planes with their mirror flags
+   ([Checks of a Sub-Step](checks.md#the-fins-that-vanish-all-at-once)). The pairs do not depend on `fin_angle`,
+   which the sub-steps read.
+
 Then $\phi = \phi_0$, the accumulated displacement `D` of every wall segment is 0, and the regression is ready.
 
 Beside the fields of step 6 and the nodes, the regression keeps what the steps that follow read:
@@ -102,6 +106,7 @@ Beside the fields of step 6 and the nodes, the regression keeps what the steps t
 | `vmap(nn)` | the wall vertex each node starts on |
 | `end_face(2, nch)` | the wall segment at the start and at the end of an open chain, 0 on a closed one |
 | `x_ref(2, nn)` | the nodes' places at the start |
+| `fin_a(2, np)`, `fin_b(2, np)`, `fin_gap(np)`, `fin_half(np)` | the fin pairs of step 9: each run's first side and number of sides (`fin_b` 0 for a plane), the gap and the half-angle; made again by the start of a restart, not kept in its state |
 | `tree0`, `treeW` | the trees of `front0` and of the wall front |
 | `casing`, `has_casing` | the casing as given |
 | `plane_p`, `plane_n`, `plane_mirror` | the planes as given, and which of them are symmetry planes (none without the argument) |
@@ -205,7 +210,7 @@ refusal comes at step 6 as before.
 | a vertex with more than one segment in or out (step 2) | `MORPH_ERR_INPUT` |
 | `hold_vertex` set at an open end of a chain (step 2) | `MORPH_ERR_INPUT` |
 | a wall vertex within 3 nodes of the grid's edge or beyond (step 4) | `MORPH_ERR_INPUT` |
-| a front, the grid, the inert field or the nodes refused by the routine that builds them | its status |
+| a front, the grid, the inert field, the nodes or the fin pairs (step 9) refused by the routine that builds them | its status; the fin pairs' refusals each repeat one made before on the same values (the nodes' shapes, chains, places and $h$, the inert field's planes): no input the earlier steps accept reaches them |
 | a chain with an `INHIBITED` segment (step 8) | `MORPH_ERR_INPUT` |
 
 `Morph_Regression_Free` frees every allocatable component, the nested ones first.

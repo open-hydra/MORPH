@@ -30,7 +30,7 @@ module and have their own pages.
 An exchange of one rank that fails at a chosen call of each kind (allgather, swap, ordered sum) tests the returns
 after the collective calls; the simulated ranks are OpenMP threads ([Ranks and Threads](../../development/parallel.md)).
 
-What the test checks, 208 checks in all:
+What the test checks, 234 checks in all:
 
 | Group | Checks |
 |---|---|
@@ -42,6 +42,7 @@ What the test checks, 208 checks in all:
 | a displacement that jumps along the wall, in the start | the round port with $t_0 = 2\,h$, half its sides asked $0.5\,h$ a call and half none, of one material, so that nothing marks the two jumps: the four calls of the start pass with the fraction 1 and no event, and after each $\phi - \phi_0$ is at every node no less than 0 and no more than the largest displacement asked so far, within $10^{-15}$, and reaches both. The slopes of the displacement along the wall are limited ([Speed in the Band](velocity.md)): no propellant comes back before the sides that do not burn, and the front does not pass the stroke of the sides that do |
 | round and sharp walls in the start | a round port with $t_0 = 2\,h$: after each of the four calls of the start every node is at the distance $D$ from the 64 sides of the wall within $10^{-15}$; the strip with its right end on an inert plane that leans away from it (the propellant's wedge there is 126.87 degrees) and $t_0 = 2\,h$: the front turns round the wall's end on an arc and meets the plane at 90 degrees, every node at the distance $D$ from the wall and the end on the plane at $(1/2 + 3D/5,\ 1/2 - 4D/5)$, within $10^{-15}$; an island with $t_0 = 4\,h$: gone in the first sub-step whose $D$ is past its inradius, with its event, the start's fields still there; a grain under its casing with $t_0 = 2\,h$: every node at the distance $D$ from the wall within $10^{-15}$, the two anchors on the crests where the offsets of their sides meet and the two ends at their places on the casing within $10^{-14}$ |
 | the chain made in the test | after every call the active blocks, $\phi$, $\phi_{P0}$, $\phi_I$, the wall nodes, $D$, the sums and counts, the events and the fraction are those of `Morph_Regression_Advance`, bit for bit, on the 13 cases of the first table below and, with a start's stroke, on the 6 of the second, where the test computes the start's field and gives the wall nodes its own field at a point |
+| the fins | half a fin on its mirror plane, whose flank burns twice as fast as the rest: `FIN_CONSUMED` that stops, its count, face (the wall segment of the flank's first side) and stroke, in the call and at the fraction derived by hand, then again in the first sub-step of each call after it; whole teeth tapered by 2 and by 2.5 degrees (the second no event at `fin_angle` 2 degrees, the event at 3), a slab above the strip (its long sides, before the island burns) and a tooth whose flanks meet at a point (the event in the first sub-step); a `fin_angle` of 0 and one of $\pi/4$ accepted, one above, a NaN and infinite refused |
 | the refusals | each refusal by its own message, the regression untouched; a value at 0, infinite and a NaN where one must be finite and positive; the two bounds of the reinitialisation's iterations in the band, each with a value only it rejects; a start's stroke negative, infinite and a NaN; `material_at` not given where the first sub-step of the call is of the start, also where it ends at $t_0$ to the bit; a wall node made a NaN from outside: the speed from the wall refuses it in the first sub-step, and the call returns that status, the regression ready and untouched |
 | the limits that pass | no displacement (fraction 1, nothing moves); the least displacement above 0; an off margin equal to $M h$; a $\beta$ of 0; without `material_at`, no displacement with a start's stroke, and a first sub-step that ends beyond $t_0$ |
 | a failure in a sub-step | a wall node within 3 nodes of each of the grid's four edges, and from the first sub-step; a block just activated beyond the end of a casing: the status, the fraction applied by the sub-steps before, the regression not ready and the next call refused |
@@ -51,8 +52,8 @@ What the test checks, 208 checks in all:
 
 ## Results
 
-Measured with gfortran 13.3.0 on x86_64 (`-O2`, OpenMP): the 208 checks pass at 1 and 8 threads with the same
-output; built without OpenMP, 175 pass, the simulated ranks skipped.
+Measured with gfortran 13.3.0 on x86_64 (`-O2`, OpenMP): the 234 checks pass at 1 and 8 threads with the same
+output; built without OpenMP, 192 pass, the simulated ranks skipped.
 
 | Case | Expected | Measured |
 |---|---|---|
@@ -135,12 +136,14 @@ call of two sub-steps of the start makes 31, 8 and 4: those of two calls of one 
 ## Strength of the test
 
 The test catches 165 of 172 deliberate changes of the module (3 of them of the faces that become inert and of the
-fraction a caller of the facade reads), the 2 of the state for a restart that the facade's checks read, and the 5 of
-the lines by which the wall nodes read a field given at a point (`Morph_LS_Nodes`):
+fraction a caller of the facade reads), 9 of the 10 of the fins in the start and in the sub-step, the 2 of the state
+for a restart that the facade's checks read, and the 5 of the lines by which the wall nodes read a field given at a
+point (`Morph_LS_Nodes`):
 
 | Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
 |---|---|---|---|---|---|
 | 172 of the module | 165 | 151 | 12 | 2 | 7 |
+| 10 of the fins: the start and the sub-step | 9 | 9 | 0 | 0 | 1 |
 | 2 of the state for a restart | 2 | 2 | 0 | 0 | 0 |
 | 5 of the field in the wall nodes | 5 | 5 | 0 | 0 | 0 |
 
@@ -181,8 +184,9 @@ the lines by which the wall nodes read a field given at a point (`Morph_LS_Nodes
     - the eikonal error set to 0 in a sub-step of the start, where it is left as it was: no sub-step of the start
       follows an ordinary one, so it is still the 0 of the start;
     - the fallbacks of the start's field summed with the ranks' codes: the codes are 0 where the verdict passes.
+- **Not caught**, of the fins: the start's refusal of a wall whose pairs it could not make, dropped: the pairs are made from a wall the start has already accepted, and no input reaches that refusal.
 
-176 of the 208 checks fail under at least one change. Of the 32 others, 31 are the starts of the cases and the
+201 of the 234 checks fail under at least one change. Of the 33 others, 32 are the starts of the cases and the
 test's own reading of the chains from the places, before any call, and one counts, in the test's own chain, the
 readings of a node that the bounds hold on the strip of unequal sides: no change of this module can fail them.
 
@@ -194,11 +198,11 @@ stroke. In the start the wall nodes are pinned to the rounding against the geome
 displacement and with one that varies along it, on a round port, at an obtuse end on a body and on a grain with its
 crests; where the displacement jumps from one side to the next, the start's field is held between the least and the
 largest displacement asked. The refusals, the failures in mid call, the failing exchange, the simulated ranks, the
-faces that reach a casing and the regression through the facade alone each have their cases, and every deliberate
-change of the module but seven explained ones is caught. What the program does not verify: the chain against an
-independent emulation of the whole of it (the composition in the test shares the kernels with the module); how well
-the speed read from the sides of the wall follows a displacement that varies along it, which is measured apart in a
-Python emulation ([Speed in the Band](velocity.md)) and here only by the consistency between two ways of cutting a
-call and the one measure above ($8.0 \times 10^{-3}\,h$ from the line after one call); how far the wall nodes move
-where the start ends and they pass from the start's field to the bicubic of the grid's values, beyond the measure on
-the port.
+faces that reach a casing, the fins and the regression through the facade alone each have their cases, and every
+deliberate change of the module but seven explained ones is caught, and every one of the fins' in the start and the
+sub-step but the refusal no input reaches. What the program does not verify: the chain against an independent
+emulation of the whole of it (the composition in the test shares the kernels with the module); how well the speed
+read from the sides of the wall follows a displacement that varies along it, which is measured apart in a Python
+emulation ([Speed in the Band](velocity.md)) and here only by the consistency between two ways of cutting a call and
+the one measure above ($8.0 \times 10^{-3}\,h$ from the line after one call); how far the wall nodes move where the
+start ends and they pass from the start's field to the bicubic of the grid's values, beyond the measure on the port.

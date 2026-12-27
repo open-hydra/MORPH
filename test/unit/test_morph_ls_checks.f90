@@ -44,6 +44,30 @@
 !>     neighbours, a side already inert, the side across a closed chain's
 !>     start, a side of the second chain, a node no longer inert; every
 !>     refusal.
+!>   * The fins, on walls with dyadic places in h: a whole fin with parallel
+!>     flanks (one pair, gap 6 h, half-angle 0); tapered at 2 degrees (its
+!>     half-angle within the margin of 2 degrees, the event at fin_angle 2
+!>     degrees), at 2.5 (none at 2 degrees, the event at 3); one flank upright
+!>     and the other at 4 degrees (half-angle 2); half a fin against a mirror
+!>     plane (gap 3 h, also with a normal of length 2), none against an inert
+!>     one; a fin 4 h tall (a pair), 1.5 h tall and an overlap of 1.5 h
+!>     (none); a slab, a closed rectangle whose first side is in a long one
+!>     (two pairs, a run across the chain's start); a slot (faces across the
+!>     fluid) and a port (none); a port between a fin's flanks (none); the
+!>     way to a mirror plane through a vertex of the wall (blocked); flanks
+!>     of two sides bent inward within FIN_STRAIGHT, on an open and on a
+!>     closed chain (a pair: the way skips their own sides); a crack ending
+!>     the chain, its last side between the flanks (it blocks them; two
+!>     other pairs); a repeated node (a side of zero length, skipped); two
+!>     chains, the second's last run against a mirror plane, and its event;
+!>     a comb of 17 teeth (17 pairs in order, gaps 3 to 19 h, the arrays
+!>     doubled twice, no pair across the gas); flanks whose least distance
+!>     is inside one of them (31/sqrt(66.25) h); a closed teardrop whose
+!>     one corner comes before its last side (the runs start there). The
+!>     event at its begin less h/2 to the bit and not below; a plane pair;
+!>     the largest displacement along each run (also across a closed chain's
+!>     start); the half-angle against fin_angle and the margin; two pairs
+!>     (count 2, the face of the first); every refusal of both routines.
 !>   * 2 to 4 simulated ranks: the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
 !> so.
@@ -148,10 +172,14 @@ program test_morph_ls_checks
   call spans_of_step ()
   call spans_more ()
   call inert_of_step ()
+  call fin_pairs_of_wall ()
+  call fins_of_step ()
   call refusals_fluid ()
   call refusals_swept ()
   call refusals_spans ()
   call refusals_inert ()
+  call refusals_fin_pairs ()
+  call refusals_fins ()
   call refusals_events ()
   call failing_exchange ()
   if ( omp ) then
@@ -1293,6 +1321,466 @@ contains
     call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'stroke') .and. ev%n == 1, &
                  'inert refused: a stroke NaN or infinite (MORPH_ERR_INPUT), the events untouched' )
   end subroutine refusals_inert
+
+
+  !> The pairs of a wall of places p (in h, two per node), its chains.
+  subroutine fin_wall ( p, first, closed, pa, pb, gap, half, st, pp, pn, mir )
+    real(R8),                 intent(in)  :: p(:)
+    integer(I4),              intent(in)  :: first(:)
+    logical,                  intent(in)  :: closed(:)
+    integer(I4), allocatable, intent(out) :: pa(:,:), pb(:,:)
+    real(R8),    allocatable, intent(out) :: gap(:), half(:)
+    type(morph_status_t),     intent(out) :: st
+    real(R8), optional,       intent(in)  :: pp(:,:), pn(:,:)
+    logical,  optional,       intent(in)  :: mir(:)
+    real(R8) :: none(2,0)
+    if ( present(pp) ) then
+      call Morph_LS_Checks_Fin_Pairs ( H*reshape(p, [2, size(p)/2]), first, closed, pp, pn, mir, H, pa, pb, gap, half, st )
+    else
+      call Morph_LS_Checks_Fin_Pairs ( H*reshape(p, [2, size(p)/2]), first, closed, none, none, [ logical :: ], H, &
+                                       pa, pb, gap, half, st )
+    endif
+  end subroutine fin_wall
+
+
+  !> The places (in h) of a whole fin: bases from -10 and to 10 at y = 0,
+  !> its top from (-3, ht) to (3, ht), its flanks down to x = -+(3 + ht t),
+  !> in two sides each; tl and tr the tangents of the left and right flank.
+  function fin_places ( ht, tl, tr ) result ( p )
+    real(R8), intent(in) :: ht, tl, tr
+    real(R8) :: p(18)
+    p = [ -10.0_R8, 0.0_R8, -3.0_R8 - ht*tl, 0.0_R8, -3.0_R8 - (ht/2.0_R8)*tl, ht/2.0_R8, -3.0_R8, ht, 0.0_R8, ht, &
+          3.0_R8, ht, 3.0_R8 + (ht/2.0_R8)*tr, ht/2.0_R8, 3.0_R8 + ht*tr, 0.0_R8, 10.0_R8, 0.0_R8 ]
+  end function fin_places
+
+
+  !> One FIN_CONSUMED (n > 0, count n, face, the stroke 0.75) or none.
+  logical function fin_event ( ev, n, face ) result ( ok )
+    type(morph_event_list_t), intent(in) :: ev
+    integer(I4),              intent(in) :: n, face
+    character(len=MORPH_MSGLEN) :: want
+    ok = ev%n == min(n, 1)
+    if ( ok .and. n > 0 ) ok = ev%ev(1)%code == MORPH_EV_FIN_CONSUMED .and. ev%ev(1)%stops .and. &
+                              ev%ev(1)%count == n .and. ev%ev(1)%face == face .and. ev%ev(1)%stroke == 0.75_R8
+    write(want,'(A,I0,A)') 'fin: ', n, ' piece(s) of propellant between faces parallel within the fin angle, within ' // &
+          'half a cell of vanishing at once'
+    if ( ok .and. n > 0 ) ok = ev%ev(1)%message == want
+  end function fin_event
+
+
+  subroutine fin_pairs_of_wall ()
+    real(R8), parameter :: A2 = 0.03490658503988659_R8, A25 = 0.04363323129985824_R8, A3 = 0.05235987755982989_R8
+    real(R8), parameter :: A4 = 0.06981317007977318_R8, MARGIN = 2.0_R8**(-30)
+    integer(I4), allocatable :: pa(:,:), pb(:,:)
+    real(R8),    allocatable :: gap(:), half(:), p(:)
+    type(morph_status_t)     :: st
+    type(morph_event_list_t) :: ev
+    real(R8) :: d(8), pp(2,1), pn(2,1), pw(2,5), t, rr, dd
+    integer(I4) :: k
+    logical  :: ok
+
+    call fin_wall ( fin_places ( 8.0_R8, 0.0_R8, 0.0_R8 ), [1, 10], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [2, 2] ) .and. all( pb(:,1) == [6, 2] ) .and. gap(1) == 6.0_R8*H .and. half(1) == 0.0_R8
+    call check ( ok, 'fin pairs: a whole fin with parallel flanks: one pair, its flanks (sides 2-3, 6-7), gap 6 h, ' // &
+                 'half-angle 0' )
+    d = 2.5_R8*H
+    call fin_wall ( fin_places ( 8.0_R8, tan(A2), tan(A2) ), [1, 10], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [2, 2] ) .and. all( pb(:,1) == [6, 2] ) .and. abs(half(1) - A2) <= MARGIN .and. &
+                   abs(gap(1) - 6.0_R8*H) <= 1.0e-15_R8
+    if ( ok ) call Morph_LS_Checks_Fins ( pa, pb, gap, half, [1, 10], [.false.], d, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 2 ), 'fin pairs: tapered at 2 degrees: its half-angle ' // &
+                 'within the margin of 2 degrees, gap 6 h (the top''s corners); FIN_CONSUMED at fin_angle 2 degrees' )
+    call ev%clear()
+    call fin_wall ( fin_places ( 8.0_R8, tan(A25), tan(A25) ), [1, 10], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) call Morph_LS_Checks_Fins ( pa, pb, gap, half, [1, 10], [.false.], d, A2, H, 0.75_R8, ev, st )
+    ok = ok .and. st%ok() .and. fin_event ( ev, 0, 0 )
+    if ( ok ) call Morph_LS_Checks_Fins ( pa, pb, gap, half, [1, 10], [.false.], d, A3, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 2 ), 'fin pairs: tapered at 2.5 degrees: none at fin_angle ' // &
+                 '2 degrees, FIN_CONSUMED at 3' )
+    call ev%clear()
+    call fin_wall ( fin_places ( 8.0_R8, 0.0_R8, tan(A4) ), [1, 10], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = abs(half(1) - A2) <= MARGIN
+    if ( ok ) call Morph_LS_Checks_Fins ( pa, pb, gap, half, [1, 10], [.false.], d, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 2 ), 'fin pairs: one flank upright, the other at 4 ' // &
+                 'degrees: half-angle 2 degrees within the margin, FIN_CONSUMED at fin_angle 2 degrees' )
+    call ev%clear()
+    pp(:,1) = [ 0.0_R8, 0.0_R8 ]
+    pn(:,1) = [ 1.0_R8, 0.0_R8 ]
+    p = [ 0.0_R8, 8.0_R8, 1.5_R8, 8.0_R8, 3.0_R8, 8.0_R8, 3.0_R8, 4.0_R8, 3.0_R8, 0.0_R8, 6.5_R8, 0.0_R8, 10.0_R8, 0.0_R8 ]
+    call fin_wall ( p, [1, 8], [.false.], pa, pb, gap, half, st, pp, pn, [ .true. ] )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [3, 2] ) .and. all( pb(:,1) == [0, 0] ) .and. gap(1) == 3.0_R8*H .and. half(1) == 0.0_R8
+    pn(:,1) = [ 2.0_R8, 0.0_R8 ]
+    call fin_wall ( p, [1, 8], [.false.], pa, pb, gap, half, st, pp, pn, [ .true. ] )
+    ok = ok .and. st%ok() .and. size(gap) == 1
+    if ( ok ) ok = gap(1) == 3.0_R8*H
+    pn(:,1) = [ 0.0_R8, 0.0_R8 ]
+    call fin_wall ( p, [1, 8], [.false.], pa, pb, gap, half, st, pp, pn, [ .true. ] )
+    ok = ok .and. st%ok() .and. size(gap) == 0
+    pn(:,1) = [ 1.0_R8, 0.0_R8 ]
+    call fin_wall ( p, [1, 8], [.false.], pa, pb, gap, half, st, pp, pn, [ .false. ] )
+    call check ( ok .and. st%ok() .and. size(gap) == 0, 'fin pairs: half a fin against a mirror plane: its flank, ' // &
+                 'gap 3 h, half-angle 0 (also with a normal of length 2); against an inert plane, or one of normal 0, none' )
+    call fin_wall ( [ -10.0_R8, 0.0_R8, -3.0_R8, 0.0_R8, -3.0_R8, 4.0_R8, 3.0_R8, 4.0_R8, 3.0_R8, 0.0_R8, 10.0_R8, 0.0_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [2, 1] ) .and. all( pb(:,1) == [4, 1] ) .and. gap(1) == 6.0_R8*H
+    call fin_wall ( [ -10.0_R8, 0.0_R8, -3.0_R8, 0.0_R8, -3.0_R8, 1.5_R8, 3.0_R8, 1.5_R8, 3.0_R8, 0.0_R8, 10.0_R8, 0.0_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    ok = ok .and. st%ok() .and. size(gap) == 0
+    call fin_wall ( [ -10.0_R8, 0.0_R8, -3.0_R8, 0.0_R8, -3.0_R8, 4.0_R8, 3.0_R8, 6.5_R8, 3.0_R8, 2.5_R8, 10.0_R8, 2.5_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    call check ( ok .and. st%ok() .and. size(gap) == 0, 'fin pairs: a fin 4 h tall, a pair; 1.5 h tall (runs under ' // &
+                 '2 h), none; flanks that overlap by 1.5 h, none' )
+    call fin_wall ( [ 8.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 6.0_R8, 8.0_R8, 6.0_R8, 16.0_R8, 6.0_R8, 16.0_R8, 0.0_R8 ], &
+                    [1, 7], [.true.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 2
+    if ( ok ) ok = all( pa(:,1) == [2, 1] ) .and. all( pb(:,1) == [5, 1] ) .and. gap(1) == 16.0_R8*H .and. &
+                   all( pa(:,2) == [3, 2] ) .and. all( pb(:,2) == [6, 2] ) .and. gap(2) == 6.0_R8*H
+    call check ( ok, 'fin pairs: a slab, a closed rectangle 16 h by 6 h, its first side in a long one: the short sides ' // &
+                 '(gap 16 h), then the long ones, the second across the chain''s start (sides 6 and 1, gap 6 h)' )
+    call fin_wall ( [ -10.0_R8, 8.0_R8, -3.0_R8, 8.0_R8, -3.0_R8, 0.0_R8, 3.0_R8, 0.0_R8, 3.0_R8, 8.0_R8, 10.0_R8, 8.0_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 0
+    deallocate( p )
+    allocate( p(32) )
+    do k = 0, 15
+      p(2*k+1:2*k+2) = 8.0_R8*[ cos(2.0_R8*TWOPI*real(k, R8)/32.0_R8), sin(2.0_R8*TWOPI*real(k, R8)/32.0_R8) ]
+    enddo
+    call fin_wall ( p, [1, 17], [.true.], pa, pb, gap, half, st )
+    call check ( ok .and. st%ok() .and. size(gap) == 0, 'fin pairs: a slot (its faces across the fluid) and a port of ' // &
+                 '16 sides 3.1 h long (the fluid inside): none' )
+    call fin_wall ( [ fin_places ( 8.0_R8, 0.0_R8, 0.0_R8 ), -1.0_R8, 3.0_R8, 1.0_R8, 3.0_R8, 1.0_R8, 5.0_R8, -1.0_R8, 5.0_R8 ], &
+                    [1, 10, 14], [.false., .true.], pa, pb, gap, half, st )
+    call check ( st%ok() .and. size(gap) == 0, 'fin pairs: a square port between the flanks of a fin: none (the way ' // &
+                 'between them crosses it)' )
+    pw = reshape([ 0.32552121113578325_R8, -0.91654377107943508_R8, -0.076795504152092978_R8, -0.053772790907910567_R8, &
+                   0.39356684667930952_R8, -0.26299855161930591_R8, 0.4133650555872605_R8, -0.282796760527257_R8, &
+                   0.43316326449521153_R8, -0.30259496943520808_R8 ], [2,5])
+    pp(:,1) = [ 0.57058571731975627_R8, 0.39952842046208786_R8 ]
+    pn(:,1) = [ -0.8191520442889918_R8, -0.57357643635104605_R8 ]
+    call Morph_LS_Checks_Fin_Pairs ( pw, [1, 6], [.false.], pp, pn, [ .true. ], H, pa, pb, gap, half, st )
+    ok = st%ok()
+    if ( ok ) ok = .not. any( pa(1,:) == 1 .and. pb(1,:) == 0 )
+    call check ( ok, 'fin pairs: the way from a run to a mirror plane through a vertex of the wall (a whole tooth of 10 ' // &
+                 'degrees turned by 35, its sides there at u = 1 + 1.1e-15 and -1.2e-15): blocked, no pair with the plane' )
+    call fin_wall ( [ -10.0_R8, 0.0_R8, -3.0_R8, 0.0_R8, -2.99_R8, 3.0_R8, -3.0_R8, 8.0_R8, 3.0_R8, 8.0_R8, 2.99_R8, 3.0_R8, &
+                      3.0_R8, 0.0_R8, 10.0_R8, 0.0_R8 ], [1, 9], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [2, 2] ) .and. all( pb(:,1) == [5, 2] ) .and. gap(1) == 6.0_R8*H .and. half(1) == 0.0_R8
+    call check ( ok, 'fin pairs: flanks of two sides each, bent inward by 0.31 degrees: one pair (sides 2-3, 5-6), gap 6 h ' // &
+                 '(the way from one chord to the other crosses their own sides, skipped)' )
+    call fin_wall ( [ 8.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 0.01_R8, 2.0_R8, 0.0_R8, 6.0_R8, 8.0_R8, 6.0_R8, 16.0_R8, 6.0_R8, &
+                      15.99_R8, 2.0_R8, 16.0_R8, 0.0_R8 ], [1, 9], [.true.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 2
+    if ( ok ) ok = all( pa(:,1) == [2, 2] ) .and. all( pb(:,1) == [6, 2] ) .and. gap(1) == 16.0_R8*H .and. &
+                   all( pa(:,2) == [4, 2] ) .and. all( pb(:,2) == [8, 2] ) .and. gap(2) == 6.0_R8*H
+    call check ( ok, 'fin pairs: the slab with its short sides in two sides bent inward by 0.43 degrees: the pairs of the ' // &
+                 'straight slab (sides 2-3 and 6-7, gap 16 h; 4-5 and 8-1, gap 6 h)' )
+    call fin_wall ( [ -3.0_R8, 0.0_R8, -3.0_R8, 8.0_R8, 3.0_R8, 8.0_R8, 3.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 6.0_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 2
+    if ( ok ) ok = all( pa(:,1) == [2, 1] ) .and. all( pb(:,1) == [4, 1] ) .and. gap(1) == 8.0_R8*H .and. &
+                   all( pa(:,2) == [3, 1] ) .and. all( pb(:,2) == [5, 1] ) .and. gap(2) == 3.0_R8*H
+    call check ( ok, 'fin pairs: a crack 6 h deep ends the chain between the flanks: the flanks (the chain''s first run) ' // &
+                 'blocked by its last side; the top with the base (gap 8 h), the second flank with the crack (gap 3 h)' )
+    p = fin_places ( 8.0_R8, 0.0_R8, 0.0_R8 )
+    call fin_wall ( [ p(1:4), p(3:18) ], [1, 11], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [3, 2] ) .and. all( pb(:,1) == [7, 2] ) .and. gap(1) == 6.0_R8*H .and. half(1) == 0.0_R8
+    call check ( ok, 'fin pairs: the whole fin with its first corner repeated (side 2 of zero length): its pair, sides ' // &
+                 '3-4 and 7-8, gap 6 h' )
+    pp(:,1) = [ 30.0_R8*H, 0.0_R8 ]
+    pn(:,1) = [ 1.0_R8, 0.0_R8 ]
+    call fin_wall ( [ fin_places ( 8.0_R8, 0.0_R8, 0.0_R8 ), 30.0_R8, 8.0_R8, 31.5_R8, 8.0_R8, 33.0_R8, 8.0_R8, 33.0_R8, &
+                      4.0_R8, 33.0_R8, 0.0_R8 ], [1, 10, 15], [.false., .false.], pa, pb, gap, half, st, pp, pn, [ .true. ] )
+    ok = st%ok() .and. size(gap) == 2
+    if ( ok ) ok = all( pa(:,1) == [2, 2] ) .and. all( pb(:,1) == [6, 2] ) .and. gap(1) == 6.0_R8*H .and. &
+                   all( pa(:,2) == [11, 2] ) .and. all( pb(:,2) == [0, 0] ) .and. gap(2) == 3.0_R8*H .and. half(2) == 0.0_R8
+    call check ( ok, 'fin pairs: two chains, a whole fin and half a fin whose last run, the flank, faces the mirror ' // &
+                 'plane x = 30 h: the fin''s pair, then the flank''s (sides 11-12, gap 3 h); none across the chains' )
+    if ( ok ) then
+      call ev%clear()
+      deallocate( p )
+      allocate( p(12) )
+      p = 0.0_R8
+      p(11:12) = 3.0_R8*H
+      call Morph_LS_Checks_Fins ( pa, pb, gap, half, [1, 10, 15], [.false., .false.], p, A2, H, 0.75_R8, ev, st )
+      ok = st%ok() .and. fin_event ( ev, 1, 11 )
+    endif
+    call check ( ok, 'fins: the two chains, 3 h on the second''s flank alone: FIN_CONSUMED, its face side 11' )
+    call ev%clear()
+    deallocate( p )
+    allocate( p(140) )
+    p(1:2) = [ -2.0_R8, 0.0_R8 ]
+    t = 0.0_R8
+    do k = 1, 17
+      p(8*k-5:8*k+2) = [ t, 0.0_R8, t, 4.0_R8, t + 2.0_R8 + k, 4.0_R8, t + 2.0_R8 + k, 0.0_R8 ]
+      t = t + 4.0_R8 + k
+    enddo
+    p(139:140) = [ t, 0.0_R8 ]
+    call fin_wall ( p, [1, 71], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 17
+    if ( ok ) ok = all( pa(1,:) == [( 4*k - 2, k = 1, 17 )] ) .and. all( pb(1,:) == [( 4*k, k = 1, 17 )] ) .and. &
+                   all( pa(2,:) == 1 ) .and. all( pb(2,:) == 1 ) .and. all( gap == [( (2.0_R8 + k)*H, k = 1, 17 )] ) .and. &
+                   all( half == 0.0_R8 )
+    call check ( ok, 'fin pairs: a comb of 17 teeth 4 h tall, 3 to 19 h wide, slots of 2 h: 17 pairs, each tooth''s ' // &
+                 'flanks in order, its width the gap; no flanks of two teeth across the gas' )
+    call fin_wall ( [ -10.0_R8, 2.0_R8, 0.0_R8, 2.0_R8, 0.0_R8, 8.0_R8, 5.0_R8, 8.0_R8, 3.5_R8, 0.0_R8, 14.0_R8, 0.0_R8 ], &
+                    [1, 7], [.false.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) == 1
+    if ( ok ) ok = all( pa(:,1) == [2, 1] ) .and. all( pb(:,1) == [4, 1] ) .and. &
+                   abs(gap(1) - 31.0_R8*H/sqrt(66.25_R8)) <= 8.0_R8*epsilon(1.0_R8)*gap(1) .and. &
+                   abs(half(1) - 0.5_R8*atan(1.5_R8/8.0_R8)) <= MARGIN
+    call check ( ok, 'fin pairs: a flank 6 h tall against one 8.1 h long, tilted, that reaches past its foot: the gap ' // &
+                 'from that foot to inside the other, 31/sqrt(66.25) h, not from an end' )
+    deallocate( p )
+    allocate( p(808) )
+    rr = 0.5_R8/sin(TWOPI*0.245_R8/360.0_R8)
+    dd = rr/sin(TWOPI*8.0_R8/360.0_R8)
+    do k = 0, 400
+      t = TWOPI*(98.0_R8 - 0.49_R8*real(k, R8))/360.0_R8
+      p(2*k+3:2*k+4) = [ dd + rr*cos(t), rr*sin(t) ]
+    enddo
+    p(1:2) = 0.5_R8*p(3:4)
+    p(805:806) = 0.5_R8*p(803:804)
+    p(807:808) = 0.0_R8
+    call fin_wall ( p, [1, 405], [.true.], pa, pb, gap, half, st )
+    ok = st%ok() .and. size(gap) > 0
+    if ( ok ) ok = any( pa(1,:) == 404 .and. pa(2,:) == 3 .and. pb(1,:) == 401 .and. pb(2,:) == 3 )
+    call check ( ok, 'fin pairs: a closed teardrop, an arc of 400 sides 1 h long turning 0.49 degrees each and a tip ' // &
+                 'of 16 degrees, its one corner before its last side: the straight run across the chain''s start is ' // &
+                 'one (side 404, 3 sides), paired with the other straight (401, 3 sides)' )
+  end subroutine fin_pairs_of_wall
+
+
+  subroutine fins_of_step ()
+    real(R8), parameter :: A2 = 0.03490658503988659_R8, A25 = 0.04363323129985824_R8, A3 = 0.05235987755982989_R8
+    real(R8), parameter :: MARGIN = 2.0_R8**(-30)
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8) :: d(8), d6(6)
+    logical  :: ok
+
+    d = nearest( 2.5_R8*H, -1.0_R8 )
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], &
+                                d, A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 0, 0 )
+    d = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], &
+                                d, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 2 ), 'fins: the pair of a fin 6 h wide: none an ulp below ' // &
+                 '3 h - h/2, at it FIN_CONSUMED that stops, count 1, face 2 (its A''s first side), the stroke' )
+    call ev%clear()
+    d = nearest( 2.5_R8*H, -1.0_R8 )
+    call Morph_LS_Checks_Fins ( reshape([3, 2], [2,1]), reshape([0, 0], [2,1]), [3.0_R8*H], [0.0_R8], [1, 8], [.false.], &
+                                d(1:6), A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 0, 0 )
+    d = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([3, 2], [2,1]), reshape([0, 0], [2,1]), [3.0_R8*H], [0.0_R8], [1, 8], [.false.], &
+                                d(1:6), A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 3 ), 'fins: a run against a plane, gap 3 h: its begin is ' // &
+                 'the gap (none an ulp below 3 h - h/2, the event at it)' )
+    call ev%clear()
+    d = 0.0_R8
+    d(3) = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], &
+                                d, A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 0, 0 )
+    d(7) = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], &
+                                d, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 2 ), 'fins: the mean of the largest displacement along each ' // &
+                 'run: 2.5 h on one side of A alone, none; and on one side of B, the event' )
+    call ev%clear()
+    d = 10.0_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [A25], [1, 10], [.false.], &
+                                d, A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 0, 0 )
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [A25], [1, 10], [.false.], &
+                                d, A3, H, 0.75_R8, ev, st )
+    ok = ok .and. st%ok() .and. fin_event ( ev, 1, 2 )
+    call ev%clear()
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [A2 + 0.5_R8*MARGIN], [1, 10], &
+                                [.false.], d, A2, H, 0.75_R8, ev, st )
+    ok = ok .and. st%ok() .and. fin_event ( ev, 1, 2 )
+    call ev%clear()
+    call Morph_LS_Checks_Fins ( reshape([2, 2], [2,1]), reshape([6, 2], [2,1]), [6.0_R8*H], [A2 + 2.0_R8*MARGIN], [1, 10], &
+                                [.false.], d, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 0, 0 ), 'fins: a half-angle of 2.5 degrees, none at fin_angle 2 ' // &
+                 'degrees and the event at 3; 2 degrees and half the margin, the event at 2; and twice the margin, none' )
+    call ev%clear()
+    d6 = 7.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 1, 3, 2], [2,2]), reshape([5, 1, 6, 2], [2,2]), [16.0_R8*H, 6.0_R8*H], &
+                                [0.0_R8, 0.0_R8], [1, 7], [.true.], d6, A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 2, 2 )
+    call ev%clear()
+    d6 = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 1, 3, 2], [2,2]), reshape([5, 1, 6, 2], [2,2]), [16.0_R8*H, 6.0_R8*H], &
+                                [0.0_R8, 0.0_R8], [1, 7], [.true.], d6, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 3 ), 'fins: the slab''s two pairs at 7.5 h, count 2, face 2; ' // &
+                 'at 2.5 h the long sides alone, count 1, face 3' )
+    call ev%clear()
+    d6 = 0.0_R8
+    d6(1) = nearest( 5.0_R8*H, -1.0_R8 )
+    call Morph_LS_Checks_Fins ( reshape([2, 1, 3, 2], [2,2]), reshape([5, 1, 6, 2], [2,2]), [16.0_R8*H, 6.0_R8*H], &
+                                [0.0_R8, 0.0_R8], [1, 7], [.true.], d6, A2, H, 0.75_R8, ev, st )
+    ok = st%ok() .and. fin_event ( ev, 0, 0 )
+    d6(1) = 5.0_R8*H
+    call Morph_LS_Checks_Fins ( reshape([2, 1, 3, 2], [2,2]), reshape([5, 1, 6, 2], [2,2]), [16.0_R8*H, 6.0_R8*H], &
+                                [0.0_R8, 0.0_R8], [1, 7], [.true.], d6, A2, H, 0.75_R8, ev, st )
+    call check ( ok .and. st%ok() .and. fin_event ( ev, 1, 3 ), 'fins: the slab, 5 h on side 1 alone (the run of sides ' // &
+                 '6 and 1 across the chain''s start): none an ulp below, the event at it' )
+  end subroutine fins_of_step
+
+
+  subroutine refusals_fin_pairs ()
+    integer(I4), allocatable :: pa(:,:), pb(:,:)
+    real(R8),    allocatable :: gap(:), half(:)
+    type(morph_status_t)     :: st
+    real(R8) :: x(2,9), pp(2,1), pn(2,1), none(2,0)
+    logical  :: ok
+
+    x  = H*reshape(fin_places ( 8.0_R8, 0.0_R8, 0.0_R8 ), [2,9])
+    pp = 0.0_R8
+    pn = reshape([ 1.0_R8, 0.0_R8 ], [2,1])
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .false. ], H, pa, pb, gap, half, st )
+    call check ( st%ok() .and. size(gap) == 1, 'fin pairs refused: the input the refusals change gives a pair' )
+    call Morph_LS_Checks_Fin_Pairs ( reshape([ x, x(:,1:4) ], [3,6]), [1, 7], [.false.], pp, pn, [ .false. ], H, pa, pb, &
+                                     gap, half, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. says(st, 'fin pairs: places 3 x 6') .and. size(gap) == 0 .and. size(pa,2) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 5, 10], [.false.], pp, pn, [ .false. ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, '3 chain starts') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, reshape([ pn, pn ], [2,2]), [ .false. ], H, pa, pb, gap, &
+                                     half, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, 'normals 2 x 2') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .true., .true. ], H, pa, pb, gap, half, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, '2 mirror flags') .and. size(gap) == 0, &
+                 'fin pairs refused: places not (2, nn), first not nch + 1, normals not one per point, mirror flags ' // &
+                 'not one per plane (MORPH_ERR_SHAPE), no pair' )
+    call Morph_LS_Checks_Fin_Pairs ( x, [1], [ logical :: ], none, none, [ logical :: ], H, pa, pb, gap, half, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: no chain')
+    call Morph_LS_Checks_Fin_Pairs ( x, [2, 10], [.false.], none, none, [ logical :: ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: the chains start at 2') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 9], [.false.], none, none, [ logical :: ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'end before 9') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 9, 10], [.false., .false.], none, none, [ logical :: ], H, pa, pb, gap, half, &
+                                     st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: chain 2 has 1 nodes') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 2, 10], [.false., .false.], none, none, [ logical :: ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: chain 1 has 1 nodes')
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 3, 10], [.true., .false.], none, none, [ logical :: ], H, pa, pb, gap, half, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 2 nodes') .and. size(gap) == 0, &
+                 'fin pairs refused: no chain, chains from 2 or ending early, an open chain of 1 node (first, last), a ' // &
+                 'closed one of 2; the fin in the chains read, no pair' )
+    x(2,5) = QNAN
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .false. ], H, pa, pb, gap, half, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: a place, or a plane''s point')
+    x(2,5) = 8.0_R8*H
+    pp(1,1) = PINF
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .false. ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'not finite') .and. size(gap) == 0
+    pp(1,1) = 0.0_R8
+    pn(2,1) = QNAN
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .false. ], H, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'not finite')
+    pn(2,1) = 0.0_R8
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .true. ], 0.0_R8, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin pairs: the spacing h') .and. size(gap) == 0
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .true. ], QNAN, pa, pb, gap, half, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'spacing h')
+    call Morph_LS_Checks_Fin_Pairs ( x, [1, 10], [.false.], pp, pn, [ .true. ], PINF, pa, pb, gap, half, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'spacing h') .and. size(gap) == 0, &
+                 'fin pairs refused: a place, a plane''s point, a normal not finite; h 0, a NaN, infinite (MORPH_ERR_INPUT); ' // &
+                 'the fin beside an inert plane, no pair' )
+  end subroutine refusals_fin_pairs
+
+
+  subroutine refusals_fins ()
+    real(R8), parameter :: A2 = 0.03490658503988659_R8
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    integer(I4) :: pa(2,1), pb(2,1)
+    real(R8)    :: d(8)
+    logical     :: ok
+
+    pa(:,1) = [ 2, 2 ]
+    pb(:,1) = [ 6, 2 ]
+    d = 2.5_R8*H
+    call ev%add ( MORPH_EV_THIN, 'already there' )
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = st%ok() .and. ev%n == 2
+    call ev%clear()
+    call ev%add ( MORPH_EV_THIN, 'already there' )
+    call check ( ok, 'fins refused: the input the refusals change gives an event' )
+    call Morph_LS_Checks_Fins ( reshape([ pa, 1 ], [3,1]), pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_SHAPE .and. says(st, 'fins: runs A 3 x 1') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, reshape([ pb, pb ], [2,2]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, 'B 2 x 2') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [ real(R8) :: ], [1, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, '0 half-angles') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 5, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, '3 chain starts') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d(1:7), A2, H, 0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_SHAPE .and. says(st, 'fins: 7 displacements for 8 sides') .and. ev%n == 1, &
+                 'fins refused: runs not (2, np) both, half-angles not np, first not nch + 1, displacements not one ' // &
+                 'per side (MORPH_ERR_SHAPE), the events untouched' )
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1], [ logical :: ], d, A2, H, 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'fins: no chain') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [2, 11], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fins: the chains start at 2') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 2, 10], [.false., .false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fins: chain 1 has 1 nodes') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 3, 10], [.true., .false.], d, A2, H, 0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'chain 1 has 2 nodes') .and. ev%n == 1, &
+                 'fins refused: no chain, chains from node 2, an open chain of 1 node, a closed one of 2 (MORPH_ERR_INPUT)' )
+    call Morph_LS_Checks_Fins ( reshape([ 8, 2 ], [2,1]), pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'fins: pair 1 has a run') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( reshape([ 9, 1 ], [2,1]), pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'pair 1 has a run') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, reshape([ 0, 1 ], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'pair 1 has a run') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, reshape([ 6, 0 ], [2,1]), [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, &
+                                0.0_R8, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'pair 1 has a run') .and. ev%n == 1, &
+                 'fins refused: a run past its open chain''s last side, one from no side, a B of no first side, one of ' // &
+                 'no side (MORPH_ERR_INPUT)' )
+    call Morph_LS_Checks_Fins ( pa, pb, [-H], [0.0_R8], [1, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = st%code == MORPH_ERR_INPUT .and. says(st, 'fins: a gap, a half-angle or a displacement') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [QNAN], [1, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'negative or not finite') .and. ev%n == 1
+    d(8) = -H
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'negative or not finite') .and. ev%n == 1
+    d(8) = 2.5_R8*H
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, -1.0e-300_R8, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fins: the fin angle') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, nearest(MORPH_LS_FIN_FACE, 1.0_R8), &
+                                H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin angle') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, QNAN, H, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fin angle') .and. ev%n == 1
+    d = 3.0_R8*H
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, 0.0_R8, 0.0_R8, ev, st )
+    ok = ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fins: the spacing h') .and. ev%n == 1
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, A2, H, QNAN, ev, st )
+    call check ( ok .and. st%code == MORPH_ERR_INPUT .and. says(st, 'fins: the stroke') .and. ev%n == 1, &
+                 'fins refused: a gap below 0, a half-angle NaN, a displacement below 0; fin_angle below 0, above pi/4, ' // &
+                 'a NaN; h 0; a stroke NaN (MORPH_ERR_INPUT), the events untouched' )
+    call Morph_LS_Checks_Fins ( pa, pb, [6.0_R8*H], [0.0_R8], [1, 10], [.false.], d, 0.7853981633974483_R8, H, &
+                                0.0_R8, ev, st )
+    call check ( st%ok() .and. abs(MORPH_LS_FIN_FACE - atan(1.0_R8)) <= epsilon(1.0_R8), 'fins: a fin angle of ' // &
+                 'pi/4 taken; MORPH_LS_FIN_FACE, the largest, is pi/4' )
+  end subroutine refusals_fins
 
 
   subroutine refusals_swept ()

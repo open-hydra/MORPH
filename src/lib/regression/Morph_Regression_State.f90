@@ -48,8 +48,8 @@
 !> held vertices; the active blocks; nsub, nreinit, nfall, nback, nfell and
 !> the 11 counts of cnt; of the nodes alive, anchor, inert, bend_on and
 !> bend_cvx. The reals: h, x0; M, t0, m_off, anchor_angle, ds_sub,
-!> reinit_band, reinit_thr and reinit_beta as given to the start, then as
-!> they are now; the wall's vertices; the casing's x, slen, tu and pn; the
+!> reinit_band, reinit_thr, reinit_beta and fin_angle as given to the
+!> start, then as they are now; the wall's vertices; the casing's x, slen, tu and pn; the
 !> planes' points, then their normals; D; vol_fluid, vol_swept, e_last; of
 !> the nodes x, u, r0, d0, kp, bend_x and bend_n; then, for each active
 !> block in block order, phi, phi_P0 and phi_I.
@@ -88,12 +88,12 @@ module Morph_Regression_State
   implicit none
   private
 
-  integer(I4), parameter, public :: MORPH_REG_STATE_VERSION = 1
+  integer(I4), parameter, public :: MORPH_REG_STATE_VERSION = 2
   integer(I4), parameter :: MARK  = 77*2**24 + 82*2**16 + 83*2**8 + 84   ! the first integer of a state: the bytes of MRST
   integer(I4), parameter :: NHEAD = 21             ! the integers of the header
   integer(I4), parameter :: KCHK  = 5              ! where the check value is
   integer(I4), parameter :: NSUM  = 16             ! nsub, nreinit, nfall, nback, nfell and the 11 counts
-  integer(I4), parameter :: NPAR  = 8              ! the real parameters
+  integer(I4), parameter :: NPAR  = 9              ! the real parameters
   integer(I8), parameter :: FMUL  = 65599_I8, FMOD = 2147483647_I8      ! the check value's multiplier and modulus
 
   public :: Morph_Regression_Pack, Morph_Regression_Unpack
@@ -546,7 +546,8 @@ contains
   pure function reals_of ( par ) result ( v )
     type(morph_reg_params_t), intent(in) :: par
     real(R8) :: v(NPAR)
-    v = [ par%M, par%t0, par%m_off, par%anchor_angle, par%ds_sub, par%reinit_band, par%reinit_thr, par%reinit_beta ]
+    v = [ par%M, par%t0, par%m_off, par%anchor_angle, par%ds_sub, par%reinit_band, par%reinit_thr, par%reinit_beta, &
+          par%fin_angle ]
   end function reals_of
 
 
@@ -564,6 +565,7 @@ contains
     par%reinit_band  = v(6)
     par%reinit_thr   = v(7)
     par%reinit_beta  = v(8)
+    par%fin_angle    = v(9)
     par%axisym       = axisym
     par%reinit_iters = iters
   end function params_of

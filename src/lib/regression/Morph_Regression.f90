@@ -67,7 +67,11 @@
 !>     step 7 (Morph_LS_Nodes_Init with h: u, r0, the crest rule's bends,
 !>     d0 and kp), on the front by construction
 !>     and not moved. A chain with an INHIBITED segment is refused (the
-!>     rule for their nodes is still to come).
+!>     rule for their nodes is still to come);
+!>  9. the fin pairs (Morph_LS_Checks_Fin_Pairs) on x_ref, the chains and
+!>     the planes with their mirror flags: the runs of the wall that face
+!>     each other across the propellant, or face a symmetry plane, within
+!>     45 degrees, each with its gap and its half-angle.
 !>
 !> KEPT FOR THE STEPS THAT FOLLOW, beside the fields of step 6 and the nodes:
 !> the chains (nch; chain c is the wall segments
@@ -80,7 +84,9 @@
 !> plane that is a symmetry plane (without the argument false: inert, as
 !> the casing); hold(n) true at the nodes of the wall vertices marked in
 !> hold_vertex, the nodes an anchor stays on (Morph_LS_Nodes, rule 7; none
-!> without the argument). Every segment of a started regression is BURNING
+!> without the argument); fin_a, fin_b, fin_gap and fin_half, the pairs of
+!> step 9, made again from the wall by the start of a restart. Every
+!> segment of a started regression is BURNING
 !> (step 8): segment s of front0 is the wall's segment s.
 !>
 !> FOR A RESTART (Morph_Regression_State) the regression also keeps what the
@@ -88,7 +94,8 @@
 !> segments (wall_x, wall_seg) and its parameters (par0).
 !>
 !> THE SUB-STEPS (Morph_Regression_Substep) read the parameters ds_sub, t0,
-!> reinit_band, reinit_thr, reinit_iters, reinit_beta and axisym, and update
+!> reinit_band, reinit_thr, reinit_iters, reinit_beta, axisym and fin_angle,
+!> and update
 !> the fields, the nodes, D and the sums vol_fluid, vol_swept, nsub, nreinit,
 !> nfall, nback, nfell, e_last and cnt, all 0 at the start.
 !>
@@ -110,6 +117,7 @@ module Morph_Regression
   use Morph_LS_Velocity, only: Morph_LS_Velocity_Vertex
   use Morph_LS_Inert,    only: Morph_LS_Inert_Field, Morph_LS_Inert_Unit
   use Morph_LS_Nodes,    only: morph_ls_nodes_t, morph_ls_nodes_count_t, Morph_LS_Nodes_Init
+  use Morph_LS_Checks,   only: Morph_LS_Checks_Fin_Pairs
 
   implicit none
   private
@@ -139,6 +147,7 @@ module Morph_Regression
     integer(I4) :: reinit_iters = 4        !> its iterations
     real(R8)    :: reinit_beta  = 0.5_R8   !> its beta
     logical     :: axisym       = .false.  !> the volumes of the checks in the meridian plane (x, r)
+    real(R8)    :: fin_angle    = 0.03490658503988659_R8   !> [rad] (2 degrees) the largest half-angle of a fin
   end type morph_reg_params_t
 
   type, public :: morph_regression_t
@@ -154,6 +163,8 @@ module Morph_Regression
     integer(I4), allocatable :: cfirst(:), cseg(:), vmap(:), end_face(:,:)
     logical,     allocatable :: cclosed(:), hold(:), plane_mirror(:)
     real(R8),    allocatable :: x_ref(:,:), plane_p(:,:), plane_n(:,:)
+    integer(I4), allocatable :: fin_a(:,:), fin_b(:,:)   !> the fin pairs (module header, step 9)
+    real(R8),    allocatable :: fin_gap(:), fin_half(:)
     type(morph_ls_front_t)   :: casing
     logical                  :: has_casing = .false.
     real(R8)    :: vol_fluid = 0.0_R8       !> the sums of the sub-steps: the fluid's volume gained,
@@ -521,6 +532,12 @@ contains
     endif
     reg%plane_mirror = .false.
     if ( present(plane_mirror) ) reg%plane_mirror = plane_mirror
+    call Morph_LS_Checks_Fin_Pairs ( reg%x_ref, reg%nodes%first, reg%nodes%closed, reg%plane_p, reg%plane_n, &  ! 9
+                                     reg%plane_mirror, h, reg%fin_a, reg%fin_b, reg%fin_gap, reg%fin_half, st )
+    if ( .not. st%ok() ) then
+      status = st
+      return
+    endif
     reg%par0     = par                                                 ! kept for a restart
     reg%wall_x   = wall%x
     reg%wall_seg = wall%seg
@@ -733,6 +750,10 @@ contains
     if ( allocated(reg%wall_seg) )  deallocate( reg%wall_seg )
     if ( allocated(reg%plane_p) )   deallocate( reg%plane_p )
     if ( allocated(reg%plane_n) )   deallocate( reg%plane_n )
+    if ( allocated(reg%fin_a) )     deallocate( reg%fin_a )
+    if ( allocated(reg%fin_b) )     deallocate( reg%fin_b )
+    if ( allocated(reg%fin_gap) )   deallocate( reg%fin_gap )
+    if ( allocated(reg%fin_half) )  deallocate( reg%fin_half )
     reg = empty
   end subroutine Morph_Regression_Free
 
