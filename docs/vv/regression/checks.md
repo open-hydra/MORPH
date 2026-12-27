@@ -100,7 +100,7 @@ of them:
 
 | Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
 |---|---|---|---|---|---|
-| 578 | 573 | 549 | 20 | 4 | 5: 1 equivalent; 4 survive at -O2: 3 caught only because the build that initialises the locals (`-finit-real=snan`, `-finit-integer=-987654321`, `-finit-logical=true`) fails a check under each, 1 stops with the bounds checked |
+| 578 | 573 | 549 | 20 | 4 | 5: 1 equivalent; 4 survive at -O2: 3 fail a check under the build that initialises the locals (`-finit-real=snan`, `-finit-integer=-987654321`, `-finit-logical=true`), 1 stops with the bounds checked |
 
 - **A failed check**: among them the verdict taken on one rank only, and each of the seven returns after a
   collective call dropped; in `Morph_LS_Checks_Inert`, each half of each refusal's test and each return after a
@@ -116,9 +116,10 @@ of them:
 - **Not caught**: the early return of a cell with no fluid corner. It passes the whole suite and the guards and is
   equivalent: without it, such a cell takes the saddle's branch, whose two triangles then have zero area, so its
   volume is 0 either way. In the fins' two routines, 4 changes survive with the release flags: 3 dropped assignments
-  that leave a local scalar unset, caught only because the build that initialises the locals (`-finit-real=snan`,
-  `-finit-integer=-987654321`, `-finit-logical=true`) fails a check under each, and 1 that stops with the bounds
-  checked. They are counted apart, not among the 573 caught with the release flags.
+  that leave a local scalar unset, which fail a check under the build that initialises the locals (`-finit-real=snan`,
+  `-finit-integer=-987654321`, `-finit-logical=true`), and 1 that stops with the bounds checked. With the bounds
+  checked and no such initialisation the outcome of those 3 follows the run: of two runs, one failed a check in both,
+  one in one, one in neither. The 4 are counted apart, not among the 573 caught with the release flags.
 
 The module has no OpenMP clause to change: its one parallel loop has its index as its only variable, private by
 OpenMP's rule, and each block writes its own partials and its own list of changed nodes. Some parts have no change
