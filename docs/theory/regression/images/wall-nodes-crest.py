@@ -74,7 +74,8 @@ def parse(text):
         if p[0] == "HT":
             h, t, ja = float(p[1]), float(p[2]), int(p[3])
         elif p[0] == "COUNT":
-            r["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed", "uncrossed"),
+            r["count"] = dict(zip(("missing", "capped", "consumed", "merged", "passed", "crossed", "uncrossed", "lost",
+                                   "tips", "walked", "stopped"),
                                   map(int, p[1:])))
         elif p[0] == "NODE":
             v = [float(q) for q in p[2:8]]
@@ -136,7 +137,8 @@ def windows(r):
 def check(r, win, lines, xc):
     ja = r["ja"]
     ok = r["count"]["crossed"] == 1 and r["count"]["uncrossed"] == 0
-    ok = ok and all(r["count"][k] == 0 for k in ("missing", "capped", "consumed", "merged", "passed"))
+    ok = ok and all(r["count"][k] == 0
+                    for k in ("missing", "capped", "consumed", "merged", "passed", "lost", "tips", "walked", "stopped"))
     ok = ok and not any(r["bend"]) and all(len(w) >= 2 for w in win)
     for e, (c, d) in enumerate(lines):
         p = r["y"][win[e]]

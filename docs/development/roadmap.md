@@ -40,12 +40,15 @@ MORPH later took the three `cmake/` flag files, also verbatim, and adapted:
 | 2026-11-24 to 2026-11-28 | The level-set step and reinitialisation on a 2-D grid; the grid of blocks on ranks; the narrow band |
 | 2026-11-29 to 2026-12-03 | The front and the distance; the speed in the band; the fill of new blocks; the band that follows the front; the inert field and the start-up; the wall nodes |
 | 2026-12-04 to 2026-12-17 | The regression's start, and its wall from a mesh one cell thick; the crests of the wall nodes; hold; the checks of a sub-step |
+| 2026-12-18 to 2026-12-23 | The end of a wall in the wall nodes: symmetry planes flagged as mirrors, the lost nodes, the ends walked to the front's crossing with a symmetry plane, the lost anchors on the tip of the front, the thin tips; the start's extension along the body's normal where the propellant's wedge at an end is wider than 90 degrees |
+| 2026-12-24 | What the start keeps for the steps that follow, and the block vertices of the wall's map; the sub-steps of the regression (`Morph_Regression_Advance`), through the start's stroke and after it |
 
 ## Next steps
 
-1. **The regression step.** The pieces of the surface regression are tested one by one, and the start builds every
-   field from a wall; the sub-step that chains them, the volume law of the interior nodes and the remeshing are still
-   to come. Some of the event codes are reserved for them, and a chain with an inhibited segment is refused by the
+1. **The regression step.** The pieces of the surface regression are tested one by one, the start builds every
+   field from a wall and the sub-steps chain the pieces after it; the state for a restart, the volume law of the
+   interior nodes and the remeshing are still to come. Some of the event codes are
+   reserved for them, and a chain with an inhibited segment is refused by the
    start until its nodes have a rule ([Surface Regression](../theory/regression/index.md)).
 2. **The duplicated-kernel cleanup.** FUSS's `Lib_Metrics.f90` still holds its own copies of the kernels:
    `Check_Mesh_Type`, `Compute_Norm_Area` and `Compute_Metric_Tensor`. The last one is live: the three `BC_*_Metrics`

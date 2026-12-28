@@ -16,6 +16,29 @@
 !>     material that no segment has, counted as a fallback.
 !>   * The walk on a closed front of six equal segments: an equal arc both
 !>     ways goes backward; a shorter arc wins either way.
+!>   * The field at a point (Morph_LS_Startup_Point) on the straight front:
+!>     phi0 = 1/8 + y and its material's line, with the gradient (B, 1) of
+!>     that line above the front, below it (phi0 < 0) and on it; at a vertex
+!>     of the front and above one, the gradient (0, 1) of phi0 alone; the
+!>     walk backward and forward, with the slope of the segment the walk
+!>     ends on, not of the nearest; material 0 and a material no segment
+!>     has. phi0 from a second front, the line y = -1/4, and D from the
+!>     first. At a square corner (-1, 0), (0, 0), (0, -1) whose two
+!>     segments give 5/8 and 7/8 at the vertex: in the vertex's fan, 5/8
+!>     from it, at (3/8, 1/2) the first segment's value and at (1/2, 3/8)
+!>     the second's (the vertex rule: the side of the bisector), the radial
+!>     gradient without slope; on the vertex, its pseudo-normal
+!>     (1, 1)/sqrt(2); on the front's last vertex and on its first, each
+!>     one's own normal, (1, 0) and (0, 1); on the middle of the segment
+!>     after the corner, that segment's normal and slope; inside the
+!>     solid's corner, the nearer segment's normal and slope. On a front
+!>     folded back on itself, where the vertex's
+!>     pseudo-normal has length 0, the segment's normal. On three segments
+!>     of materials 1, 2, 1, a point of material 1 over the middle one
+!>     takes the nearer stretch's line and slope, backward or forward.
+!>     With no extended front, phi0 huge and the slope alone; with no
+!>     initial front, phi0 and its gradient. At every node of the grid,
+!>     with its material, the value of Morph_LS_Startup_Field, bit for bit.
 !>   * The refusals of both, each with its code, the results untouched.
 !>   * 2 to 4 simulated ranks: each rank's blocks have the bits of one rank.
 !> Built without OpenMP, the simulated ranks are skipped, and the output says
@@ -28,6 +51,7 @@ program test_morph_ls_startup
   use Morph_Exchange_Sim
   use Morph_LS_Grid
   use Morph_LS_Distance
+  use Morph_AABB
   use Morph_LS_Inert
   use Morph_LS_Startup
 
@@ -60,6 +84,7 @@ program test_morph_ls_startup
   call inert_refusals ()
   call startup_straight ()
   call startup_ring ()
+  call startup_point ()
   call startup_refusals ()
   if ( omp ) then
     call ranks ( 2 )
@@ -624,6 +649,143 @@ contains
     call check ( same1( dn, 1.0_R8 + 2.0_R8*(0.125_R8 + 0.4375_R8) ) .and. .not. fell, 'an open chain, the ' // &
                  'material only backward: segment 1 extended, though the forward arc to the open end is shorter' )
   end subroutine startup_ring
+
+
+  !> The field at a point: the scenes of the header. Every coordinate,
+  !> length and value is dyadic but the corner's radial gradient, two
+  !> correctly rounded quotients, and the pseudo-normal's 1/sqrt(2).
+  subroutine startup_point ()
+    type(morph_ls_grid_t)  :: grid
+    type(morph_ls_front_t) :: f, fl, fc, ff, f3, none
+    type(morph_aabb_t)     :: tf, tl, tc, tff, t3, tn
+    type(morph_status_t)   :: st
+    real(R8),    allocatable :: dval(:), dg(:), cpt(:,:,:), phi0(:,:,:), phi(:,:,:)
+    integer(I4), allocatable :: smat(:), cps(:,:,:), nm(:,:,:)
+    real(R8)    :: v, gx, gy, qx, qy, no(0)
+    integer(I4) :: i, j, k, nf, rule, nbad, ino(0)
+    real(R8), parameter :: XP = -0.4375_R8, XW = 0.3125_R8
+
+    call straight ( f, dval, dg, smat, .false. )
+    call Morph_AABB_Build ( tf, f, st )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, XP, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A1 + B1*XP) ) .and. same1( gx, B1 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point above the straight front, its own material: phi0 + its line, the gradient (B1, 1)' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, XP, -0.375_R8, v, gx, gy )
+    call check ( same1( v, -0.25_R8 + (A1 + B1*XP) ) .and. same1( gx, B1 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point below the front (phi0 < 0): the same gradient (B1, 1)' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, XP, -0.125_R8, v, gx, gy )
+    call check ( same1( v, A1 + B1*XP ) .and. same1( gx, B1 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point on the front: its line, the segment''s normal and the slope' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, -0.5_R8, -0.125_R8, v, gx, gy )
+    call check ( same1( v, A1 + B1*(-0.5_R8) ) .and. same1( gx, 0.0_R8 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field on a vertex of the front: its line, the pseudo-normal over its length, no slope' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, -0.5_R8, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A1 + B1*(-0.5_R8)) ) .and. same1( gx, 0.0_R8 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field above a vertex of the front: the gradient of phi0 alone' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 1, XW, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A1 + B1*XW) ) .and. same1( gx, B1 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point of material 1 over the other material''s side: the walk backward, the slope B1 ' // &
+                 'of the segment it ends on' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 2, -XW, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A2 + B2*(-XW)) ) .and. same1( gx, B2 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point of material 2 over the other material''s side: the walk forward, the slope B2' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 0, XW, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A2 + B2*XW) ) .and. same1( gx, B2 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point of material 0: the nearest segment''s line and slope' )
+    call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, 3, XW, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 + (A2 + B2*XW) ) .and. same1( gx, B2 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field at a point of a material no segment has: the nearest segment''s line and slope' )
+
+    call make_front ( reshape([ -2.0_R8, -0.25_R8, 2.0_R8, -0.25_R8 ], [2,2]), chain(2, .false.), fl )
+    call Morph_AABB_Build ( tl, fl, st )
+    call Morph_LS_Startup_Point ( fl, tl, f, tf, dval, dg, smat, 1, XP, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.5_R8 + (A1 + B1*XP) ) .and. same1( gx, B1 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field with the line y = -1/4 as the extended front: phi0 from it, D from the initial front' )
+
+    call make_front ( reshape([ -1.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, -1.0_R8 ], [2,3]), chain(3, .false.), fc )
+    call Morph_AABB_Build ( tc, fc, st )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  0.375_R8, 0.5_R8, v, gx, gy )
+    call check ( same1( v, 0.625_R8 + 0.625_R8 ) .and. same1( gx, 0.375_R8/0.625_R8 ) .and. same1( gy, 0.5_R8/0.625_R8 ), &
+                 'the field in the fan of a square corner, 5/8 from it, on the first segment''s side of the bisector: ' // &
+                 'the distance plus that segment''s D at the vertex, the radial gradient, no slope' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  0.5_R8, 0.375_R8, v, gx, gy )
+    call check ( same1( v, 0.625_R8 + 0.875_R8 ) .and. same1( gx, 0.5_R8/0.625_R8 ) .and. same1( gy, 0.375_R8/0.625_R8 ), &
+                 'the field in the fan on the second segment''s side of the bisector: that segment''s D at the vertex' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  0.0_R8, 0.0_R8, v, gx, gy )
+    call check ( same1( v, 0.625_R8 ) .and. same1( gx, 1.0_R8/sqrt(2.0_R8) ) .and. same1( gy, 1.0_R8/sqrt(2.0_R8) ), &
+                 'the field on the corner''s vertex: the first segment''s D there (a tie: the lower segment), the ' // &
+                 'pseudo-normal (1, 1) over its length' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  0.0_R8, -1.0_R8, v, gx, gy )
+    call check ( same1( v, 1.125_R8 ) .and. same1( gx, 1.0_R8 ) .and. same1( gy, 0.0_R8 ), &
+                 'the field on the front''s last vertex: the last segment''s D at its end, that vertex''s own normal (1, 0)' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  -1.0_R8, 0.0_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 ) .and. gx == 0.0_R8 .and. same1( gy, 1.0_R8 ), &
+                 'the field on the front''s first vertex: the first segment''s D at its start, that vertex''s own normal (0, 1)' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  0.0_R8, -0.5_R8, v, gx, gy )
+    call check ( same1( v, 1.0_R8 ) .and. same1( gx, 1.0_R8 ) .and. same1( gy, -0.25_R8 ), &
+                 'the field on the middle of the segment after the corner: that segment''s normal (1, 0), not the ' // &
+                 'corner''s, and its slope along it' )
+    call Morph_LS_Startup_Point ( fc, tc, fc, tc, [ 0.5_R8, 1.0_R8 ], [ 0.25_R8, 0.25_R8 ], [ 1, 1 ], 1, &
+                                  -0.25_R8, -0.5_R8, v, gx, gy )
+    call check ( same1( v, -0.25_R8 + 1.0_R8 ) .and. same1( gx, 1.0_R8 ) .and. same1( gy, -0.25_R8 ), &
+                 'the field inside the solid''s corner: the nearer segment, its normal reversed (phi0 < 0) and its ' // &
+                 'slope along it' )
+
+    call make_front ( reshape([ -1.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,3]), chain(3, .false.), ff )
+    call Morph_AABB_Build ( tff, ff, st )
+    call Morph_LS_Startup_Point ( ff, tff, ff, tff, [ 0.5_R8, 0.5_R8 ], [ 0.0_R8, 0.0_R8 ], [ 1, 1 ], 1, &
+                                  0.0_R8, 0.0_R8, v, gx, gy )
+    call check ( same1( v, 0.5_R8 ) .and. gx == 0.0_R8 .and. same1( abs(gy), 1.0_R8 ), &
+                 'the field on the vertex of a front folded back on itself (a pseudo-normal of length 0): a segment''s normal' )
+
+    call make_front ( reshape([ -1.0_R8, 0.0_R8, 0.0_R8, 0.0_R8, 1.0_R8, 0.0_R8, 2.0_R8, 0.0_R8 ], [2,4]), chain(4, .false.), &
+                      f3, [ .false., .true., .true., .false. ] )
+    call Morph_AABB_Build ( t3, f3, st )
+    call Morph_LS_Startup_Point ( f3, t3, f3, t3, [ 0.5_R8, 9.0_R8, 2.0_R8 ], [ 0.25_R8, 0.0_R8, -0.5_R8 ], [ 1, 2, 1 ], 1, &
+                                  0.25_R8, 0.5_R8, v, gx, gy )
+    call check ( same1( v, 0.5_R8 + (0.5_R8 + 0.25_R8*0.75_R8) ) .and. same1( gx, 0.25_R8 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field between two stretches of its material, nearer to the one behind: that one''s line and slope' )
+    call Morph_LS_Startup_Point ( f3, t3, f3, t3, [ 0.5_R8, 9.0_R8, 2.0_R8 ], [ 0.25_R8, 0.0_R8, -0.5_R8 ], [ 1, 2, 1 ], 1, &
+                                  0.75_R8, 0.5_R8, v, gx, gy )
+    call check ( same1( v, 0.5_R8 + (2.0_R8 + 0.5_R8*0.75_R8) ) .and. same1( gx, -0.5_R8 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field between two stretches of its material, nearer to the one ahead: that one''s line and slope' )
+
+    call Morph_AABB_Build ( tn, none, st )
+    call Morph_LS_Startup_Point ( none, tn, f, tf, dval, dg, smat, 1, XP, 0.25_R8, v, gx, gy )
+    call check ( same1( v, huge(1.0_R8) ) .and. same1( gx, B1 ) .and. same1( gy, 0.0_R8 ), &
+                 'the field with no extended front: phi0 huge, the slope alone' )
+    call Morph_LS_Startup_Point ( f, tf, none, tn, no, no, ino, 1, XP, 0.25_R8, v, gx, gy )
+    call check ( same1( v, 0.375_R8 ) .and. same1( gx, 0.0_R8 ) .and. same1( gy, 1.0_R8 ), &
+                 'the field with no initial front: phi0 and its gradient' )
+
+    call one_grid ( grid )
+    call nearest_straight ( grid, cps, cpt, phi0 )
+    allocate( phi(NBN, NBN, size(grid%blk)) )
+    nbad = 0
+    do rule = 3, 6, 3
+      nm = materials(grid, rule)
+      nf = -1
+      call Morph_LS_Startup_Field ( grid, f, dval, dg, smat, cps, cpt, nm, phi0, phi, nf, st )
+      if ( .not. st%ok() ) nbad = nbad + 1
+      do k = 1, size(grid%blk)
+        do j = 1, NBN
+          do i = 1, NBN
+            call node ( grid, i, j, k, qx, qy )
+            call Morph_LS_Startup_Point ( f, tf, f, tf, dval, dg, smat, nm(i,j,k), qx, qy, v, gx, gy )
+            if ( .not. same1( v, phi(i,j,k) ) ) nbad = nbad + 1
+          enddo
+        enddo
+      enddo
+    enddo
+    call check ( nbad == 0, 'the field at every node of the grid, with its material (by its side, and with a material no ' // &
+                 'segment has): the value of Morph_LS_Startup_Field, bit for bit' )
+  end subroutine startup_point
 
 
   !> A one-rank grid with no active block.

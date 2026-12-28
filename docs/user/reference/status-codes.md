@@ -65,7 +65,7 @@ grows as events are added (`add`), is emptied by `clear`, and `any_stop()` says 
 |------|------|-------|---------|
 | 1 | `MORPH_EV_FACE_INERT` | yes | Faces became inert (contact with the casing, end of burn) |
 | 2 | `MORPH_EV_SPAN_BLOCKEDGE` | yes | A collapsed span is a block edge |
-| 3 | `MORPH_EV_PATCH_CONSUMED` | yes | An island burnt out (face 0), or an open end consumed (its face) |
+| 3 | `MORPH_EV_PATCH_CONSUMED` | yes | An island burnt out (face 0), or an open end finished on a symmetry plane (its face) |
 | 4 | `MORPH_EV_FRONTS_MERGE` | yes | Two walls become one |
 | 5 | `MORPH_EV_LINE_CONSUMED` | yes | A solid line below the minimum thickness |
 | 6 | `MORPH_EV_BREAKTHROUGH` | yes | The wall reaches a fixed interface in front |
@@ -77,4 +77,6 @@ grows as events are added (`add`), is emptied by `clear`, and `any_stop()` says 
 
 The events belong to the surface regression. Today three of them are emitted, all by the checks of a sub-step
 (`Morph_LS_Checks`): `FRONTS_MERGE`, `PATCH_CONSUMED` and `SPAN_BLOCKEDGE`. See
-[Checks of a Sub-Step](../../theory/regression/checks.md). The other codes are defined for the regression to come.
+[Checks of a Sub-Step](../../theory/regression/checks.md). `Morph_Regression_Advance` returns them, and ends its call
+at the end of the sub-step that gave one ([Regression Sub-Steps](../../theory/regression/substep.md)). The other codes
+are defined for the regression to come.

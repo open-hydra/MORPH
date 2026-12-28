@@ -39,7 +39,12 @@
 !>     (n_x, n_y) in the slab, made unit, toward the other vertex of the end's
 !>     segment (the side of the propellant, as Morph_LS_Inert_Field takes a
 !>     plane). The plane holds the end's edge across the k layer, so off the
-!>     axis its normal has a part in the meridian plane.
+!>     axis its normal has a part in the meridian plane;
+!>  9. the block vertices: map%block_vertex(v) true where a copy of the
+!>     vertex's node is at a corner of its block's (i, j) range, i = 0 or
+!>     dim(1) and j = 0 or dim(2). They are the vertices a caller holds
+!>     (hold_vertex of Morph_Regression_Init), less the wall's ends
+!>     (end_edge > 0), where the start refuses a held vertex.
 !>
 !> Never stops, no I/O: refused (MORPH_ERR_SHAPE: rate not one value per
 !> wall face; MORPH_ERR_INPUT otherwise): no wall face (the surface not
@@ -69,6 +74,7 @@ module Morph_Regression_Wall
     integer(I4), allocatable :: plane(:)      !> (np) the planes (domain%planes) met at the ends
     real(R8),    allocatable :: plane_p(:,:)  !> (2, np) a point of each in 2-D
     real(R8),    allocatable :: plane_n(:,:)  !> (2, np) its unit normal in 2-D, toward the wall
+    logical,     allocatable :: block_vertex(:)   !> (nv) the vertex is a vertex of a block
   end type morph_wall_map_t
 
   public :: Morph_Regression_Wall_Build
@@ -269,6 +275,16 @@ contains
     map%plane   = pl(1:np)
     map%plane_p = pp(:,1:np)
     map%plane_n = pn(:,1:np)
+    allocate( map%block_vertex(nv) )                                   ! 9
+    map%block_vertex = .false.
+    do v = 1, nv
+      g = map%node0(v)
+      do c = sf%first(g), sf%first(g+1) - 1
+        b = sf%copy_b(c)
+        if ( ( sf%copy_ijk(1,c) == 0 .or. sf%copy_ijk(1,c) == domain%blk(b)%dim(1) ) .and. &
+             ( sf%copy_ijk(2,c) == 0 .or. sf%copy_ijk(2,c) == domain%blk(b)%dim(2) ) ) map%block_vertex(v) = .true.
+      enddo
+    enddo
     end associate
 
   contains

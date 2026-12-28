@@ -94,12 +94,32 @@ module Morph_LS_Fill
   !> A quiet NaN from its IEEE 754 bits, 0x7FF8000000000000, as Morph_LS_Grid.
   real(R8),    parameter :: QNAN = transfer( 9221120237041090560_I8, 0.0_R8 )
 
+  !> A field given at a point: its value v and its gradient (gx, gy) at
+  !> (px, py). The wall nodes read one in place of the bicubic of the gathered
+  !> phi where the gather carries it (exact, below). at is pure: the nodes'
+  !> loops call it from every thread.
+  type, abstract, public :: morph_ls_field_t
+  contains
+    procedure(field_at_i), deferred :: at
+  end type morph_ls_field_t
+
+  abstract interface
+    pure subroutine field_at_i ( this, px, py, v, gx, gy )
+      import :: morph_ls_field_t, R8
+      class(morph_ls_field_t), intent(in)  :: this
+      real(R8),                intent(in)  :: px, py
+      real(R8),                intent(out) :: v, gx, gy
+    end subroutine field_at_i
+  end interface
+
   !> The gathered phi: the grid's blocks, spacing and first node; tab(b) the
   !> place of block b in v, 0 when none of its nodes is gathered; v(nbn, nbn,
   !> place) phi at the gathered nodes, a NaN at the others (a gathered value
   !> is finite: Morph_LS_Fill_Gather refuses the others). Made by
   !> Morph_LS_Fill_Gather: the routines that read it check its grid, not its
-  !> arrays.
+  !> arrays. exact, none after Morph_LS_Fill_Gather: the field that the
+  !> caller knows at every point and associates here for the wall nodes to
+  !> read in place of the bicubic (Morph_LS_Nodes); the fill never reads it.
   type, public :: morph_ls_fill_gather_t
     integer(I4) :: nbn = 0
     integer(I4) :: nblk(2) = 0
@@ -107,6 +127,7 @@ module Morph_LS_Fill
     real(R8)    :: x0(2) = 0.0_R8
     integer(I4), allocatable :: tab(:)
     real(R8),    allocatable :: v(:,:,:)
+    class(morph_ls_field_t), pointer :: exact => null()
   end type morph_ls_fill_gather_t
 
   public :: Morph_LS_Bicubic, Morph_LS_Fill_Eval, Morph_LS_Fill_Value
