@@ -20,13 +20,12 @@ library `libMORPHL.a`, the driver `bin/MORPH`, the static library `libMORPHBC.a`
 
 | Library | Commit the CI builds against | Purpose |
 |---------|------------------------------|---------|
-| [MarcoGrossi92/ORION](https://github.com/MarcoGrossi92/ORION) | `5c32b73` (v1.7.0) | PLOT3D and Tecplot reading and writing for the driver; bundles TecIO |
+| [MarcoGrossi92/ORION](https://github.com/MarcoGrossi92/ORION) | `b930a0a` (v2.3.0) | PLOT3D and Tecplot reading and writing for the driver; bundles TecIO |
 | [szaghi/FiNeR](https://github.com/szaghi/FiNeR) | `09adb98` (v2.2.0 plus one commit) | `input.ini` parser of the driver |
 | PENF, StringiFor, FACE, FLAP, BeFoR64 ([szaghi](https://github.com/szaghi)) | pinned in `install.sh` | FiNeR's own libraries, cloned into `<FiNeR>/src/third_party/` |
 
-MORPH was accepted against ORION `5c32b73`. A scratch build against ORION `8cda645`, whose Fortran library changes the
-Tecplot ASCII reader and adds the STRANDID it reads to `orion_data`, also passed every test of the suite of the time
-(33) and a Tecplot round trip. The library `MORPHL` needs neither ORION nor FiNeR.
+The driver needs ORION v2.3.0 or a later 2.x: its writers replace a file only with a complete one (`Lib_AtomicFile`,
+`[MORPH-IO] atomic-output`). The library `MORPHL` needs neither ORION nor FiNeR.
 
 ## Build with `install.sh`
 
@@ -35,7 +34,7 @@ Outside hydra, with ORION and FiNeR cloned next to MORPH at the commits of the C
 ```bash
 git clone https://github.com/open-hydra/MORPH.git
 git clone https://github.com/MarcoGrossi92/ORION.git
-git -C ORION checkout 5c32b7342142c84b5d733efa215e97caa7bdfac0
+git -C ORION checkout b930a0a35e45cbea7e093db499dd3db0f1edab65
 git clone https://github.com/szaghi/FiNeR.git
 git -C FiNeR checkout 09adb98a11fd8d10a28bd759f0fadad044b2d962
 
@@ -186,7 +185,7 @@ The `.mod` files go to the parent's `CMAKE_Fortran_MODULE_DIRECTORY` when it set
 ctest --test-dir build -j 4
 ```
 
-An OpenMP build registers 111 tests. See [Testing](../development/testing.md).
+An OpenMP build registers 113 tests. See [Testing](../development/testing.md).
 
 ## Next steps
 

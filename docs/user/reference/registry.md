@@ -16,6 +16,7 @@ the registry checks no rule on a vector key ([Input File Basics](../input.md)).
 | gcl-log | OUTPUT/gcl.dat |  |  no | Per-step log of the discrete-GCL residual and the swept-outflow ratio |
 | out-diter | 0 | >= 0 |  no | Also write the mesh every out-diter steps, as mesh-out with _&lt;step&gt; before the extension (0: only at the end) |
 | shell-diter | 1 | >= 0 |  no | Print a step line every shell-diter steps (0: never) |
+| atomic-output | true | true, nosync, false |  no | How a mesh file replaces the previous one: true, a temporary file forced to the disk and renamed over it; nosync, the same not forced; false, written in place |
 
 ## MORPH-Time
 

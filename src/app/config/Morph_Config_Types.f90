@@ -20,6 +20,7 @@ module Morph_Config_Types_m
     character(len=llen) :: mesh_out       !> mesh written at the end
     character(len=llen) :: mesh_format    !> p3d | tecplot
     character(len=llen) :: gcl_log        !> per-step residual log
+    character(len=llen) :: atomic_output = 'true' !> how a mesh file replaces the previous one: true | nosync | false
     integer             :: out_diter      !> also write the mesh every out_diter steps (0: never)
     integer             :: shell_diter    !> print a step line every shell_diter steps (0: never)
   end type io_t

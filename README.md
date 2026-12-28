@@ -57,7 +57,7 @@ CFD suite, born inside FUSS, and holds the first pieces of a 2-D surface regress
 
 ```bash
 git clone https://github.com/open-hydra/MORPH.git
-git clone https://github.com/MarcoGrossi92/ORION.git && git -C ORION checkout 5c32b73
+git clone https://github.com/MarcoGrossi92/ORION.git && git -C ORION checkout v2.3.0
 git clone https://github.com/szaghi/FiNeR.git && git -C FiNeR checkout 09adb98
 cd MORPH
 
@@ -87,7 +87,7 @@ See the [Quick Start](https://open-hydra.github.io/MORPH/getting-started/quick-s
 ### Run the Test Suite
 
 ```bash
-ctest --test-dir build -j 4         # 111 tests in an OpenMP build: unit programs, architecture guards, driver cases
+ctest --test-dir build -j 4         # 113 tests in an OpenMP build: unit programs, architecture guards, driver cases
 ctest --test-dir build -L driver    # or -L unit, -L guard
 ```
 

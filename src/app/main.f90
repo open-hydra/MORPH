@@ -24,7 +24,7 @@ program MORPH_program
   use Morph_Config_Types_m, only: obj_io, obj_time, obj_motion
   use Morph_Read_Ini_m,     only: Read_Inifile
   use Morph_IO_m,           only: Read_Mesh, Write_Mesh
-  use Morph_Output_m,       only: morph_output_t, Fail
+  use Morph_Output_m,       only: morph_output_t, Fail, Warn_Not_Written, Clean_Output_Parts
   implicit none
   type(morph_domain_t)     :: domain
   type(morph_run_t)        :: run
@@ -32,7 +32,7 @@ program MORPH_program
   type(morph_status_t)     :: status
   type(morph_output_t)     :: output
   character(len=4096)      :: message
-  integer(I4)              :: nthreads
+  integer(I4)              :: nthreads, wstatus
   logical                  :: smooth
 
 #if defined (_OPENMP)
@@ -51,6 +51,9 @@ program MORPH_program
   ! ---- Input
   call Read_Inifile ( 'input.ini', message )
   if ( len_trim(message) > 0 ) call Fail ( 1, message )
+
+  ! The temporary files of mesh-out and of its snapshots that a killed run left
+  call Clean_Output_Parts ()
 
   call Read_Mesh ( obj_io%mesh_in, obj_io%mesh_format, domain, message )
   if ( len_trim(message) > 0 ) call Fail ( 1, message )
@@ -111,9 +114,12 @@ program MORPH_program
     end select
   endif
 
-  ! ---- Output
-  call Write_Mesh ( obj_io%mesh_out, obj_io%mesh_format, domain, message )
+  ! ---- Output: the mesh is the product of the run, so a mesh that cannot be written ends it with status 1, the
+  ! previous file left in its place
+  call Write_Mesh ( obj_io%mesh_out, obj_io%mesh_format, domain, message, trim(obj_io%atomic_output), wstatus )
+  if ( wstatus > 0 ) call Warn_Not_Written ( obj_io%mesh_out, wstatus )
   if ( len_trim(message) > 0 ) call Fail ( 1, message )
+  call Clean_Output_Parts ()
 
   write(*,'(A,I0,A,ES14.7,A)') ' MORPH: ', domain%step, ' steps, t = ', domain%t, ' s'
   write(*,'(A,ES10.3,A,ES10.3,A)') ' MORPH: largest discrete GCL residual ', report%worst_rel, ' relative, ', &

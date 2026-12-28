@@ -35,9 +35,9 @@ The first lines of the mesh of the [Quick Start](../getting-started/quick-start.
 ...                     <- then y, then z of block 1; then blocks 2 and 3
 ```
 
-ORION (`5c32b73`) reads every coordinate with a list-directed `READ` of its own, which starts a new record: write
-**one value per line**, as `test/driver/multiblock/generate.py` does. The header line of the dimensions decides the
-dimension of the file: three integers for 3-D, two for 2-D.
+ORION (v2.3.0) reads the numbers in free format, any number of them per line; `test/driver/multiblock/generate.py`
+writes one per line. It finds the layout from the count of the values, which must match exactly one: three integers per
+block in the header for 3-D, two for 2-D.
 
 ## Hexahedra, also in 2-D
 

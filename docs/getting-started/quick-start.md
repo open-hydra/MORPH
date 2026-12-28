@@ -192,7 +192,7 @@ wrote. It prints one `PASS` or `FAIL` line per check and exits with status 1 whe
 
 - The other inputs of `test/driver/multiblock/`: `input-static.ini`, `input-translation.ini`, `input-nodeshift.ini`,
   `input-nodeshift-smooth.ini`, `input-nodeshift-bump.ini`, `input-nodeshift-bump-line.ini`, and the inputs
-  `input-refuse-*.ini` of seven runs that must be refused. Run them the same way, or all at once with
+  `input-refuse-*.ini` of eight runs that must be refused. Run them the same way, or all at once with
   `ctest --test-dir build -L driver` (see [Testing](../development/testing.md)).
 - Setting up a case: [User Guide](../user/index.md), [Motion Laws](../user/motion-laws.md) and
   [Receding Face](../user/nodeshift.md).
