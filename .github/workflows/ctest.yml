@@ -19,11 +19,11 @@ permissions:
   contents: read
 
 env:
-  # ORION v1.7.0, the version MORPH was accepted against (docs/getting-started/installation.md), and
+  # ORION v2.3.0, whose writers replace a file only with a complete one (`[MORPH-IO] atomic-output`), and
   # FiNeR v2.2.0 plus one commit. install.sh build clones FiNeR's five
   # dependencies at their own pinned commits.
   ORION_URL: https://github.com/MarcoGrossi92/ORION
-  ORION_SHA: 5c32b7342142c84b5d733efa215e97caa7bdfac0
+  ORION_SHA: b930a0a35e45cbea7e093db499dd3db0f1edab65
   FINER_URL: https://github.com/szaghi/FiNeR
   FINER_SHA: 09adb98a11fd8d10a28bd759f0fadad044b2d962
 

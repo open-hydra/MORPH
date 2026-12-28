@@ -114,7 +114,7 @@ merge queue, and by hand:
 
 1. on Ubuntu 24.04 (a named release, so the job changes only with that line), with the image's CMake, git and
    Python and the distribution's `gfortran`;
-2. ORION `5c32b73` and FiNeR `09adb98` cloned from GitHub;
+2. ORION `b930a0a` (v2.3.0) and FiNeR `09adb98` cloned from GitHub;
 3. `./install.sh build --compilers=gnu --use-openmp` against them;
 4. a check that at least 113 tests are registered: without Python 3.6 or newer CMake would drop the 30 driver tests
    with only a warning. **Raise that floor when tests are added**;

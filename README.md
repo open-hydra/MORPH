@@ -57,7 +57,7 @@ CFD suite, born inside FUSS, and holds the first pieces of a 2-D surface regress
 
 ```bash
 git clone https://github.com/open-hydra/MORPH.git
-git clone https://github.com/MarcoGrossi92/ORION.git && git -C ORION checkout 5c32b73
+git clone https://github.com/MarcoGrossi92/ORION.git && git -C ORION checkout v2.3.0
 git clone https://github.com/szaghi/FiNeR.git && git -C FiNeR checkout 09adb98
 cd MORPH
 
