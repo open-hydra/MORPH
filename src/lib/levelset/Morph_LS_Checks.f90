@@ -43,7 +43,11 @@
 !> solid (nback, the nodes with psi_prev > 0 and psi <= 0, is 0), two fluid
 !> regions that join or a ring that closes round an island give 1 in ntouch,
 !> an island that burns out 1 in ngone, both seen in one sub-step; a touch
-!> and an end in one group cancel.
+!> and an end in one group cancel. Where asked (groups), the groups whose
+!> change is not 0 come out too: each its change and its nodes, the index
+!> of each along each axis of the whole grid from 0 (x0 + index h is its
+!> place); a saddle whose centre alone changed side by the node of its
+!> corner a. They follow the records gathered rank after rank: a set.
 !>
 !> THE VOLUME of the fluid in a cell: the polygon of its fluid corners and
 !> the points of its edges (Morph_LS_Edge_Cross from the lower node, in the
@@ -142,6 +146,48 @@
 !> in the first sub-step: such a wall asks for a new mesh at once. Two
 !> chains are never paired: walls of two chains meet as FRONTS_MERGE.
 !>
+!> THE CONTACTS (Morph_LS_Checks_Contacts). At the tip of propellant
+!> thinner than a cell the grid's nodes can join or part where no two faces
+!> meet; the wall of the start tells a meeting of two faces from it. A group
+!> of the fluid, P its nodes, R = CONTACT_R h, A = CONTACT_ANGLE, is a
+!> contact where one of these holds:
+!>  * an island gone (change > 0) with a node of an island's wall within R
+!>    of a node of P (the nodes now): a closed chain with the propellant
+!>    inside, clockwise at x_ref (the fluid on the wall's left), its
+!>    signed area sum (x_k y_k+1 - x_k+1 y_k), in order from 0, below 0; a
+!>    bore (the fluid inside) is no island's wall, nor a chain of area 0;
+!>  * the sides whose middle now lies within R of a node of P, of nonzero
+!>    length at x_ref, at least two of them: with their unit directions t
+!>    at x_ref, (pi - acos(c))/2 at most A, c the least t_i . t_j, in [-1,
+!>    1];
+!>  * the feet on the wall of the start at most A: from each node p of P,
+!>    at q = p and after each of CONTACT_MOVES moves of q to the place
+!>    between its two feet (below), while that place is within
+!>    CONTACT_REACH h of p, the half-angle (pi - acos(((u . v)/|u|)/|v|))/2,
+!>    u and v from q to the feet, in [-1, 1]; the least over the nodes and
+!>    the moves, a q within CONTACT_ON h of a foot, whose direction is
+!>    rounding, left out of it (the moves go on).
+!> The feet of q. A side of length L at x_ref has moved by disp at its
+!> middle and by D = disp + g (s - L/2) at s from its first node, g its
+!> slope in [-CONTACT_SLOPE, CONTACT_SLOPE]; the distance that remains from
+!> one of its points to q is their distance less D. It is least at
+!> s = a + b g/sqrt(1 - g g), in [0, L], a the coordinate of q along the side
+!> and b its distance from the side's line on the propellant's side, 0
+!> behind it. A foot is that point where it is inside its side, at an end of
+!> an open chain, or at a node where the two sides that meet both have
+!> theirs (a side of length 0 is left out: the sides before and after it
+!> meet), and q is not behind the side: a face burns into its own
+!> propellant. Each side has its foot, at a node both, each with its D. f1
+!> is the foot of least remaining distance, f2 the least of those at least
+!> max(|f1 - q|, h/2) from f1, the first in chain order among equal ones;
+!> none where there is no f2 (the moves end). Behind a side and from f1:
+!> but for CONTACT_ON h, a rounding.
+!> The place, (l + D1 - D2)/2 from f1 (l = |f2 - f1|, D1 and D2 there),
+!> leaves as much to burn from either foot (the fronts meet there at a
+!> contact), kept CONTACT_OFF h off either foot, halfway if l < 2 CONTACT_OFF h.
+!> ntouch and ngone count the contacts' changes; the other groups are no
+!> event and count in nfalse.
+!>
 !> THE EVENTS (Morph_LS_Checks_Events): ntouch > 0 gives FRONTS_MERGE (count
 !> ntouch); ngone > 0 PATCH_CONSUMED with face 0 (count ngone: islands, their
 !> closed walls gone); the ends of open chains alive at the start of the
@@ -161,7 +207,7 @@
 !> gathers the changed nodes of all (no gather where no rank has one) and
 !> joins them by itself: ntouch, ngone, dvol and nback the same on every
 !> rank, with the same bits for any split of the blocks and any number of
-!> threads. The other six talk to no other rank.
+!> threads. The other seven talk to no other rank.
 !>
 !> Never stops, no I/O: refused arguments return MORPH_ERR_SHAPE,
 !> MORPH_ERR_INPUT or MORPH_ERR_EXCHANGE in the status, with the outputs
@@ -196,13 +242,32 @@ module Morph_LS_Checks
   real(R8),    parameter :: FIN_TOL      = 1.0e-9_R8                 ! a crossing: strictly inside the segment
   real(R8),    parameter :: FIN_MARGIN   = 2.0_R8**(-30)             ! rad, above
 
+  !> The contacts (module header): the angle, the reach in h, the moves.
+  real(R8),    parameter :: CONTACT_ANGLE = 0.03490658503988659_R8  ! 2 degrees, its own (not fin_angle)
+  real(R8),    parameter :: CONTACT_R     = 2.0_R8
+  integer(I4), parameter :: CONTACT_MOVES = 32
+  real(R8),    parameter :: CONTACT_REACH = 3.0_R8                  ! the moves', in h
+  real(R8),    parameter :: CONTACT_OFF   = 0.5_R8                  ! a moved point off its feet, in h
+  real(R8),    parameter :: CONTACT_SLOPE = 0.95_R8                 ! the largest slope of a side's displacement
+  real(R8),    parameter :: CONTACT_ON    = 1.0e-6_R8               ! a point this near a foot is on it, in h
+  real(R8),    parameter :: PI            = 3.141592653589793_R8
+
   !> A block's changed nodes, three numbers each (sum_groups).
   type :: changes_t
     real(R8), allocatable :: r(:)
   end type changes_t
 
+  !> The groups of a call of Morph_LS_Checks_Fluid whose change is not 0
+  !> (module header): n of them; ch(g) the change of group g; its nodes
+  !> off(g) + 1 to off(g + 1) of node, two indices each, along each axis of
+  !> the whole grid from 0.
+  type, public :: morph_ls_groups_t
+    integer(I4) :: n = 0
+    integer(I4), allocatable :: ch(:), off(:), node(:,:)
+  end type morph_ls_groups_t
+
   public :: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, Morph_LS_Checks_Events
-  public :: Morph_LS_Checks_Inert, Morph_LS_Checks_Fin_Pairs, Morph_LS_Checks_Fins
+  public :: Morph_LS_Checks_Inert, Morph_LS_Checks_Fin_Pairs, Morph_LS_Checks_Fins, Morph_LS_Checks_Contacts
 
 contains
 
@@ -215,8 +280,9 @@ contains
   !> (MORPH_ERR_EXCHANGE); psi not finite, psi_prev infinite or a slot of it
   !> neither all NaN nor all finite, a grid below the axis (x0(2) < 0) in
   !> the meridian plane (MORPH_ERR_INPUT). An exchange that fails returns its
-  !> status.
-  subroutine Morph_LS_Checks_Fluid ( grid, exch, psi_prev, psi, axisym, ntouch, ngone, dvol, nback, status )
+  !> status. groups, where given: the groups whose change is not 0 (none
+  !> where it refuses or an exchange fails).
+  subroutine Morph_LS_Checks_Fluid ( grid, exch, psi_prev, psi, axisym, ntouch, ngone, dvol, nback, status, groups )
     type(morph_ls_grid_t),   intent(in)    :: grid
     class(morph_exchange_t), intent(inout) :: exch
     real(R8),                intent(in)    :: psi_prev(:,:,:), psi(:,:,:)
@@ -224,7 +290,9 @@ contains
     integer(I4),             intent(out)   :: ntouch, ngone, nback
     real(R8),                intent(out)   :: dvol
     type(morph_status_t),    intent(out)   :: status
+    type(morph_ls_groups_t), intent(out), optional :: groups
     real(R8), allocatable :: w0(:,:,:), w1(:,:,:), mine(:), cg(:), got(:), c0(:), c1(:)
+    integer(I4), allocatable :: gch(:), goff(:), gnode(:,:)
     real(R8), allocatable :: pvol(:), pback(:), nrec(:), rec(:)
     integer(I4), allocatable :: counts(:), act(:)
     integer(I4) :: n, ns, nb, nr, pr, code, s, k, b, ktouch, kgone
@@ -237,6 +305,7 @@ contains
     ngone  = 0
     nback  = 0
     dvol   = 0.0_R8
+    if ( present(groups) ) call no_groups ( groups )
     code  = MORPH_OK
     msg   = ''
     if ( .not. allocated(grid%blk) ) then
@@ -312,6 +381,8 @@ contains
     if ( .not. status%ok() ) return
     ktouch = 0
     kgone  = 0
+    allocate( gch(0), goff(1), gnode(2,0) )            ! no group where no node changed (sum_groups, called below where
+    goff = 0                                           ! any did, gives them anew): every bound set on every path
     if ( sum(nrec) > 0.0_R8 ) then
       do pr = 0, nr-1
         counts(pr) = nint(nrec(pr+1), I4)
@@ -319,7 +390,7 @@ contains
       allocate( rec(sum(counts)) )
       call exch%allgather ( mine, rec, counts, status )
       if ( .not. status%ok() ) return
-      call sum_groups ( rec, n, grid%nblk, ktouch, kgone )
+      call sum_groups ( rec, n, grid%nblk, ktouch, kgone, gch, goff, gnode )
     endif
     act = pack( [ (b, b = 1, nb) ], grid%active )
     call exch%ordered_sum ( size(act), grid%owner(act), pvol, tvol, status )
@@ -330,7 +401,21 @@ contains
     ngone  = kgone
     dvol   = tvol
     nback  = nint(tback, I4)
+    if ( present(groups) ) then
+      groups%n    = size(gch)
+      groups%ch   = gch
+      groups%off  = goff
+      groups%node = gnode
+    endif
   end subroutine Morph_LS_Checks_Fluid
+
+
+  !> No group: n = 0, the arrays allocated empty.
+  pure subroutine no_groups ( groups )
+    type(morph_ls_groups_t), intent(out) :: groups
+    allocate( groups%ch(0), groups%off(1), groups%node(2,0) )
+    groups%off(1) = 0
+  end subroutine no_groups
 
 
   !> True where psi_prev has an infinite value, or a slot with a NaN and a
@@ -394,7 +479,7 @@ contains
     real(R8)    :: f0(4), f1(4), h, ra
     logical     :: east, north, nest, have(4)
     logical     :: turn(grid%nbn+1, grid%nbn+1)       ! the nodes with a record: the block's, the column east, the row north
-    integer(I4) :: give(grid%nbn+1, grid%nbn+1), alone(grid%nbn*grid%nbn)
+    integer(I4) :: give(grid%nbn+1, grid%nbn+1), alone(grid%nbn*grid%nbn), acell(grid%nbn*grid%nbn)
     integer(I4) :: n, b, ib, jb, j0, li, lj, j, ne, kback, d, k, nal, m
     integer(I4), parameter :: CI(4) = [ 0, 1, 1, 0 ], CJ(4) = [ 0, 0, 1, 1 ]      ! the corners a, b, c, d
 
@@ -490,6 +575,7 @@ contains
           else
             nal = nal + 1
             alone(nal) = d
+            acell(nal) = li + (lj - 1)*n
           endif
         endif
         ra   = grid%x0(2) + real(j-1, R8)*h
@@ -513,7 +599,7 @@ contains
     enddo
     do k = 1, nal
       rec(m+1) = real(b, R8)
-      rec(m+2) = 0.0_R8
+      rec(m+2) = real(-acell(k), R8)                   ! a saddle alone: minus its cell, the node of its corner a
       rec(m+3) = real(alone(k), R8)
       m = m + 3
     enddo
@@ -521,26 +607,31 @@ contains
 
 
   !> ntouch and ngone (module header) from the changed nodes of every rank,
-  !> three numbers each: the block; the node in it, li + (lj - 1) nbn, or 0
-  !> for a saddle whose centre alone changed side; the change given to it. A
-  !> node comes again where a block beside its own gave it an edge or a cell.
-  pure subroutine sum_groups ( rec, nbn, nblk, ntouch, ngone )
+  !> three numbers each: the block; the node in it, li + (lj - 1) nbn, or
+  !> -(li + (lj - 1) nbn) for a saddle whose centre alone changed side, its
+  !> corner a; the change given to it. A node comes again where a block
+  !> beside its own gave it an edge or a cell. gch, goff and gnode: the
+  !> groups whose change is not 0 (morph_ls_groups_t), saddles alone first.
+  pure subroutine sum_groups ( rec, nbn, nblk, ntouch, ngone, gch, goff, gnode )
     real(R8),    intent(in)  :: rec(:)
     integer(I4), intent(in)  :: nbn, nblk(2)
     integer(I4), intent(out) :: ntouch, ngone
-    integer(I4), allocatable :: tab(:), num(:,:), chg(:), blk(:), loc(:), todo(:)
+    integer(I4), allocatable, intent(out) :: gch(:), goff(:), gnode(:,:)
+    integer(I4), allocatable :: tab(:), num(:,:), chg(:), blk(:), loc(:), todo(:), tch(:), tnn(:), tnode(:,:)
     logical,     allocatable :: seen(:)
-    integer(I4) :: nrec, nk, m, k, b, l, q, r, top, d, di, dj, ii, jj, ib, jb
+    integer(I4) :: nrec, nk, m, k, b, l, q, r, top, d, di, dj, ii, jj, ib, jb, ngp, nt, gs
 
     ntouch = 0
     ngone  = 0
     nrec   = size(rec)/3
-    allocate( tab(nblk(1)*nblk(2)) )
+    allocate( tab(nblk(1)*nblk(2)), tch(nrec), tnn(nrec), tnode(2,nrec) )
     tab = 0
     nk  = 0
+    ngp = 0
+    nt  = 0
     do k = 1, nrec                              ! the blocks with a changed node
       b = nint(rec(3*k-2), I4)
-      if ( tab(b) > 0 .or. nint(rec(3*k-1), I4) == 0 ) cycle
+      if ( tab(b) > 0 .or. nint(rec(3*k-1), I4) < 0 ) cycle
       nk = nk + 1
       tab(b) = nk
     enddo
@@ -551,9 +642,15 @@ contains
       b = nint(rec(3*k-2), I4)
       l = nint(rec(3*k-1), I4)
       d = nint(rec(3*k), I4)
-      if ( l == 0 ) then
+      if ( l < 0 ) then                         ! a saddle alone: a group by itself, at its corner a
         ntouch = ntouch + max(-d, 0)
         ngone  = ngone + max(d, 0)
+        ngp = ngp + 1
+        nt = nt + 1
+        tch(ngp) = d
+        tnn(ngp) = 1
+        tnode(1,nt) = modulo(b-1, nblk(1))*nbn + modulo(-l-1, nbn)
+        tnode(2,nt) = ((b-1)/nblk(1))*nbn + (-l-1)/nbn
         cycle
       endif
       if ( num(l,tab(b)) == 0 ) then
@@ -573,15 +670,19 @@ contains
       todo(1) = k
       top = 1
       d   = 0
+      gs  = nt
       do while ( top > 0 )
         q   = todo(top)
         top = top - 1
         d   = d + chg(q)
+        nt  = nt + 1
+        tnode(1,nt) = modulo(blk(q)-1, nblk(1))*nbn + modulo(loc(q)-1, nbn)
+        tnode(2,nt) = ((blk(q)-1)/nblk(1))*nbn + (loc(q)-1)/nbn
         do dj = -1, 1
           do di = -1, 1
             ! the node of the whole grid, from 0; its block and its place in it
-            ii = modulo(blk(q)-1, nblk(1))*nbn + modulo(loc(q)-1, nbn) + di
-            jj = ((blk(q)-1)/nblk(1))*nbn + (loc(q)-1)/nbn + dj
+            ii = tnode(1,nt) + di
+            jj = tnode(2,nt) + dj
             if ( ii < 0 .or. ii >= nblk(1)*nbn .or. jj < 0 .or. jj >= nblk(2)*nbn ) cycle
             ib = ii/nbn
             jb = jj/nbn
@@ -598,7 +699,21 @@ contains
       enddo
       ntouch = ntouch + max(-d, 0)
       ngone  = ngone + max(d, 0)
+      if ( d /= 0 ) then
+        ngp = ngp + 1
+        tch(ngp) = d
+        tnn(ngp) = nt - gs
+      else
+        nt = gs                                 ! a group whose change is 0 is not given
+      endif
     enddo
+    allocate( gch(ngp), goff(ngp+1), gnode(2,nt) )
+    gch     = tch(1:ngp)
+    goff(1) = 0
+    do k = 1, ngp
+      goff(k+1) = goff(k) + tnn(k)
+    enddo
+    gnode = tnode(:,1:nt)
   end subroutine sum_groups
 
 
@@ -1490,8 +1605,320 @@ contains
   end subroutine Morph_LS_Checks_Fins
 
 
+  !> The contacts of a sub-step (module header, THE CONTACTS): groups from
+  !> Morph_LS_Checks_Fluid; x0 and h the grid's first node and spacing; x
+  !> and x_ref (2, nn) the wall nodes' places now and at the start; first
+  !> (nch + 1) and closed (nch) the chains as Morph_LS_Nodes_Init takes
+  !> them; disp the accumulated displacement of each side and slope its
+  !> slope along the chain (the sides numbered as the swept volume's).
+  !> Out: ntouch and ngone, the sum over the contacts of -change of
+  !> those below 0 and of the change of those above; nfalse the groups that
+  !> are no contact; keep, opening and feet, one per group where given: the
+  !> verdict, the least half-angle of the sides and that of the feet (rad,
+  !> -1 where there is none). Refused, the outputs 0: groups not allocated,
+  !> or not n changes and n + 1 offsets with nodes of 2 indices, x and
+  !> x_ref not both (2, nn), first not nch + 1 values, keep, opening or feet
+  !> not one per group, disp or slope not one per side (MORPH_ERR_SHAPE);
+  !> offsets that do not start at 0, do not grow or do not end at the nodes,
+  !> a change of 0, no chain, chains that do not cover 1..nn in order, an
+  !> open chain of fewer than 2 nodes or a closed one of fewer than 3, a
+  !> place or x0 that is not finite, h not finite and positive, a
+  !> displacement negative or not finite, a slope not finite
+  !> (MORPH_ERR_INPUT).
+  subroutine Morph_LS_Checks_Contacts ( groups, x0, h, x, x_ref, first, closed, disp, slope, ntouch, ngone, nfalse, &
+                                        status, keep, opening, feet )
+    type(morph_ls_groups_t), intent(in)  :: groups
+    real(R8),                intent(in)  :: x0(2), h, x(:,:), x_ref(:,:)
+    integer(I4),             intent(in)  :: first(:)
+    logical,                 intent(in)  :: closed(:)
+    real(R8),                intent(in)  :: disp(:), slope(:)
+    integer(I4),             intent(out) :: ntouch, ngone, nfalse
+    type(morph_status_t),    intent(out) :: status
+    logical,  optional,      intent(out) :: keep(:)
+    real(R8), optional,      intent(out) :: opening(:), feet(:)
+    real(R8), allocatable :: p(:,:), t(:,:), dm(:), fm(:,:), dd(:), ff(:,:), sd(:), sm(:)
+    integer(I4), allocatable :: at(:)
+    logical,  allocatable :: isle(:), sees(:)
+    integer(I4) :: nn, nch, ngr, ns, g, c, k, kn, j, i, nt, it, nbad
+    real(R8)    :: rg, cmin, op, ft, v, qx, qy, mx, my, f1(2), f2(2), vx, vy, lr, ar, s1, s2, l, off, mv
+    logical     :: near, kp, hasop, hasft, found
+    character(len=MORPH_MSGLEN) :: msg
+
+    ntouch = 0
+    ngone  = 0
+    nfalse = 0
+    nn  = size(x,2)
+    nch = size(closed)
+    if ( .not. ( allocated(groups%ch) .and. allocated(groups%off) .and. allocated(groups%node) ) ) then
+      call status%fail ( MORPH_ERR_SHAPE, 'contacts: the groups are not allocated' )
+      return
+    endif
+    ngr  = groups%n
+    nbad = 0
+    if ( present(keep) )    nbad = nbad + abs(size(keep) - ngr)
+    if ( present(opening) ) nbad = nbad + abs(size(opening) - ngr)
+    if ( present(feet) )    nbad = nbad + abs(size(feet) - ngr)
+    if ( size(groups%ch) /= ngr .or. size(groups%off) /= ngr + 1 .or. size(groups%node,1) /= 2 .or. nbad > 0 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A)') 'contacts: ', size(groups%ch), ' changes and ', size(groups%off), &
+            ' offsets for ', ngr, ' groups, nodes of ', size(groups%node,1), ' indices, or outputs not one per group'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( size(x,1) /= 2 .or. size(x_ref,1) /= 2 .or. size(x_ref,2) /= nn .or. size(first) /= nch + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'contacts: places ', size(x,1), ' x ', nn, ' now and ', &
+            size(x_ref,1), ' x ', size(x_ref,2), ' at the start, ', size(first), ' chain starts for ', nch, ' chains'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( groups%off(1) /= 0 .or. any( groups%off(2:) <= groups%off(:ngr) ) .or. groups%off(ngr+1) /= size(groups%node,2) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: a group of no node, or offsets that do not cover the nodes' )
+      return
+    endif
+    if ( any( groups%ch == 0 ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: a group whose change is 0' )
+      return
+    endif
+    if ( nch < 1 ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: no chain' )
+      return
+    endif
+    if ( first(1) /= 1 .or. first(nch+1) /= nn + 1 ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'contacts: the chains start at ', first(1), ' and end before ', &
+            first(nch+1), ', not 1 and ', nn + 1, ''
+      call status%fail ( MORPH_ERR_INPUT, msg )
+      return
+    endif
+    do c = 1, nch
+      k = first(c+1) - first(c)
+      if ( k < 2 .or. ( closed(c) .and. k < 3 ) ) then
+        write(msg,'(A,I0,A,I0,A)') 'contacts: chain ', c, ' has ', max(k, 0), ' nodes'
+        call status%fail ( MORPH_ERR_INPUT, msg )
+        return
+      endif
+    enddo
+    if ( .not. ( all( abs(x) <= huge(1.0_R8) ) .and. all( abs(x_ref) <= huge(1.0_R8) ) .and. &
+                 all( abs(x0) <= huge(1.0_R8) ) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: a place that is not finite' )
+      return
+    endif
+    if ( .not. ( h > 0.0_R8 .and. h <= huge(1.0_R8) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: h is not finite and positive' )
+      return
+    endif
+
+    rg = CONTACT_R*h
+    ns = nn - nch + count(closed)                                  ! the sides, in the order of the swept volume's
+    if ( size(disp) /= ns .or. size(slope) /= ns ) then
+      write(msg,'(A,I0,A,I0,A,I0,A)') 'contacts: ', size(disp), ' displacements and ', size(slope), ' slopes for ', ns, ' sides'
+      call status%fail ( MORPH_ERR_SHAPE, msg )
+      return
+    endif
+    if ( .not. ( all( disp >= 0.0_R8 .and. disp <= huge(1.0_R8) ) .and. all( abs(slope) <= huge(1.0_R8) ) ) ) then
+      call status%fail ( MORPH_ERR_INPUT, 'contacts: a displacement negative or not finite, or a slope not finite' )
+      return
+    endif
+    allocate( p(2, size(groups%node,2)), t(2,ns), dm(ns), fm(2,ns), dd(ns), ff(2,ns), sd(ns), sm(ns), at(ns), &
+              sees(ns), isle(nch) )
+    do c = 1, nch                                                  ! an island's wall: closed, clockwise at the start
+      ar = 0.0_R8
+      do k = first(c), first(c+1) - 1
+        kn = k + 1
+        if ( k == first(c+1) - 1 ) kn = first(c)
+        ar = ar + ( x_ref(1,k)*x_ref(2,kn) - x_ref(1,kn)*x_ref(2,k) )
+      enddo
+      isle(c) = closed(c) .and. ar < 0.0_R8
+    enddo
+    do k = 1, size(groups%node,2)
+      p(1,k) = x0(1) + real(groups%node(1,k), R8)*h
+      p(2,k) = x0(2) + real(groups%node(2,k), R8)*h
+    enddo
+    do g = 1, ngr
+      ! an island beside an island's wall: one of its nodes now within rg of a node of the group
+      near = .false.
+      do c = 1, nch
+        if ( .not. isle(c) ) cycle
+        do k = first(c), first(c+1) - 1
+          do j = groups%off(g) + 1, groups%off(g+1)
+            if ( sqrt( (x(1,k) - p(1,j))*(x(1,k) - p(1,j)) + (x(2,k) - p(2,j))*(x(2,k) - p(2,j)) ) <= rg ) near = .true.
+          enddo
+        enddo
+      enddo
+      ! the sides whose middle now is within rg of a node, their directions at the start
+      nt = 0
+      do c = 1, nch
+        do k = first(c), first(c+1) - 1
+          if ( k < first(c+1) - 1 ) then
+            kn = k + 1
+          else if ( closed(c) ) then
+            kn = first(c)
+          else
+            exit
+          endif
+          ! the exit: an open chain's last node starts no side; with it the compiler sees kn set before every read
+          vx = x_ref(1,kn) - x_ref(1,k)
+          vy = x_ref(2,kn) - x_ref(2,k)
+          lr = hypot(vx, vy)
+          if ( .not. lr > 0.0_R8 ) cycle
+          mx = (x(1,k) + x(1,kn))/2.0_R8
+          my = (x(2,k) + x(2,kn))/2.0_R8
+          do j = groups%off(g) + 1, groups%off(g+1)
+            if ( sqrt( (mx - p(1,j))*(mx - p(1,j)) + (my - p(2,j))*(my - p(2,j)) ) <= rg ) then
+              nt = nt + 1
+              t(1,nt) = vx/lr
+              t(2,nt) = vy/lr
+              exit
+            endif
+          enddo
+        enddo
+      enddo
+      hasop = nt >= 2
+      op    = -1.0_R8
+      if ( hasop ) then
+        cmin = 1.0_R8
+        do i = 1, nt - 1
+          do j = i + 1, nt
+            cmin = min( cmin, max( -1.0_R8, min( 1.0_R8, t(1,i)*t(1,j) + t(2,i)*t(2,j) ) ) )
+          enddo
+        enddo
+        op = (PI - acos(cmin))/2.0_R8
+      endif
+      ! the feet on the wall of the start, from each node and from the place between its feet where their fronts meet
+      hasft = .false.
+      ft    = -1.0_R8
+      do j = groups%off(g) + 1, groups%off(g+1)
+        qx = p(1,j)
+        qy = p(2,j)
+        do it = 0, CONTACT_MOVES
+          call feet_of ( qx, qy, v, f1, f2, s1, s2, found )
+          if ( .not. found ) exit
+          if ( v >= 0.0_R8 .and. ( .not. hasft .or. v < ft ) ) then
+            ft    = v
+            hasft = .true.
+          endif
+          l   = hypot(f2(1) - f1(1), f2(2) - f1(2))                ! at least h/2
+          off = min( CONTACT_OFF*h/l, 0.5_R8 )
+          mv  = min( 1.0_R8 - off, max( off, 0.5_R8*((l + s1) - s2)/l ) )
+          mx  = f1(1) + (f2(1) - f1(1))*mv
+          my  = f1(2) + (f2(2) - f1(2))*mv
+          if ( hypot(mx - p(1,j), my - p(2,j)) > CONTACT_REACH*h ) exit
+          qx  = mx
+          qy  = my
+        enddo
+      enddo
+      kp = ( groups%ch(g) > 0 .and. near ) .or. ( hasop .and. op <= CONTACT_ANGLE ) .or. &
+           ( hasft .and. ft <= CONTACT_ANGLE )
+      if ( kp ) then
+        ntouch = ntouch + max( -groups%ch(g), 0 )
+        ngone  = ngone + max( groups%ch(g), 0 )
+      else
+        nfalse = nfalse + 1
+      endif
+      if ( present(keep) )    keep(g)    = kp
+      if ( present(opening) ) opening(g) = op
+      if ( present(feet) )    feet(g)    = ft
+    enddo
+
+  contains
+
+    !> The two feet of (qx, qy) on the wall of the start (module header), the
+    !> displacements s1 and s2 there and the half-angle v between the ways
+    !> to them, -1 where the point is on a foot; found false where there is
+    !> no second foot.
+    subroutine feet_of ( qx, qy, v, f1, f2, s1, s2, found )
+      real(R8), intent(in)  :: qx, qy
+      real(R8), intent(out) :: v, f1(2), f2(2), s1, s2
+      logical,  intent(out) :: found
+      integer(I4) :: c, k, kn, s, sn, sp, js, nsd, nm, a, b
+      real(R8)    :: ax, ay, ls, tx, ty, sg, sb, ss, lim, ux, uy, wx, wy, nu, nw
+      logical     :: foot
+
+      found = .false.
+      nm    = 0
+      js    = 0
+      do c = 1, nch
+        nsd = 0
+        do k = first(c), first(c+1) - merge(1, 2, closed(c))
+          kn = k + 1
+          if ( k == first(c+1) - 1 ) kn = first(c)
+          js = js + 1
+          ax = x_ref(1,k)
+          ay = x_ref(2,k)
+          ls = hypot(x_ref(1,kn) - ax, x_ref(2,kn) - ay)
+          if ( .not. ls > 0.0_R8 ) cycle
+          nsd = nsd + 1
+          tx  = (x_ref(1,kn) - ax)/ls
+          ty  = (x_ref(2,kn) - ay)/ls
+          sg  = max( -CONTACT_SLOPE, min( CONTACT_SLOPE, slope(js) ) )
+          sb  = (qx - ax)*ty - (qy - ay)*tx                        ! above 0 on its propellant's side
+          sees(nsd) = sb >= 0.0_R8 - CONTACT_ON*h
+          ss  = ((qx - ax)*tx + (qy - ay)*ty) + max( sb, 0.0_R8 )*(sg/sqrt(1.0_R8 - sg*sg))
+          if ( ss <= 0.0_R8 ) then                                 ! at its first node, at its second one or inside
+            at(nsd)   = -1
+            ss        = 0.0_R8
+            ff(:,nsd) = x_ref(:,k)
+          else if ( ss >= ls ) then
+            at(nsd)   = 1
+            ss        = ls
+            ff(:,nsd) = x_ref(:,kn)
+          else
+            at(nsd)   = 0
+            ff(1,nsd) = ax + ss*tx
+            ff(2,nsd) = ay + ss*ty
+          endif
+          sd(nsd) = disp(js) + sg*(ss - 0.5_R8*ls)
+          dd(nsd) = hypot(ff(1,nsd) - qx, ff(2,nsd) - qy) - sd(nsd)
+        enddo
+        do s = 1, nsd
+          sp = s - 1
+          if ( s == 1 ) sp = nsd
+          sn = s + 1
+          if ( s == nsd ) sn = 1
+          foot = sees(s)
+          if ( at(s) == -1 .and. ( s > 1 .or. closed(c) ) )  foot = foot .and. at(sp) == 1
+          if ( at(s) == 1 .and. ( s < nsd .or. closed(c) ) ) foot = foot .and. at(sn) == -1
+          if ( foot ) then
+            nm = nm + 1
+            dm(nm)   = dd(s)
+            fm(:,nm) = ff(:,s)
+            sm(nm)   = sd(s)
+          endif
+        enddo
+      enddo
+      if ( nm < 1 ) return
+      a = 1
+      do k = 2, nm
+        if ( dm(k) < dm(a) ) a = k
+      enddo
+      f1  = fm(:,a)
+      s1  = sm(a)
+      ux  = f1(1) - qx
+      uy  = f1(2) - qy
+      nu  = hypot(ux, uy)
+      lim = max( nu, 0.5_R8*h ) - CONTACT_ON*h
+      b   = 0
+      do k = 1, nm
+        if ( hypot(fm(1,k) - f1(1), fm(2,k) - f1(2)) < lim ) cycle
+        if ( b == 0 ) then
+          b = k
+        else if ( dm(k) < dm(b) ) then
+          b = k
+        endif
+      enddo
+      if ( b == 0 ) return
+      f2 = fm(:,b)
+      s2 = sm(b)
+      wx = f2(1) - qx
+      wy = f2(2) - qy
+      nw = hypot(wx, wy)
+      v  = -1.0_R8
+      if ( min( nu, nw ) > CONTACT_ON*h ) v = (PI - acos( max( -1.0_R8, min( 1.0_R8, ((ux*wx + uy*wy)/nu)/nw ) ) ))/2.0_R8
+      found = .true.
+    end subroutine feet_of
+
+  end subroutine Morph_LS_Checks_Contacts
   !> The events of a sub-step (module header): ntouch and ngone from
-  !> Morph_LS_Checks_Fluid; alive_prev and alive (2, nch) the two ends of
+  !> Morph_LS_Checks_Contacts (or Morph_LS_Checks_Fluid); alive_prev and
+  !> alive (2, nch) the two ends of
   !> each open chain at the start and the end of the sub-step (the nodes'
   !> alive); end_face (2, nch) the wall face at each end; stroke the
   !> accumulated stroke. Appended to events. Refused, events untouched:

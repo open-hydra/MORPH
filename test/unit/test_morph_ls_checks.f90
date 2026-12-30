@@ -174,12 +174,17 @@ program test_morph_ls_checks
   call inert_of_step ()
   call fin_pairs_of_wall ()
   call fins_of_step ()
+  call groups_of_fluid ()
+  call contact_scenes ()
+  call contact_fronts ()
+  call contact_sides ()
   call refusals_fluid ()
   call refusals_swept ()
   call refusals_spans ()
   call refusals_inert ()
   call refusals_fin_pairs ()
   call refusals_fins ()
+  call refusals_contacts ()
   call refusals_events ()
   call failing_exchange ()
   if ( omp ) then
@@ -270,8 +275,8 @@ contains
 
   !> The checks of f0 -> f1 on one rank, active blocks act (all by default),
   !> first node org (X0 by default); nanb, a block whose slot of psi_prev is
-  !> all NaN.
-  subroutine fluid ( f0, f1, axisym, ntouch, ngone, dvol, nback, st, act, org, nanb )
+  !> all NaN; grp, where given, the groups.
+  subroutine fluid ( f0, f1, axisym, ntouch, ngone, dvol, nback, st, act, org, nanb, grp )
     real(R8),              intent(in)  :: f0(:,:), f1(:,:)
     logical,               intent(in)  :: axisym
     integer(I4),           intent(out) :: ntouch, ngone, nback
@@ -280,6 +285,7 @@ contains
     logical,     optional, intent(in)  :: act(NB)
     real(R8),    optional, intent(in)  :: org(2)
     integer(I4), optional, intent(in)  :: nanb
+    type(morph_ls_groups_t), optional, intent(out) :: grp
     type(morph_ls_grid_t) :: g
     type(morph_exchange_serial_t) :: ex
     real(R8), allocatable :: p0(:,:,:), p1(:,:,:)
@@ -293,7 +299,7 @@ contains
     p0 = slots ( g, f0 )
     p1 = slots ( g, f1 )
     if ( present(nanb) ) p0(:,:,g%slot(nanb)) = QNAN
-    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, axisym, ntouch, ngone, dvol, nback, st )
+    call Morph_LS_Checks_Fluid ( g, ex, p0, p1, axisym, ntouch, ngone, dvol, nback, st, groups=grp )
   end subroutine fluid
 
 
@@ -2142,6 +2148,8 @@ contains
     logical  :: act(NB), oks(0:n-1)
     real(R8) :: dv3
     integer(I4) :: own(NB), b, i, j, nt1, ng1, nb1, nt2, ng2, nb2, nt3, ng3, nb3
+    type(morph_ls_groups_t) :: grp1
+    logical  :: okg(0:n-1)
     type(morph_status_t) :: st3
 
     act = .true.
@@ -2164,11 +2172,12 @@ contains
         m1(i,j) = x + 15.0_R8/128.0_R8
       enddo
     enddo
-    call fluid ( f0, f1, .false., nt1, ng1, dv1, nb1, st1, act=act )
+    call fluid ( f0, f1, .false., nt1, ng1, dv1, nb1, st1, act=act, grp=grp1 )
     call fluid ( m0, m1, .true., nt2, ng2, dv2, nb2, st2, act=act, org=X0M )
     call fluid ( g0, g1, .false., nt3, ng3, dv3, nb3, st3, act=act )
     call world%init ( n, st )
     oks = .false.
+    okg = .false.
     !$omp parallel num_threads(n)
     block
       type(morph_exchange_sim_t) :: ex
@@ -2178,6 +2187,7 @@ contains
       integer(I4) :: tt, nt, ng, nback
       real(R8)    :: dvol
       logical     :: ok
+      type(morph_ls_groups_t) :: gk
       tt = 0
       !$ tt = omp_get_thread_num()
       ex%me = tt
@@ -2188,8 +2198,9 @@ contains
         allocate( p0(NBN, NBN, size(gr%blk)), p1(NBN, NBN, size(gr%blk)) )
         call Morph_LS_Grid_Scatter ( gr, f0, p0, s )
         call Morph_LS_Grid_Scatter ( gr, f1, p1, s )
-        call Morph_LS_Checks_Fluid ( gr, ex, p0, p1, .false., nt, ng, dvol, nback, s )
+        call Morph_LS_Checks_Fluid ( gr, ex, p0, p1, .false., nt, ng, dvol, nback, s, groups=gk )
         ok = s%ok() .and. nt == nt1 .and. ng == ng1 .and. nback == nb1 .and. same1(dvol, dv1)
+        okg(tt) = s%ok() .and. same_groups ( gk, grp1 )
         deallocate( p0, p1 )
       endif
       call Morph_LS_Grid_Init ( gm, NBN, NBLK, H, own, ex, s, active=act, x0=X0M )
@@ -2211,6 +2222,684 @@ contains
     call check ( st%ok() .and. st1%ok() .and. st2%ok() .and. st3%ok() .and. nt1 == 2 .and. ng1 == 1 .and. &
                  nt3 == 0 .and. ng3 == 1 .and. all( oks ), itoa(n) // &
                  ' simulated ranks: the touches, the islands gone, dvol and nback with the bits of one rank' )
+    call check ( st1%ok() .and. grp1%n == 3 .and. all( okg ), itoa(n) // &
+                 ' simulated ranks: the groups of the fluid the same set as on one rank (each its change and nodes)' )
   end subroutine ranks
+
+
+  !> True when a and b hold the same groups, in any order: each group of a
+  !> has one of b with its first node, its change and its nodes.
+  logical function same_groups ( a, b ) result ( ok )
+    type(morph_ls_groups_t), intent(in) :: a, b
+    integer(I4) :: g, q, k, j
+    logical     :: found
+    ok = a%n == b%n .and. size(a%node,2) == size(b%node,2)
+    if ( .not. ok ) return
+    do g = 1, a%n
+      found = .false.
+      do q = 1, b%n
+        if ( .not. any( b%node(1,b%off(q)+1:b%off(q+1)) == a%node(1,a%off(g)+1) .and. &
+                        b%node(2,b%off(q)+1:b%off(q+1)) == a%node(2,a%off(g)+1) ) ) cycle
+        found = b%ch(q) == a%ch(g) .and. b%off(q+1) - b%off(q) == a%off(g+1) - a%off(g)
+        do k = a%off(g) + 1, a%off(g+1)
+          if ( .not. found ) exit
+          found = .false.
+          do j = b%off(q) + 1, b%off(q+1)
+            if ( all( b%node(:,j) == a%node(:,k) ) ) found = .true.
+          enddo
+        enddo
+        exit
+      enddo
+      ok = ok .and. found
+    enddo
+  end function same_groups
+
+
+  !> The groups of Fluid: a join and an island burnt out in one step, and
+  !> two saddles side by side whose centres alone change (one_group): two
+  !> groups each, their changes, their nodes the nodes that changed side (a
+  !> saddle alone: the node of its corner a, index from 0).
+  subroutine groups_of_fluid ()
+    real(R8)    :: f0(N1,N2), f1(N1,N2), g0(N1,N2), g1(N1,N2), dvol
+    integer(I4) :: nt, ng, nb, g, k
+    type(morph_status_t)    :: st
+    type(morph_ls_groups_t) :: gr
+    logical :: ok, seen(N1,N2)
+
+    call merge_fields ( f0, f1 )
+    call island_fields ( g0, g1 )
+    where ( g0 > 0.0_R8 ) f0 = g0
+    where ( g1 > 0.0_R8 ) f1 = g1
+    gr%n = -5                                          ! a sentinel: the call must write it
+    call fluid ( f0, f1, .false., nt, ng, dvol, nb, st, grp=gr )
+    ok = st%ok() .and. nt == 1 .and. ng == 1 .and. gr%n == 2
+    if ( ok ) ok = size(gr%ch) == 2 .and. size(gr%off) == 3 .and. gr%off(1) == 0 .and. &
+                   minval(gr%ch) == -1 .and. maxval(gr%ch) == 1 .and. gr%off(3) == size(gr%node,2)
+    seen = .false.
+    if ( ok ) then
+      do g = 1, gr%n
+        do k = gr%off(g) + 1, gr%off(g+1)
+          ok = ok .and. ( (f0(gr%node(1,k)+1, gr%node(2,k)+1) > 0.0_R8) .neqv. &
+                          (f1(gr%node(1,k)+1, gr%node(2,k)+1) > 0.0_R8) ) .and. .not. seen(gr%node(1,k)+1, gr%node(2,k)+1)
+          seen(gr%node(1,k)+1, gr%node(2,k)+1) = .true.
+        enddo
+      enddo
+      ok = ok .and. count(seen) == count( (f0 > 0.0_R8) .neqv. (f1 > 0.0_R8) )
+    endif
+    call check ( ok, 'groups: a join and an island burnt out: two groups, changes -1 and 1, their nodes the nodes ' // &
+                 'that changed side, each once' )
+
+    call merge_fields ( f0, f1 )
+    f1(9,13) = 1.0_R8                                  ! the bridge two nodes high: one group of two nodes
+    gr%n = -5
+    call fluid ( f0, f1, .false., nt, ng, dvol, nb, st, grp=gr )
+    ok = st%ok() .and. nt == 1 .and. ng == 0 .and. gr%n == 1
+    if ( ok ) ok = allocated(gr%ch) .and. allocated(gr%off) .and. allocated(gr%node)     ! alone: size() needs them
+    if ( ok ) ok = size(gr%ch) == 1 .and. size(gr%off) == 2 .and. size(gr%node,1) == 2 .and. size(gr%node,2) == 2
+    if ( ok ) ok = gr%ch(1) == -1 .and. all( gr%off == [ 0, 2 ] ) .and. &
+                   ( ( all( gr%node(:,1) == [ 8, 11 ] ) .and. all( gr%node(:,2) == [ 8, 12 ] ) ) .or. &
+                     ( all( gr%node(:,1) == [ 8, 12 ] ) .and. all( gr%node(:,2) == [ 8, 11 ] ) ) )
+    call check ( ok, 'groups: a bridge of two nodes: one group, its change -1, its two nodes' )
+
+    f0 = -1.0_R8
+    f0(20,20) = 1.0_R8
+    f0(21,20) = -3.0_R8
+    f0(22,20) = 5.0_R8
+    f0(21,21) = 1.0_R8
+    f1 = f0
+    f1(20,20) = 5.0_R8
+    f1(22,20) = 1.0_R8
+    gr%n = -5
+    call fluid ( f0, f1, .false., nt, ng, dvol, nb, st, grp=gr )
+    ok = st%ok() .and. nt == 1 .and. ng == 1 .and. gr%n == 2
+    if ( ok ) ok = all( gr%off == [ 0, 1, 2 ] ) .and. &
+                   ( ( all( gr%node(:,1) == [ 19, 19 ] ) .and. all( gr%node(:,2) == [ 20, 19 ] ) .and. &
+                       all( gr%ch == [ -1, 1 ] ) ) .or. &
+                     ( all( gr%node(:,1) == [ 20, 19 ] ) .and. all( gr%node(:,2) == [ 19, 19 ] ) .and. &
+                       all( gr%ch == [ 1, -1 ] ) ) )
+    call check ( ok, 'groups: two saddles side by side whose centres alone change: two groups, each at the node of ' // &
+                 'its cell''s corner a, not joined' )
+
+    gr%n = -5
+    call fluid ( f0, f0, .false., nt, ng, dvol, nb, st, grp=gr )
+    ok = allocated(gr%ch) .and. allocated(gr%off) .and. allocated(gr%node)     ! alone: size() needs them allocated
+    if ( ok ) ok = st%ok() .and. gr%n == 0 .and. size(gr%ch) == 0 .and. size(gr%node,2) == 0 .and. all( gr%off == [0] )
+    call check ( ok, 'groups: no change, no group (the arrays allocated, empty)' )
+
+    f1 = f0
+    f1(3,3) = PINF                                     ! psi not finite: refused
+    gr%n = -5
+    call fluid ( f0, f1, .false., nt, ng, dvol, nb, st, grp=gr )
+    ok = allocated(gr%ch) .and. allocated(gr%off) .and. allocated(gr%node)
+    if ( ok ) ok = .not. st%ok() .and. gr%n == 0 .and. size(gr%ch) == 0 .and. size(gr%node,2) == 0 .and. &
+                   all( gr%off == [0] )
+    call check ( ok, 'groups: refused (psi not finite): no group (the arrays allocated, empty)' )
+  end subroutine groups_of_fluid
+
+
+  !> One group of the scenes of the contacts, in cells from node (20, 16):
+  !> the wall at the start xr and now xn, its chains, the group's nodes and
+  !> change; disp the displacement of each side in cells, 3 where not
+  !> given, slope its slope, 0 where not given; the verdict and the two
+  !> measures (rad, -1 for none) that a second port gives (the rule written
+  !> apart from this module; within 1e-7 rad, the error of acos within 4
+  !> rounding units of -1).
+  subroutine contact_case ( name, xr, xn, first, closed, nodes, ch, want, wop, wft, disp, slope )
+    character(len=*), intent(in) :: name
+    real(R8),         intent(in) :: xr(:,:), xn(:,:), wop, wft
+    integer(I4),      intent(in) :: first(:), nodes(:,:), ch
+    logical,          intent(in) :: closed(:), want
+    real(R8), optional, intent(in) :: disp(:), slope(:)
+    type(morph_ls_groups_t) :: gr
+    type(morph_status_t)    :: st
+    real(R8)    :: a(2,size(xr,2)), b(2,size(xn,2)), op(1), ft(1)
+    real(R8), dimension(size(xr,2) - size(closed) + count(closed)) :: dd, ss
+    integer(I4) :: nt, ng, nf, k
+    logical     :: kp(1), ok
+
+    do k = 1, size(xr,2)
+      a(1,k) = X0(1) + (20.0_R8 + xr(1,k))*H
+      a(2,k) = X0(2) + (16.0_R8 + xr(2,k))*H
+      b(1,k) = X0(1) + (20.0_R8 + xn(1,k))*H
+      b(2,k) = X0(2) + (16.0_R8 + xn(2,k))*H
+    enddo
+    gr%n = 1
+    allocate( gr%ch(1), gr%off(2), gr%node(2,size(nodes,2)) )
+    gr%ch(1) = ch
+    gr%off   = [ 0, size(nodes,2) ]
+    do k = 1, size(nodes,2)
+      gr%node(:,k) = [ 20, 16 ] + nodes(:,k)
+    enddo
+    dd = 3.0_R8*H
+    if ( present(disp) ) dd = disp*H
+    ss = 0.0_R8
+    if ( present(slope) ) ss = slope
+    kp = .not. want                                    ! sentinels: the call must write them
+    op = -7.0_R8
+    ft = -7.0_R8
+    nt = -1
+    ng = -1
+    nf = -1
+    call Morph_LS_Checks_Contacts ( gr, X0, H, b, a, first, closed, dd, ss, nt, ng, nf, st, keep=kp, opening=op, feet=ft )
+    ok = st%ok() .and. ( kp(1) .eqv. want ) .and. abs(op(1) - wop) <= 1.0e-7_R8 .and. abs(ft(1) - wft) <= 1.0e-7_R8
+    if ( want ) then
+      ok = ok .and. nt == max(-ch, 0) .and. ng == max(ch, 0) .and. nf == 0
+    else
+      ok = ok .and. nt == 0 .and. ng == 0 .and. nf == 1
+    endif
+    call check ( ok, 'contacts: ' // name )
+    if ( .not. ok ) write(*,'(A,L2,2ES24.16,3(1X,I0))') '        got ', kp(1), op(1), ft(1), nt, ng, nf
+  end subroutine contact_case
+
+
+  !> The scenes of the contacts (module header, THE CONTACTS), each one
+  !> group; their verdicts and measures from the second port's functions on
+  !> the same places, those of contact_fronts and contact_sides by hand.
+  subroutine contact_scenes ()
+    real(R8), parameter :: DEG = 3.141592653589793_R8/180.0_R8
+    real(R8), parameter :: C1(2,2) = reshape( [ -1.0_R8, 50.0_R8, 1.0_R8, 50.0_R8 ], [2,2] )
+    real(R8), parameter :: C2(2,2) = reshape( [ 1.0_R8, -50.0_R8, -1.0_R8, -50.0_R8 ], [2,2] )
+    real(R8), parameter :: C3(2,3) = reshape( [ 1.5_R8, 20.0_R8, 1.5_R8, 1.5_R8, 20.0_R8, 1.5_R8 ], [2,3] )
+    real(R8), parameter :: D1(2,2) = reshape( [ -20.0_R8, 1.0_R8, 20.0_R8, 1.0_R8 ], [2,2] )
+    real(R8), parameter :: D2(2,2) = reshape( [ 20.0_R8, -1.0_R8, -20.0_R8, -1.0_R8 ], [2,2] )
+    real(R8), parameter :: SQ(2,4) = reshape( [ 2.0_R8, 2.0_R8, 2.0_R8, 8.0_R8, 8.0_R8, 8.0_R8, 8.0_R8, 2.0_R8 ], [2,4] )
+    real(R8), parameter :: Z3(2,3) = reshape( [ 2.0_R8, 2.0_R8, 5.0_R8, 2.0_R8, 8.0_R8, 2.0_R8 ], [2,3] )
+    real(R8), parameter :: TRI(2,3) = reshape( [ -1.5_R8, 1.5_R8, 0.0_R8, 3.0_R8, 1.5_R8, 0.5_R8 ], [2,3] )
+    real(R8), parameter :: TOP(2,3) = reshape( [ 10.0_R8, 1.0_R8, -10.0_R8, 1.0_R8, -10.0_R8, -20.0_R8 ], [2,3] )
+    real(R8), parameter :: BIG(2,5) = reshape( [ 20.0_R8, 1.0_R8, 0.0_R8, 10.0_R8, -20.0_R8, 1.0_R8, 20.0_R8, -1.25_R8, &
+                                                 -20.0_R8, -1.25_R8 ], [2,5] )
+    real(R8) :: t25(2,41), t15(2,41), cr(2,7), cn(2,7), pr(2,64), pn(2,64), d(2,4), e(2,4), w(2,6), q(2,43), rp
+    integer(I4) :: k
+    logical, parameter :: F = .false., T = .true.
+
+    call contact_tooth ( 2.5_R8*DEG, t25 )
+    call contact_tooth ( 1.5_R8*DEG, t15 )
+    call contact_case ( 'a whole tooth of 2.5 degrees, a node on its axis 3 cells below the apex: no contact ' // &
+                        '(its flanks at 2.5 degrees; feet 0.26 cells apart, under h/2)', t25, t25, [1, 42], [F], &
+                        reshape( [0, -3], [2,1] ), -1, F, 0.04363323129985752_R8, -1.0_R8 )
+    call contact_case ( 'the tooth of 1.5 degrees: a contact', t15, t15, [1, 42], [F], reshape( [0, -3], [2,1] ), -1, T, &
+                        0.026179938779911982_R8, -1.0_R8 )
+    cr = reshape( [ C1, C2, C3 ], [2,7] )
+    cn = cr
+    cn(:,1:4) = reshape( [ -1.0_R8, 1.0_R8, 1.0_R8, 1.0_R8, -1.0_R8, -1.0_R8, 1.0_R8, -1.0_R8 ], [2,4] )
+    call contact_case ( 'two sides that faced each other at the start, now within 2 h: a contact by the sides alone ' // &
+                        '(their directions read at the start, the feet on a corner)', cr, cn, [1, 3, 5, 8], [F, F, F], &
+                        reshape( [0, 0], [2,1] ), -1, T, 0.0_R8, 1.1780972450961724_R8 )
+    call contact_case ( 'the same walls as at the start: the corner''s vertex is a foot, no contact', cr, cr, [1, 3, 5, 8], &
+                        [F, F, F], reshape( [0, 0], [2,1] ), -1, F, -1.0_R8, 1.1780972450961724_R8 )
+    call contact_case ( 'one side near, feet at a corner: no contact', C3, C3, [1, 4], [F], reshape( [0, 0], [2,1] ), -1, F, &
+                        -1.0_R8, -1.0_R8 )
+    d = reshape( [ D1, D2 ], [2,4] )
+    call contact_case ( 'two long sides 2 cells apart, their middles far: a contact by the feet alone', d, d, [1, 3, 5], &
+                        [F, F], reshape( [15, 0], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+    e = d
+    e(:,2) = [ 20.0_R8, 11.0_R8 ]
+    call contact_case ( 'the same, one side turned now: the feet read at the start', d, e, [1, 3, 5], [F, F], &
+                        reshape( [15, 0], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+    do k = 1, 32
+      pr(1,k)    = -4.0_R8 + 2.0_R8*cos( (TWOPI*real(k-1, R8))/32.0_R8 )
+      pr(2,k)    = 2.0_R8*sin( (TWOPI*real(k-1, R8))/32.0_R8 )
+      pr(1,32+k) = 4.0_R8 + 2.0_R8*cos( (TWOPI*real(k-1, R8))/32.0_R8 )
+      pr(2,32+k) = pr(2,k)
+    enddo
+    pn = pr
+    pn(2,:) = pr(2,:) + 100.0_R8
+    call contact_case ( 'two round ports, a node 1 cell off their axis, the sides far now: a contact by the feet', pr, pn, &
+                        [1, 33, 65], [T, T], reshape( [0, 1], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+    call contact_case ( 'the same, 2 cells off the axis: a contact after the fourth move', pr, pn, [1, 33, 65], [T, T], &
+                        reshape( [0, 2], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+    call contact_case ( 'an island gone beside an island''s wall (closed, clockwise), no measure: a contact', SQ, SQ, &
+                        [1, 5], [T], &
+                        reshape( [1, 1], [2,1] ), 1, T, -1.0_R8, -1.0_R8 )
+    call contact_case ( 'the same group a touch: no contact (a closed chain near keeps only an island)', SQ, SQ, [1, 5], &
+                        [T], reshape( [1, 1], [2,1] ), -1, F, -1.0_R8, -1.0_R8 )
+    call contact_case ( 'an island gone beside a bore (the square counter-clockwise, the gas inside): no contact', &
+                        SQ(:,4:1:-1), SQ(:,4:1:-1), [1, 5], [T], reshape( [1, 1], [2,1] ), 1, F, -1.0_R8, -1.0_R8 )
+    call contact_case ( 'an island gone beside the square''s path left open: no contact', SQ, SQ, [1, 5], [F], &
+                        reshape( [1, 1], [2,1] ), 1, F, -1.0_R8, -1.0_R8 )
+    call contact_case ( 'an island gone beside a closed chain of zero area: no contact (no island''s wall)', Z3, Z3, &
+                        [1, 4], [T], reshape( [1, 1], [2,1] ), 1, F, -1.0_R8, -1.0_R8 )
+    w = reshape( [ -10.0_R8, 3.2_R8, -0.4_R8, 3.2_R8, 0.4_R8, 3.2_R8, 10.0_R8, 3.2_R8, 10.0_R8, -3.3_R8, -10.0_R8, -3.3_R8 ], &
+                 [2,6] )
+    call contact_case ( 'two feet 0.8 cells apart above, 3.22 cells away: the second foot is across (at least d1 away)', &
+                        w, w, [1, 3, 5, 7], [F, F, F], reshape( [0, 0], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+    w = reshape( [ -10.0_R8, 0.3_R8, -0.2_R8, 0.3_R8, 0.2_R8, 0.3_R8, 10.0_R8, 5.0_R8, 5.0_R8, 10.0_R8, 5.0_R8, -10.0_R8 ], &
+                 [2,6] )
+    call contact_case ( 'two feet 0.4 cells apart, 0.36 cells away: the second foot at least h/2 away, aside: no contact', &
+                        w, w, [1, 3, 5, 7], [F, F, F], reshape( [0, 0], [2,1] ), -1, F, -1.0_R8, 0.4913968616236657_R8 )
+    ! a 12-sided port (gas inside) whose lowest vertex points at a face 1 cell below it, the node 1.5 cells off the
+    ! vertex under a side at 15 degrees to the face: the feet's middle reaches the vertex after 20 moves of the 32
+    rp = 3.1_R8/(2.0_R8*sin(15.0_R8*DEG))
+    do k = 0, 11
+      q(1,k+1) = -1.5_R8 + rp*cos(-90.0_R8*DEG + 2.0_R8*180.0_R8*DEG*real(k, R8)/12.0_R8)
+      q(2,k+1) = 0.4_R8 + rp + rp*sin(-90.0_R8*DEG + 2.0_R8*180.0_R8*DEG*real(k, R8)/12.0_R8)
+    enddo
+    do k = 0, 30
+      q(:,13+k) = [ real(15 - k, R8), -0.6_R8 ]
+    enddo
+    call contact_case ( 'a 12-sided port whose vertex points at a face 1 cell below, the node 1.5 cells off the ' // &
+                        'vertex: a contact (the feet reach the vertex after 20 moves; 7.5 degrees at 4)', q, q, &
+                        [1, 13, 44], [T, F], reshape( [0, 0], [2,1] ), -1, T, 0.1308996938995748_R8, &
+                        6.078751505045332e-06_R8 )
+    ! an island's wall (clockwise), its chain started at the vertex across from the group: the group 1.58 cells from
+    ! the last node alone; the closing side's middle 1 cell away, the side before it 1.90; one foot only. The closing
+    ! term of the area decides the wall's orientation (the grid's origin is at cells (4, 4) from the scenes' node)
+    call contact_case ( 'an island gone near only the last node of an island''s wall whose closing side faces it: ' // &
+                        'a contact (the opening of the closing side and the side before it, 20.3 degrees)', TRI, TRI, &
+                        [1, 4], [T], reshape( [0, 0], [2,1] ), 1, T, 0.3543131360638352_R8, -1.0_R8 )
+    call contact_case ( 'the same wall, an island gone 7 cells below it: no contact (no island''s wall near)', TRI, TRI, &
+                        [1, 4], [T], reshape( [0, -7], [2,1] ), 1, F, -1.0_R8, -1.0_R8 )
+    ! a second side, far: a side counted once per node stays inside the routine's array of the sides
+    call contact_case ( 'one side 1 cell above a group of two nodes, both near its middle: counted once, no opening', &
+                        TOP, TOP, [1, 4], [F], reshape( [0, 0, 1, 0], [2,2] ), -1, F, -1.0_R8, -1.0_R8 )
+    w = reshape( [ 0.0_R8, 5.0_R8, 5.0_R8, 0.0_R8, -6.0_R8, 2.2_R8, 6.0_R8, 2.2_R8, 6.0_R8, -1.0_R8, -6.0_R8, -1.0_R8 ], &
+                 [2,6] )
+    call contact_case ( 'three walls, the nearest below, an oblique one first, a nearer one above: the second foot ' // &
+                        'the nearest of the others, a contact', w, w, [1, 3, 5, 7], [F, F, F], reshape( [0, 0], [2,1] ), &
+                        -1, T, -1.0_R8, 0.0_R8 )
+    call contact_case ( 'a closed triangle whose closing side is 1 cell above the node, a face 1.25 cells below: a ' // &
+                        'contact by the feet, one on the closing side', BIG, BIG, [1, 4, 6], [T, F], &
+                        reshape( [15, 0], [2,1] ), -1, T, -1.0_R8, 0.0_R8 )
+  end subroutine contact_scenes
+
+
+  !> The scenes of the feet on the distance that remains (module header, THE
+  !> CONTACTS): two faces that burnt different thicknesses, a face whose
+  !> thickness varies along it, a face that does not burn. Places and
+  !> thicknesses in cells; the walls now 100 cells off, so that the feet
+  !> alone decide; the measures by hand. A port here is a square whose
+  !> vertices point along the axes: seen from within 45 degrees of an axis
+  !> its foot is the vertex.
+  subroutine contact_fronts ()
+    real(R8), parameter :: DEG = 3.141592653589793_R8/180.0_R8
+    logical,  parameter :: F = .false., T = .true.
+    real(R8)    :: two(2,8), three(2,6), pair(2,4), over(2,6), rep(2,9), c, s, g, x, y, l, m, ft
+    integer(I4) :: on(2,8), k
+
+    two = reshape( [ contact_port(-6.0_R8, 0.25_R8), contact_port(6.0_R8, 0.25_R8) ], [2,8] )
+    call contact_far ( 'two ports, their vertices 8 cells apart, 3 cells burnt on each, a node 2.75 cells off their axis: a ' // &
+                  'contact after one move (within 3 h)', two, [1, 5, 9], [T, T], reshape( [0, 3], [2,1] ), T, 0.0_R8, &
+                  spread( 3.0_R8, 1, 8 ) )
+    two = reshape( [ contact_port(-6.0_R8, -0.5_R8), contact_port(6.0_R8, -0.5_R8) ], [2,8] )
+    call contact_far ( 'the same, 3.5 cells off the axis: the move beyond 3 h, no contact', two, [1, 5, 9], [T, T], &
+                  reshape( [0, 3], [2,1] ), F, atan(3.5_R8/4.0_R8), spread( 3.0_R8, 1, 8 ) )
+    two = reshape( [ contact_port(-12.0_R8, 0.0_R8), contact_port(4.0_R8, 0.0_R8) ], [2,8] )
+    call contact_far ( 'two ports 12 cells apart, 10 and 2 burnt: their fronts meet 2 cells off the second (halfway is 6), ' // &
+                  '1 cell off the node: a contact', two, [1, 5, 9], [T, T], reshape( [0, 1], [2,1] ), T, 0.0_R8, &
+                  [ spread( 10.0_R8, 1, 4 ), spread( 2.0_R8, 1, 4 ) ] )
+    call contact_far ( 'the same, the 10 on the side of the first''s last vertex alone, 2 on its others: the vertex takes the ' // &
+                  'least remaining distance of its two sides', two, [1, 5, 9], [T, T], reshape( [0, 1], [2,1] ), T, 0.0_R8, &
+                  [ 2.0_R8, 2.0_R8, 2.0_R8, 10.0_R8, spread( 2.0_R8, 1, 4 ) ] )
+    call contact_far ( 'the same, the 10 on the side of its first vertex alone', two, [1, 5, 9], [T, T], &
+                  reshape( [0, 1], [2,1] ), T, 0.0_R8, [ 10.0_R8, spread( 2.0_R8, 1, 7 ) ] )
+    call contact_far ( 'the same, the 10 at the first''s facing vertex, falling by half along the two sides that meet there, ' // &
+                  'the node 2 cells back: the thickness burnt at the vertex', two, [1, 5, 9], [T, T], &
+                  reshape( [-2, 1], [2,1] ), T, 0.0_R8, [ 10.0_R8 - 0.5_R8*sqrt(2.0_R8), 8.0_R8, 8.0_R8, &
+                  10.0_R8 - 0.5_R8*sqrt(2.0_R8), spread( 2.0_R8, 1, 4 ) ], &
+                  [ -0.5_R8, 0.0_R8, 0.0_R8, 0.5_R8, spread( 0.0_R8, 1, 4 ) ] )
+    rep(:,1:7) = two(:,1:7)
+    rep(:,8:9) = two(:,7:8)
+    call contact_far ( 'the same as the 10 and 2, the second''s facing vertex given twice: the side of length 0 between has ' // &
+                  'no foot (50 burnt on it), the two beside it meet', rep, [1, 5, 10], [T, T], reshape( [0, 1], [2,1] ), &
+                  T, 0.0_R8, [ spread( 10.0_R8, 1, 4 ), 2.0_R8, 2.0_R8, 50.0_R8, 2.0_R8, 2.0_R8 ] )
+    two = reshape( [ contact_port(-4.0_R8, 0.0_R8), contact_port(12.0_R8, 0.0_R8) ], [2,8] )
+    call contact_far ( 'two ports 12 cells apart, 2 and 10 burnt: the place 2 cells off the first: a contact', two, [1, 5, 9], &
+                  [T, T], reshape( [0, 1], [2,1] ), T, 0.0_R8, [ spread( 2.0_R8, 1, 4 ), spread( 10.0_R8, 1, 4 ) ] )
+    two = reshape( [ contact_port(-5.0_R8, 0.0_R8), contact_port(3.5_R8, 0.0_R8) ], [2,8] )
+    call contact_far ( 'a port that burnt the 4.5 cells to one that does not burn: the fronts meet on the still vertex, the ' // &
+                  'place is h/2 off it: a contact', two, [1, 5, 9], [T, T], reshape( [0, 1], [2,1] ), T, 0.0_R8, &
+                  [ spread( 4.5_R8, 1, 4 ), spread( 0.0_R8, 1, 4 ) ] )
+    two = reshape( [ contact_port(-2.25_R8, 0.0_R8), contact_port(2.25_R8, 0.0_R8) ], [2,8] )
+    call contact_far ( 'two vertices h/2 apart, a node 1 cell off: the place halfway between them: a contact', two, [1, 5, 9], &
+                  [T, T], reshape( [0, 1], [2,1] ), T, 0.0_R8, spread( 0.25_R8, 1, 8 ) )
+
+    g = 30.0_R8*DEG                              ! from (0, 0): 3.5 cells to the face above, 3.2 to the second, 3 to the last
+    three = reshape( [ -20.0_R8, 3.5_R8, 20.0_R8, 3.5_R8, 3.2_R8*sin(g) + 20.0_R8*cos(g), -3.2_R8*cos(g) + 20.0_R8*sin(g), &
+                       3.2_R8*sin(g) - 0.5_R8*cos(g), -3.2_R8*cos(g) - 0.5_R8*sin(g), 0.5_R8, -3.0_R8, -20.0_R8, -3.0_R8 ], &
+                     [2,6] )
+    call contact_far ( 'a face across two at 30 degrees to each other, the nearest the last in the list: the way across from ' // &
+                  'it, not from the one beside it (15 degrees): a contact', three, [1, 3, 5, 7], [F, F, F], &
+                  reshape( [0, 0], [2,1] ), T, 0.0_R8, [ 0.0_R8, 0.0_R8, 0.0_R8 ] )
+    three = reshape( [ 2.5_R8, 20.0_R8, 2.5_R8, -20.0_R8, 20.0_R8, -2.0_R8, -20.0_R8, -2.0_R8, -20.0_R8, 3.0_R8, 20.0_R8, &
+                       3.0_R8 ], [2,6] )
+    call contact_far ( 'a face that does not burn across two faces 5 cells apart, 1 and 2.5 burnt, nearer than ' // &
+                  'the second of them and first in the list: the second foot is the one with less to burn: a contact', &
+                  three, [1, 3, 5, 7], [F, F, F], reshape( [0, 0], [2,1] ), T, 0.0_R8, [ 0.0_R8, 1.0_R8, 2.5_R8 ] )
+    three(1,1:2) = 17.5_R8
+    g = sin(4.0_R8*DEG)
+    call contact_far ( 'the same faces, their thickness burnt growing by sin 4 degrees along them, a node 15 cells from ' // &
+                  'their middles: the thickness at the foot, not at the middle, leaves less to burn than the face ' // &
+                  'across: a contact', three, [1, 3, 5, 7], [F, F, F], reshape( [15, 0], [2,1] ), T, 0.0_R8, &
+                  [ 2.6_R8, 3.0_R8 - 15.0_R8*g, 4.5_R8 + 15.0_R8*g ], [ 0.0_R8, -g, -g ] )
+    x = 20.0_R8*tan(10.0_R8*DEG)
+    pair = reshape( [ 20.0_R8, -2.0_R8, -20.0_R8, -2.0_R8, -20.0_R8, 3.0_R8 - x, 20.0_R8, 3.0_R8 + x ], [2,4] )
+    call contact_far ( 'two faces at 10 degrees that burn faster toward the thick side by sin 3 and sin 4 degrees: the ways ' // &
+                  'to the feet lean by them, (10 - 3 - 4)/2 = 1.5 degrees: a contact', pair, [1, 3, 5], [F, F], &
+                  reshape( [0, 0], [2,1] ), T, 1.5_R8*DEG, [ 2.0_R8, 3.0_R8 ], [ -sin(3.0_R8*DEG), sin(4.0_R8*DEG) ] )
+    pair = reshape( [ 20.0_R8, -1.0_R8, -20.0_R8, -1.0_R8, -20.0_R8, 1.0_R8, 20.0_R8, 1.0_R8 ], [2,4] )
+    call contact_far ( 'two parallel faces, a slope of 2 cut to 0.95 and one of sin 69 degrees the other way: the ways lean ' // &
+                  'by asin 0.95 and 69 degrees: a contact', pair, [1, 3, 5], [F, F], reshape( [0, 0], [2,1] ), T, &
+                  (asin(0.95_R8) - 69.0_R8*DEG)/2.0_R8, [ 30.0_R8, 30.0_R8 ], [ -2.0_R8, -sin(69.0_R8*DEG) ] )
+    call contact_far ( 'the same, the 2 on the other face, its sign the other: a contact', pair, [1, 3, 5], [F, F], &
+                  reshape( [0, 0], [2,1] ), T, (asin(0.95_R8) - 69.0_R8*DEG)/2.0_R8, [ 30.0_R8, 30.0_R8 ], &
+                  [ sin(69.0_R8*DEG), 2.0_R8 ] )
+
+    ! a vertex 4.5 cells above a face that does not burn: the place is (l - D)/2 from the face's foot, l the way from it
+    ! to the vertex, at least h/2; the ways are the vertical and the way to the vertex
+    over = reshape( [ [ 20.0_R8, 0.0_R8, -20.0_R8, 0.0_R8 ], contact_port(0.0_R8, 6.5_R8) ], [2,6] )
+    x  = 2.0_R8
+    y  = 1.0_R8
+    ft = atan2( x, 4.5_R8 - y )/2.0_R8
+    do k = 1, 32
+      l  = hypot( x, 4.5_R8 )
+      m  = max( 0.5_R8, (l - 4.0_R8)/2.0_R8 )/l
+      y  = 4.5_R8*m
+      x  = x*(1.0_R8 - m)
+      ft = min( ft, atan2( x, 4.5_R8 - y )/2.0_R8 )
+    enddo
+    call contact_far ( 'a vertex 4 cells burnt of the 4.5 to a face that does not burn, a node 2 cells aside: the place h/2 ' // &
+                  'off the face goes under the vertex in 32 moves: a contact', over, [1, 3, 7], [F, T], &
+                  reshape( [2, 1], [2,1] ), T, ft, [ 0.0_R8, spread( 4.0_R8, 1, 4 ) ] )
+    call contact_far ( 'the same, all the 4.5 burnt, the node on the face under the vertex: no way to that foot at the node, ' // &
+                  'a contact after one move', over, [1, 3, 7], [F, T], reshape( [0, 0], [2,1] ), T, 0.0_R8, &
+                  [ 0.0_R8, spread( 4.5_R8, 1, 4 ) ] )
+    over(2,1:2) = 1.0e-9_R8
+    call contact_far ( 'the same, the face 1e-9 cells above the node, a rounding: a contact', over, [1, 3, 7], [F, T], &
+                  reshape( [0, 0], [2,1] ), T, 0.0_R8, [ 0.0_R8, spread( 4.5_R8, 1, 4 ) ] )
+    c = cos( atan2( 1.0_R8, 3.0_R8 ) + 80.0_R8*DEG )
+    s = sin( atan2( 1.0_R8, 3.0_R8 ) + 80.0_R8*DEG )
+    pair = reshape( [ 30.0_R8, 10.0_R8, -30.0_R8, -10.0_R8, -12.0_R8 - 40.0_R8*c, 6.0_R8 - 40.0_R8*s, &
+                      -12.0_R8 + 40.0_R8*c, 6.0_R8 + 40.0_R8*s ], [2,4] )
+    do k = 1, 8
+      on(:,k) = [ 3*(k-4), k-4 ]
+    enddo
+    call contact_far ( 'a face at 80 degrees over one that does not burn, 8 nodes on it but for roundings: no angle from a ' // &
+                  'rounding, half of 80 degrees after the moves: no contact', pair, [1, 3, 5], [F, F], on, F, &
+                  40.0_R8*DEG, [ 0.0_R8, 6.0_R8 ] )
+  end subroutine contact_fronts
+
+
+  !> The scenes of which points are feet (module header, THE CONTACTS): a
+  !> face only from its own propellant's side, a node where two sides meet
+  !> from either's, the ends of a closed chain's list, the moves' reach.
+  subroutine contact_sides ()
+    real(R8), parameter :: DEG = 3.141592653589793_R8/180.0_R8
+    logical,  parameter :: F = .false., T = .true.
+    real(R8), parameter :: UP(4) = [ -20.0_R8, 4.5_R8, 20.0_R8, 4.5_R8 ]
+    real(R8)    :: a(4), w(2,5), w6(2,6), w7(2,7), oct(2,9), c, s, r
+    integer(I4) :: k
+
+    ! a face through the origin at 40 degrees that does not burn, one 4.5 cells above it, 4.4 burnt; under the first the
+    ! far side of its slot, 8 burnt into its own propellant, below
+    c  = cos(40.0_R8*DEG)
+    s  = sin(40.0_R8*DEG)
+    a  = [ 5.0_R8*c, 5.0_R8*s, -20.0_R8*c, -20.0_R8*s ]
+    w6 = reshape( [ a, UP, [ -2.0_R8, -3.0_R8, 2.0_R8, -3.0_R8 ] ], [2,6] )
+    call contact_far ( 'two faces at 40 degrees, the far face of a slot behind the first, parallel to the second: it burns ' // &
+                  'away from the node, half of 40 degrees: no contact', w6, [1, 3, 5, 7], [F, F, F], &
+                  reshape( [0, 1], [2,1] ), F, 20.0_R8*DEG, [ 0.0_R8, 4.4_R8, 8.0_R8 ] )
+    r  = 2.0_R8*tan(30.0_R8*DEG)
+    w7 = reshape( [ a, UP, [ -2.0_R8, -3.0_R8 - r, 0.0_R8, -3.0_R8, 2.0_R8, -3.0_R8 - r ] ], [2,7] )
+    call contact_far ( 'the same, the far face two sides whose vertex points at the node, behind both: no contact', w7, &
+                  [1, 3, 5, 8], [F, F, F], reshape( [0, 1], [2,1] ), F, 20.0_R8*DEG, [ 0.0_R8, 4.4_R8, 8.0_R8, 8.0_R8 ] )
+    call contact_far ( 'a node 0.05 cells behind the line of a face, 1 cell beyond its end, another face across: one foot, ' // &
+                  'no contact', reshape( [ -1.0_R8, 0.05_R8, -20.0_R8, 0.05_R8, 2.0_R8, 20.0_R8, 2.0_R8, -20.0_R8 ], [2,4] ), &
+                  [1, 3, 5], [F, F], reshape( [0, 0], [2,1] ), F, -1.0_R8, [ 1.0_R8, 1.0_R8 ] )
+    ! the tip of a slot 30 degrees wide, its axis at 30 degrees to the way to the node: behind its first side, not its second
+    c = sqrt(2.0_R8)
+    w = reshape( [ -c, -c, 0.0_R8, 0.0_R8, -2.0_R8*sin(15.0_R8*DEG), -2.0_R8*cos(15.0_R8*DEG), -20.0_R8, 4.0_R8, 20.0_R8, &
+                   4.0_R8 ], [2,5] )
+    call contact_far ( 'the tip of a slot, 4 cells under a face, the node behind one of its two sides: the tip is a foot: a ' // &
+                  'contact', w, [1, 4, 6], [F, F], reshape( [0, 2], [2,1] ), T, 0.0_R8, [ 2.0_R8, 2.0_R8, 2.0_R8 ] )
+    call contact_far ( 'the same, the side it is behind burnt less toward the tip (slope -0.75): no shift behind a side', w, &
+                  [1, 4, 6], [F, F], reshape( [0, 2], [2,1] ), T, 0.0_R8, [ 2.75_R8, 2.0_R8, 2.0_R8 ], &
+                  [ -0.75_R8, 0.0_R8, 0.0_R8 ] )
+    call contact_far ( 'the same, burnt more toward the tip (slope 0.75)', w, [1, 4, 6], [F, F], reshape( [0, 2], [2,1] ), T, &
+                  0.0_R8, [ 1.25_R8, 2.0_R8, 2.0_R8 ], [ 0.75_R8, 0.0_R8, 0.0_R8 ] )
+    ! a slot's tip straight down 4.5 cells above a face, 3.7 cells aside of the node: the places halfway are 1.85 and
+    ! 0.925 cells aside, the third, 0.4625, 3.25 cells from the node
+    c = 20.0_R8*sin(15.0_R8*DEG)
+    s = 20.0_R8*cos(15.0_R8*DEG)
+    w = reshape( [ 20.0_R8, 0.0_R8, -20.0_R8, 0.0_R8, 0.3_R8 - c, 4.5_R8 + s, 0.3_R8, 4.5_R8, 0.3_R8 + c, 4.5_R8 + s ], [2,5] )
+    call contact_far ( 'the tip of a slot over a face, the same burnt on both, 3.7 cells aside of the node: halfway twice, ' // &
+                  'the third place beyond 3 h of the node: no contact', w, [1, 3, 6], [F, F], reshape( [4, 2], [2,1] ), F, &
+                  atan(0.925_R8/2.25_R8)/2.0_R8, [ 2.25_R8, 2.25_R8, 2.25_R8 ] )
+    ! an island of 8 sides, 16 cells across, the node 1 cell from the middle of its lowest side: its two ends are not feet
+    r = 8.0_R8/cos(22.5_R8*DEG)
+    do k = 0, 8
+      oct(:,k+1) = [ r*cos((-67.5_R8 - 45.0_R8*real(k, R8))*DEG), r*sin((-67.5_R8 - 45.0_R8*real(k, R8))*DEG) ]
+    enddo
+    oct(:,9) = oct(:,1)
+    call contact_far ( 'an island of 8 sides, the node 1 cell off its first: the second foot is across, not the end of the ' // &
+                  'last side', oct(:,1:8), [1, 9], [T], reshape( [0, -7], [2,1] ), T, 0.0_R8, spread( 1.0_R8, 1, 8 ) )
+    call contact_far ( 'the same, the node 1 cell off its last side: not the start of the first', oct(:,2:9), [1, 9], [T], &
+                  reshape( [0, -7], [2,1] ), T, 0.0_R8, spread( 1.0_R8, 1, 8 ) )
+  end subroutine contact_sides
+
+
+  !> The square of the port about (cx, cy) of contact_fronts, 2 cells from
+  !> centre to vertex, the gas inside.
+  pure function contact_port ( cx, cy ) result ( p )
+    real(R8), intent(in) :: cx, cy
+    real(R8) :: p(8)
+    p = [ cx + 2.0_R8, cy, cx, cy + 2.0_R8, cx - 2.0_R8, cy, cx, cy - 2.0_R8 ]
+  end function contact_port
+
+
+  !> A scene of contact_fronts: a touch, the walls now 100 cells off.
+  subroutine contact_far ( name, xr, first, closed, nodes, want, wft, disp, slope )
+    character(len=*), intent(in) :: name
+    real(R8),         intent(in) :: xr(:,:), wft, disp(:)
+    integer(I4),      intent(in) :: first(:), nodes(:,:)
+    logical,          intent(in) :: closed(:), want
+    real(R8), optional, intent(in) :: slope(:)
+    real(R8) :: xn(2,size(xr,2))
+    xn(1,:) = xr(1,:)
+    xn(2,:) = xr(2,:) + 100.0_R8
+    call contact_case ( name, xr, xn, first, closed, nodes, -1, want, -1.0_R8, wft, disp, slope )
+  end subroutine contact_far
+
+
+  !> A whole tooth of half-angle a for the scenes of the contacts, in cells:
+  !> apex at (0, 0), flanks 20 cells long in sides of 1 cell, the left one
+  !> first.
+  subroutine contact_tooth ( a, p )
+    real(R8), intent(in)  :: a
+    real(R8), intent(out) :: p(2,41)
+    integer(I4) :: k
+    do k = 0, 20
+      p(1,k+1) = -real(20-k, R8)*sin(a)
+      p(2,k+1) = -real(20-k, R8)*cos(a)
+    enddo
+    do k = 1, 20
+      p(1,21+k) = real(k, R8)*sin(a)
+      p(2,21+k) = -real(k, R8)*cos(a)
+    enddo
+  end subroutine contact_tooth
+
+
+  !> The refusals of the contacts, each by an input that only it rejects:
+  !> the outputs 0, the status's code and its whole message.
+  subroutine refusals_contacts ()
+    character(len=*), parameter :: SIZES = 'contacts: 1 changes and 2 offsets for 1 groups, nodes of 2 indices, ' // &
+                                           'or outputs not one per group'
+    real(R8)    :: x(2,4), xr(2,4), x3(3,4), xb(2,4)
+    integer(I4) :: nt, ng, nf
+    type(morph_ls_groups_t) :: g, g0, gb
+    type(morph_status_t)    :: st
+    logical     :: ok, kp(2)
+    real(R8)    :: op(2), ft(2)
+    real(R8), parameter :: D2(2) = [ H, H ], S2(2) = [ 0.0_R8, 0.0_R8 ]
+
+    x  = reshape( [ -0.125_R8, -0.5_R8, 0.5_R8, -0.5_R8, 0.5_R8, -0.4375_R8, -0.125_R8, -0.4375_R8 ], [2,4] )
+    xr = x
+    g%n = 1
+    allocate( g%ch(1), g%off(2), g%node(2,1) )
+    g%ch   = [ -1 ]
+    g%off  = [ 0, 1 ]
+    g%node = reshape( [ 30, 3 ], [2,1] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], 0, '', ok )
+    call check ( ok, 'contacts: the input the refusals start from is not refused' )
+
+    call contact_refused ( g0, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: the groups are not allocated', ok )
+    call check ( ok, 'contacts refused: groups not allocated' )
+    gb = g
+    gb%ch = [ -1, 1 ]
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: 2 changes and 2 offsets for 1 groups, nodes of 2 indices, or outputs not one per group', ok )
+    gb = g
+    gb%off = [ 0, 1, 1 ]
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: 1 changes and 3 offsets for 1 groups, nodes of 2 indices, or outputs not one per group', &
+                           okv=ok )
+    gb = g
+    deallocate( gb%node )
+    allocate( gb%node(3,1) )
+    gb%node = 1
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: 1 changes and 2 offsets for 1 groups, nodes of 3 indices, or outputs not one per group', &
+                           okv=ok )
+    call check ( ok, 'contacts refused: changes, offsets or nodes not of the groups'' shape (each alone)' )
+    nt = -1
+    ng = -1
+    nf = -1
+    call Morph_LS_Checks_Contacts ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], D2, S2, nt, ng, nf, st, keep=kp )
+    ok = st%code == MORPH_ERR_SHAPE .and. trim(st%message) == SIZES .and. nt == 0 .and. ng == 0 .and. nf == 0
+    call Morph_LS_Checks_Contacts ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], D2, S2, nt, ng, nf, st, opening=op )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. trim(st%message) == SIZES
+    call Morph_LS_Checks_Contacts ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], D2, S2, nt, ng, nf, st, feet=ft )
+    ok = ok .and. st%code == MORPH_ERR_SHAPE .and. trim(st%message) == SIZES
+    call check ( ok, 'contacts refused: keep, opening or feet not one per group (each alone)' )
+    x3 = 0.0_R8
+    call contact_refused ( g, X0, H, x3(:,:), xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: places 3 x 4 now and 2 x 4 at the start, 3 chain starts for 2 chains', ok )
+    call contact_refused ( g, X0, H, x, x3(:,:), [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: places 2 x 4 now and 3 x 4 at the start, 3 chain starts for 2 chains', okv=ok )
+    call contact_refused ( g, X0, H, x, xr(:,1:3), [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: places 2 x 4 now and 2 x 3 at the start, 3 chain starts for 2 chains', okv=ok )
+    call contact_refused ( g, X0, H, x, xr, [1, 3], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: places 2 x 4 now and 2 x 4 at the start, 2 chain starts for 2 chains', okv=ok )
+    call check ( ok, 'contacts refused: places now or at the start not (2, nn), chain starts not nch + 1 (each alone)' )
+    gb = g
+    gb%off = [ 1, 1 ]
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a group of no node, or offsets that do not cover the nodes', ok )
+    gb = g
+    deallocate( gb%node )
+    allocate( gb%node(2,0) )
+    gb%off = [ 0, 0 ]
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a group of no node, or offsets that do not cover the nodes', okv=ok )
+    gb = g
+    deallocate( gb%node )
+    allocate( gb%node(2,2) )
+    gb%node = 3
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a group of no node, or offsets that do not cover the nodes', okv=ok )
+    call check ( ok, 'contacts refused: offsets that do not start at 0, a group of no node, offsets that end before ' // &
+                 'the nodes (each alone)' )
+    gb = g
+    gb%ch = [ 0 ]
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a group whose change is 0', ok )
+    call check ( ok, 'contacts refused: a group whose change is 0' )
+    gb%node = reshape( [ 30, 15 ], [2,1] )
+    call contact_refused ( gb, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a group whose change is 0', ok )
+    call check ( ok, 'contacts refused: a group whose change is 0, 9 cells from the walls (no contact, a count of 1 ' // &
+                 'without the refusal)' )
+    call contact_refused ( g, X0, H, x(:,1:0), xr(:,1:0), [1], [ logical :: ], MORPH_ERR_INPUT, 'contacts: no chain', ok )
+    call check ( ok, 'contacts refused: no chain' )
+    call contact_refused ( g, X0, H, x, xr, [2, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: the chains start at 2 and end before 5, not 1 and 5', ok )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 4], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: the chains start at 1 and end before 4, not 1 and 5', okv=ok )
+    call check ( ok, 'contacts refused: chains that do not start at node 1 or end before nn + 1' )
+    call contact_refused ( g, X0, H, x, xr, [2, 5], [.false.], MORPH_ERR_INPUT, &
+                           'contacts: the chains start at 2 and end before 5, not 1 and 5', ok )
+    call contact_refused ( g, X0, H, x, xr, [1, 4], [.false.], MORPH_ERR_INPUT, &
+                           'contacts: the chains start at 1 and end before 4, not 1 and 5', okv=ok )
+    call check ( ok, 'contacts refused: one chain of the nodes 2 to nn, or 1 to nn - 1 (no later check refuses them)' )
+    call contact_refused ( g, X0, H, x, xr, [1, 2, 5], [.false., .false.], MORPH_ERR_INPUT, 'contacts: chain 1 has 1 nodes', &
+                           ok )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.true., .false.], MORPH_ERR_INPUT, 'contacts: chain 1 has 2 nodes', &
+                           okv=ok )
+    call check ( ok, 'contacts refused: an open chain of 1 node, a closed one of 2' )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .true.], MORPH_ERR_INPUT, 'contacts: chain 2 has 2 nodes', &
+                           ok )
+    call check ( ok, 'contacts refused: the last chain closed, of 2 nodes' )
+    xb = x
+    xb(2,3) = PINF
+    call contact_refused ( g, X0, H, xb, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a place that is not finite', ok )
+    call contact_refused ( g, X0, H, x, xb, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a place that is not finite', okv=ok )
+    call contact_refused ( g, [ X0(1), QNAN ], H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a place that is not finite', okv=ok )
+    call check ( ok, 'contacts refused: a place now, at the start or the first node of the grid not finite (each alone)' )
+    call contact_refused ( g, X0, 0.0_R8, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: h is not finite and positive', ok )
+    call contact_refused ( g, X0, PINF, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: h is not finite and positive', okv=ok )
+    call check ( ok, 'contacts refused: h of 0 or not finite' )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: 1 displacements and 2 slopes for 2 sides', ok, disp=[ H ] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_SHAPE, &
+                           'contacts: 2 displacements and 3 slopes for 2 sides', okv=ok, slope=[ 0.0_R8, 0.0_R8, 0.0_R8 ] )
+    call check ( ok, 'contacts refused: displacements or slopes not one per side (each alone)' )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a displacement negative or not finite, or a slope not finite', &
+                           ok, disp=[ H, -H ] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a displacement negative or not finite, or a slope not finite', &
+                           okv=ok, disp=[ H, QNAN ] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a displacement negative or not finite, or a slope not finite', &
+                           okv=ok, disp=[ H, PINF ] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a displacement negative or not finite, or a slope not finite', &
+                           okv=ok, slope=[ 0.0_R8, QNAN ] )
+    call contact_refused ( g, X0, H, x, xr, [1, 3, 5], [.false., .false.], MORPH_ERR_INPUT, &
+                           'contacts: a displacement negative or not finite, or a slope not finite', &
+                           okv=ok, slope=[ 0.0_R8, PINF ] )
+    call check ( ok, 'contacts refused: a displacement below 0 or not finite, a slope not finite (each alone)' )
+  end subroutine refusals_contacts
+
+
+  !> A call of the contacts and its verdict (refusals_contacts): code 0 is
+  !> not refused; else refused with that code, text its whole message, the
+  !> outputs 0. disp and slope, one cell and 0 per side of the chains where
+  !> not given. ok is set, or, with okv, and-ed into it.
+  subroutine contact_refused ( gr, x0_, h_, xn, xs, first, closed, code, text, ok, okv, disp, slope )
+    type(morph_ls_groups_t), intent(in) :: gr
+    real(R8),                intent(in) :: x0_(2), h_, xn(:,:), xs(:,:)
+    integer(I4),             intent(in) :: first(:), code
+    logical,                 intent(in) :: closed(:)
+    character(len=*),        intent(in) :: text
+    logical, optional,       intent(out)   :: ok
+    logical, optional,       intent(inout) :: okv
+    real(R8), optional,      intent(in)    :: disp(:), slope(:)
+    type(morph_status_t) :: st
+    real(R8), allocatable :: d(:), s(:)
+    integer(I4) :: nt, ng, nf
+    logical     :: r
+    d = spread( H, 1, max( size(xn,2) - size(closed) + count(closed), 0 ) )
+    if ( present(disp) ) d = disp
+    s = spread( 0.0_R8, 1, max( size(xn,2) - size(closed) + count(closed), 0 ) )
+    if ( present(slope) ) s = slope
+    nt = -1
+    ng = -1
+    nf = -1
+    call Morph_LS_Checks_Contacts ( gr, x0_, h_, xn, xs, first, closed, d, s, nt, ng, nf, st )
+    if ( code == 0 ) then
+      r = st%ok() .and. nt + ng + nf == 1
+    else
+      r = st%code == code .and. trim(st%message) == text .and. nt == 0 .and. ng == 0 .and. nf == 0
+    endif
+    if ( present(ok) ) ok = r
+    if ( present(okv) ) okv = okv .and. r
+    if ( .not. r ) write(*,'(A,I0,1X,A)') '        got ', st%code, trim(st%message)
+  end subroutine contact_refused
 
 end program test_morph_ls_checks

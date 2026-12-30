@@ -95,6 +95,74 @@ all the ranks and joins them into groups by itself.
   <figcaption>A sub-step of stroke h on the unit test's grid: ψ of two round ports 1.1h apart at its start, and of a ring port round an island of propellant 0.95h in radius. The zero level at the start (dashed), the fluid at the end (filled) and the nodes that turn from solid to fluid (amber): the two ports join and the island burns out, and Morph_LS_Checks_Fluid gives ntouch = 1, ngone = 1 and nback = 0 (1 and 0 for the two round ports alone, 0 and 1 for the ring port alone).</figcaption>
 </figure>
 
+### The contacts
+
+At the tip of propellant thinner than a cell the grid's nodes can join or part where no two faces meet: a whole
+tooth on a grid inclined to its axis gives a touch, then an island burnt out, while its two flanks are still apart.
+The wall of the start tells a meeting of two faces from these. `Morph_LS_Checks_Contacts` takes the groups of
+`Morph_LS_Checks_Fluid` (with `groups`: each group's change and its nodes; a saddle whose centre alone changed by the
+node of its corner $a$) and keeps as a contact a group $P$ where one of these holds, with $R = 2h$ and
+$A = 2°$:
+
+- an island gone ($\Delta\chi_G > 0$) with a node of an island's wall within $R$ of a node of $P$: a closed chain
+  with the propellant inside, clockwise on the wall of the start (the fluid on its left), its signed area below 0;
+  a bore, the gas inside, is not one, nor a chain of area 0;
+- the sides whose middle lies within $R$ of a node of $P$ (nonzero at the start, two at least), their directions
+  $t$ read on the wall of the start: $(\pi - \arccos \min_{i<j} t_i \cdot t_j)/2 \le A$;
+- the feet on the wall of the start: from each node $p$ of $P$, at $q = p$ and after each of up to 32 moves of
+  $q$ to the place between its two feet given below (while that place lies within $3h$ of $p$), the half-angle
+  $(\pi - \arccos(u \cdot v / |u||v|))/2$ between the ways $u$, $v$ to the two feet is at most $A$.
+
+The feet of $q$ are read on the distance that remains to be burnt, not on the distance alone: two faces that burnt
+different thicknesses do not meet halfway. A side of length $L$ has burnt $D(s) = D_m + g\,(s - L/2)$ at $s$ from its
+first node: $D_m$ its displacement, $g$ its slope along the wall, limited as the speed's
+([The limited slopes](velocity.md#the-limited-slopes)) and cut to $\pm 0.95$: a steeper side is read at $\pm 0.95$, its
+foot and its $D$ there, while its exact least lies farther toward the end that burnt more, at that end once $|g| \ge 1$.
+Over the sides of 13395 sub-steps of 3128 burn-back runs used to check this rule, the largest $|g|$ was 0.225: none came
+near the cut. The distance that remains from its points
+to $q$, $|x(s) - q| - D(s)$, is least at $s = a + b\,g/\sqrt{1 - g^2}$, in $[0, L]$, where $a$ is the coordinate of $q$
+along the side and $b$ its distance from the side's line on the propellant's side, 0 behind it: with $g = 0$ the nearest
+point. A foot is that point where it is inside its side, at an end of an open chain, or at a node where the two sides
+that meet both have theirs, and only where $q$ is not behind the side: a face burns into its own propellant, the far
+face of a slot does not reach $q$. At a node each of the two sides gives a foot, with its own $D$.
+
+The first foot $f_1$ is the one of least remaining distance, the second $f_2$ the least of those at least
+$\max(|f_1 - q|, h/2)$ from it. With $l = |f_2 - f_1|$ and the displacements $D_1$, $D_2$ at the feet, the place is
+at $(l + D_1 - D_2)/2$ from $f_1$, where as much remains to be burnt from either foot, nearer the face that burnt less:
+the fronts meet there at the contact (before it, burning on at their rates, they would meet nearer still to the slower
+face). The place is kept $h/2$ off either foot (halfway
+where $l < h$), so that $q$ has a direction to both; a $q$ within $10^{-6}h$ of a foot, a node on a face that does not
+burn, gives no angle, and the moves go on from it.
+
+$n_\text{touch}$ and $n_\text{gone}$ of the events count the contacts' changes; the other groups are no event and
+are counted in `nfalse` ([Regression Sub-Steps](substep.md#what-the-regression-keeps)). $A$ is a constant of its own,
+not `fin_angle`. A caller reads `nfalse` as a sign of the wall, not as an error: many groups that were no contact mean
+tips of propellant thinner than a cell, which the grid does not resolve.
+
+On a set of scenes (a sample: whole teeth of 2.5° to 20°, rounded tips, fillets, ports of 12 to 96 sides, a port
+above a face, a C-shaped port, curved fins, grains; three grid offsets, three inclinations, strokes of 0.1, 0.3 and
+0.5 cells per sub-step) the count alone stopped 661 runs falsely and 452 rightly; with the rule 0 and 452, and none of
+those 452 contacts was missed. On 918 runs of closed bores of 4 and 6 teeth with no contact (three grid offsets, three
+inclinations, three strokes) the rule stopped none. Over 6103 runs (these scenes; teeth, ports and fins whose speed varies
+along the wall or between faces; ports beside a mirror plane or the casing; the bores) the first stop of every run is
+the one an independent implementation of the rule gives from the run's own walls.
+
+What the rule leaves out:
+
+- a tooth cut off at its base (its flanks slower than its bottom): no event, rightly. In the scenes measured the
+  piece cut off was at most 0.625 cells$^2$ and 2.00 cells tall, burnt within 0.292 cells of stroke;
+- a few contacts the count does see. On 4284 runs of two walls that meet (two ports, a port or a fluid corner above a
+  flat face, parallel and tapered webs, a C-shaped port, ports cut by a mirror plane or the casing; equal or unequal
+  speeds, a speed varying along a wall or jumping at the contact) the count sees 4194 contacts, and 4 of them give no
+  contact event: two ports cut by the mirror plane through their centres and half a port above a flat face, 7 and 17
+  cells apart, one burning at 0.35 of the other's speed (in the second a face that burns out stops the run first), and
+  two ports 31 cells apart, each burning at 1 on one side of the contact point and at 0.9 or 0.65 on the other. Four
+  more, ports 7 cells apart at the ratio 0.35 on a mirror plane or above a face, give it one to three sub-steps after
+  the count, at most 0.6 cells of stroke later in this sample;
+- a contact the count of the fluid never sees: two walls less than a cell apart at the start, a wall that meets its
+  own image in a symmetry plane, a grain or a fin that vanishes all at once within one sub-step. These need events
+  of their own, read from the geometry.
+
 ### The volume
 
 $\Delta V$ (`dvol`) is the change of the volume of the fluid, cell by cell, from the polygon of the zero level. The
@@ -216,7 +284,8 @@ chain block the way between the faces of a pair.
 
 ### The events
 
-`Morph_LS_Checks_Events` turns the counts of `Morph_LS_Checks_Fluid` and the ends of the open chains into events,
+`Morph_LS_Checks_Events` turns the counts of the contacts ([The contacts](#the-contacts)) and the ends of the open
+chains into events,
 appended in this order, each with the accumulated stroke:
 
 | Event | Code | Given by | When | Count | Face |
@@ -248,7 +317,7 @@ The contract that all the level-set modules share is on the [Surface Regression]
   each rank has (an allgather) and, where any rank has one, the changed nodes themselves (an allgather), and sum the
   volume and $n_\text{back}$ in block order (two ordered sums). $n_\text{touch}$, $n_\text{gone}$, $\Delta V$ and
   $n_\text{back}$ are then the same on every rank, with the same bits for any split of the blocks and any number of
-  threads. The other six routines talk to no other rank.
+  threads. The other seven routines talk to no other rank.
 - **Threads.** The one parallel loop runs over the blocks of the rank, its index its only variable: each block writes
   its own partial sums and its own list of changed nodes.
 - **Refusals.** The routines never stop and write nothing. A refused call returns its status with the outputs 0 and
@@ -280,6 +349,13 @@ The contract that all the level-set modules share is on the [Surface Regression]
 | | $n_\text{touch}$ or $n_\text{gone}$ below 0 | `MORPH_ERR_INPUT` |
 | | an end dead at the start of the sub-step and alive at its end | `MORPH_ERR_INPUT` |
 | | a stroke that is not finite | `MORPH_ERR_INPUT` |
+| `Morph_LS_Checks_Contacts` | groups not allocated, or not `n` changes and `n + 1` offsets with nodes of 2 indices; `keep`, `opening` or `feet` not one per group | `MORPH_ERR_SHAPE` |
+| | places now and at the start not both `(2, nn)`, chain starts not `nch + 1` | `MORPH_ERR_SHAPE` |
+| | offsets that do not start at 0, do not grow or do not end at the nodes; a change of 0 | `MORPH_ERR_INPUT` |
+| | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
+| | a place or the grid's first node not finite; $h$ not finite and positive | `MORPH_ERR_INPUT` |
+| | displacements or slopes not one per side | `MORPH_ERR_SHAPE` |
+| | a displacement negative or not finite; a slope not finite | `MORPH_ERR_INPUT` |
 | `Morph_LS_Checks_Fin_Pairs` | places not `(2, nn)`, chain starts not `nch + 1`, plane points and normals not both `(2, npl)`, mirror flags not one per plane | `MORPH_ERR_SHAPE` |
 | | no chain; chains that do not cover the nodes in order; an open chain of fewer than 2 nodes or a closed one of fewer than 3 | `MORPH_ERR_INPUT` |
 | | a place, a plane's point or normal that is not finite; $h$ not finite and positive | `MORPH_ERR_INPUT` |
@@ -300,6 +376,7 @@ The status codes are listed in [Status Codes and Events](../../user/reference/st
 | `Morph_LS_Checks_Inert` | one `FACE_INERT` for the sides whose two wall nodes became inert |
 | `Morph_LS_Checks_Fin_Pairs` | the fin pairs of a wall: two runs that face each other across the propellant, or a run and a symmetry plane, each with its gap and half-angle |
 | `Morph_LS_Checks_Fins` | one `FIN_CONSUMED` for the fin pairs within `fin_angle` whose stroke has reached half a cell before their begin |
+| `Morph_LS_Checks_Contacts` | the groups of the fluid that are contacts, read on the wall of the start: their touches and islands, and the others' number |
 | `Morph_LS_Checks_Events` | `FRONTS_MERGE` and `PATCH_CONSUMED` from the counts and the ends of the open chains |
 
 Verification: [Checks of a Sub-Step](../../vv/regression/checks.md).

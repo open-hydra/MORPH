@@ -29,6 +29,24 @@
 !>     0.1 h for the fronts' own error (the 48-gons' sagitta 0.01 h; the
 !>     scheme's is not derived). It stops the call: the fraction is the
 !>     part applied; the regression stays ready.
+!>   * The two ports with 8 sides, a vertex of each toward the other, the
+!>     second at a tenth of the first's displacement: 1.1 s closes the gap of
+!>     9.6 h, s = 8.73 h, between (9.6 h - sqrt(2) h)/1.1 and (9.6 h +
+!>     sqrt(2) h)/1.1 + a sub-step, less and plus 0.1 h. The arcs of the two
+!>     vertices meet 3.9 h off the middle of the gap, no two sides that face
+!>     each other near: the contact is read on what remains to be burnt. The
+!>     segments are numbered so that the k-th side of the chains is the other
+!>     port's segment k.
+!>   * A slab of propellant 8 h thick at x = 0 between the two planes, its
+!>     upper face at 6 degrees to the lower, the displacement of the upper
+!>     growing toward the thick side by tan(6 degrees) of the length in 8
+!>     calls, so that it burns to parallel; the last quarter of the lower
+!>     face at a tenth. Before that quarter the thickness left at x after c
+!>     calls is (8 - c) (1 + 0.42 x) h (the cosine of 6 degrees taken as 1):
+!>     it closes all at once at c = 8, FRONTS_MERGE between 8 - sqrt(2)/0.79
+!>     and 8 + sqrt(2)/1.1 calls + a sub-step, less and plus 0.1 call. Every
+!>     group is a contact (nfalse 0): the two faces, 3 degrees off parallel
+!>     at the start, are read along the slopes of their displacements.
 !>   * An island: the strip's wall at y = 0 and, in the fluid above it, a
 !>     16-gon of propellant of radius 3 h about the node (0, 1/2). Its last
 !>     solid node is its centre, which the front reaches at the 16-gon's
@@ -474,7 +492,7 @@ program test_morph_regression_advance
     logical,     allocatable     :: hold(:)
     integer(I4) :: nbound = 0                !> node readings of the speed held by its bounds
     real(R8)    :: vf = 0.0_R8, vs = 0.0_R8, e = 0.0_R8
-    integer(I4) :: nsub = 0, nre = 0, nfall = 0, nback = 0, nfell = 0
+    integer(I4) :: nsub = 0, nre = 0, nfall = 0, nback = 0, nfell = 0, nfalse = 0
     !> the start: its fields while they are there (has0), the field at a point
     real(R8),    allocatable     :: phi0(:,:,:), cpt(:,:,:)
     integer(I4), allocatable     :: cps(:,:,:), nmat(:,:,:)
@@ -490,6 +508,8 @@ program test_morph_regression_advance
   call flat ()
   call split ()
   call ports ()
+  call ports_two_speeds ()
+  call wedge ()
   call island ()
   call half_island ()
   call corner ()
@@ -498,6 +518,7 @@ program test_morph_regression_advance
   call fin_teeth ()
   call fin_slab ()
   call fin_point ()
+  call fin_point_turned ()
   call facade ()
   call start_stroke ()
   call start_tilt ()
@@ -524,6 +545,8 @@ program test_morph_regression_advance
       call ranks ( n, 1, 0.0_R8 )
       call ranks ( n, 0, 2.0_R8*H )
       call ranks ( n, 2, 0.0_R8 )
+      call ranks ( n, 3, 0.0_R8 )
+      call ranks ( n, 4, 0.0_R8 )
     enddo
   endif
   if ( nfail == 0 ) then
@@ -1120,6 +1143,7 @@ contains
                  'the port: each D the sum of its calls'' displacements in their order, bit for bit' )
     call check ( ra%vol_fluid == rb%vol_fluid .and. ra%vol_swept == rb%vol_swept .and. ra%e_last == rb%e_last .and. &
                  ra%nback == rb%nback .and. ra%nfall == rb%nfall .and. ra%nreinit == rb%nreinit .and. &
+                 ra%nfalse == rb%nfalse .and. &
                  eva%n == 0 .and. evb%n == 0, 'the port: the same sums, no event' )
     write(*,'(A,2ES11.3,A,ES11.3)') '   # the port: the fluid gained and the volume swept: ', ra%vol_fluid, ra%vol_swept, &
           ', E ', ra%e_last
@@ -1195,6 +1219,129 @@ contains
                  'the two ports: the stroke of the event the D of every segment, the calls before plus k/3 of the last' )
     call Morph_Regression_Free ( reg )
   end subroutine ports
+
+
+  !> One wall of two, its segments numbered so that the k-th side of the
+  !> chains is another face's: segment 1 is the first of a, then those of b,
+  !> then the rest of a. sa and sb the numbers given to a's and b's.
+  subroutine two_walls ( a, b, wall, sa, sb )
+    type(morph_wall2d_t), intent(in)  :: a, b
+    type(morph_wall2d_t), intent(out) :: wall
+    integer(I4), allocatable, intent(out) :: sa(:), sb(:)
+    integer(I4) :: na, nb, va, k
+    na = size(a%seg,2)
+    nb = size(b%seg,2)
+    va = size(a%x,2)
+    sa = [ 1, ( nb + k, k = 2, na ) ]
+    sb = [ ( 1 + k, k = 1, nb ) ]
+    allocate( wall%x(2,va+size(b%x,2)), wall%seg(2,na+nb), wall%kind(na+nb), wall%mat(na+nb) )
+    wall%x(:,:va)   = a%x
+    wall%x(:,va+1:) = b%x
+    wall%seg(:,sa)  = a%seg
+    wall%seg(:,sb)  = b%seg + va
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+  end subroutine two_walls
+
+
+  !> The ports 0.6 apart as octagons, a vertex of each toward the other, the
+  !> second at a tenth of the first's displacement: their fronts, two arcs
+  !> about those vertices, meet when 1.1 s is the gap, 0.3 = 9.6 h, 3.9 h
+  !> off the middle of it.
+  subroutine ports_two_speeds ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall, w1, w2
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    integer(I4), allocatable :: s1(:), s2(:)
+    real(R8)    :: d(16), frac, s
+    integer(I4) :: i, made
+    logical     :: ok
+
+    call port_wall ( w1, -0.3_R8, 0.2_R8, 0.15_R8, 8 )
+    call port_wall ( w2,  0.3_R8, 0.2_R8, 0.15_R8, 8 )
+    call two_walls ( w1, w2, wall, s1, s2 )
+    d(s1) = 0.7_R8*H
+    d(s2) = 0.07_R8*H
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st )
+    ok = st%ok()
+    if ( ok ) call run ( reg, d, 16, ev, made, frac, st )
+    ok = ok .and. st%ok() .and. ev%n == 1
+    s  = 0.0_R8
+    if ( ok ) then
+      s  = ev%ev(1)%stroke
+      ok = ev%ev(1)%code == MORPH_EV_FRONTS_MERGE .and. ev%ev(1)%count == 1
+    endif
+    write(*,'(A,F8.4,A,I0,A,F7.4,A,I0)') '   # the two ports, one at a tenth of the other: joined at the stroke ', s/H, &
+          ' h, in call ', made, ', fraction ', frac, ', groups no contact ', reg%nfalse
+    call check ( ok .and. s >= ((9.6_R8 - sqrt(2.0_R8))/1.1_R8 - 0.1_R8)*H .and. &
+                 s <= ((9.6_R8 + sqrt(2.0_R8))/1.1_R8 + 0.7_R8/3.0_R8 + 0.1_R8)*H, &
+                 'two ports of 8 sides, the second at a tenth of the first''s displacement: joined, one event, between ' // &
+                 '7.34 h and 10.35 h of the first''s stroke (8.73 h for the arcs of their two vertices)' )
+    call Morph_Regression_Free ( reg )
+  end subroutine ports_two_speeds
+
+
+  !> A slab of propellant 8 h thick at x = 0 between the planes x = -+1/2,
+  !> the gas above and below; its upper face, 16 segments, at 6 degrees; its
+  !> lower face flat, one segment from x = 1/2 to 1/4 and one from there to
+  !> -1/2. d the displacement that closes it in 8 calls, all at once where
+  !> x < 1/4: 1/2 h a call on the long lower segment; on the upper ones 1/2
+  !> h at x = 0 and growing toward the thick side by tan(6 degrees)/8 of the
+  !> length, which turns the face flat in the 8 calls; a tenth of 1/2 h on
+  !> the short lower segment.
+  subroutine wedge_wall ( wall, d, pp, pn )
+    type(morph_wall2d_t),  intent(out) :: wall
+    real(R8), allocatable, intent(out) :: d(:)
+    real(R8),              intent(out) :: pp(2,2), pn(2,2)
+    type(morph_wall2d_t)     :: up, lo
+    integer(I4), allocatable :: su(:), sl(:)
+    real(R8)    :: t
+    integer(I4) :: k
+    t = tan( 6.0_R8*PI/180.0_R8 )
+    call strip_wall ( up, 0.355_R8 )
+    up%x(2,:) = up%x(2,:) + t*up%x(1,:)
+    allocate( lo%x(2,3), lo%seg(2,2) )
+    lo%x   = reshape( [ 0.5_R8, 0.105_R8, 0.25_R8, 0.105_R8, -0.5_R8, 0.105_R8 ], [2,3] )
+    lo%seg = reshape( [ 1, 2, 2, 3 ], [2,2] )
+    call two_walls ( up, lo, wall, su, sl )
+    allocate( d(18) )
+    do k = 1, 16
+      d(su(k)) = 0.5_R8*H + (t/8.0_R8)*(0.5_R8*(up%x(1,k) + up%x(1,k+1)))
+    enddo
+    d(sl) = [ 0.05_R8*H, 0.5_R8*H ]
+    pp = reshape( [ -0.5_R8, 0.0_R8, 0.5_R8, 0.0_R8 ], [2,2] )
+    pn = reshape( [ 1.0_R8, 0.0_R8, -1.0_R8, 0.0_R8 ], [2,2] )
+  end subroutine wedge_wall
+
+
+  subroutine wedge ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8), allocatable :: d(:)
+    real(R8)    :: frac, pp(2,2), pn(2,2), c
+    integer(I4) :: i, made
+    logical     :: ok
+
+    call wedge_wall ( wall, d, pp, pn )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    if ( ok ) call run ( reg, d, 11, ev, made, frac, st )
+    ok = ok .and. st%ok() .and. ev%n >= 1 .and. reg%nfalse == 0
+    if ( ok ) ok = ev%ev(1)%code == MORPH_EV_FRONTS_MERGE
+    do i = 2, ev%n                                     ! its thin end burnt out: the two faces' ends on that plane
+      ok = ok .and. ev%ev(i)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(i)%face > 0
+    enddo
+    c = real(made-1, R8) + frac
+    write(*,'(A,F8.4,A,I0)') '   # the slab with a face at 6 degrees: closed after ', c, ' calls, groups no contact ', reg%nfalse
+    call check ( ok .and. c >= 8.0_R8 - sqrt(2.0_R8)/0.79_R8 - 0.1_R8 .and. c <= 8.0_R8 + sqrt(2.0_R8)/1.1_R8 + 1.0_R8/3.0_R8 &
+                 + 0.1_R8, 'a slab whose faces, at 6 degrees at the start, burn so as to meet all at once: ' // &
+                 'FRONTS_MERGE between 6.1 and 9.7 calls (8 for the exact faces), no group left out' )
+    call Morph_Regression_Free ( reg )
+  end subroutine wedge
 
 
   subroutine island ()
@@ -1420,11 +1567,12 @@ contains
     type(morph_aabb_t)           :: tree
     type(morph_ls_fill_gather_t) :: gath
     real(R8),    allocatable :: d0(:), val(:), g(:), vlo(:), vhi(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:), phib(:,:,:)
-    real(R8),    allocatable :: xp(:,:), vfree(:,:,:)
+    real(R8),    allocatable :: xp(:,:), vfree(:,:,:), dg(:)
     type(morph_status_t)     :: stf
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burn(:), inp(:)
-    integer(I4) :: n, k, s, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl
+    integer(I4) :: n, k, s, b, i0, j0, i, j, sl, nf, nt, ng, nb, nt2, ng2, nb2, ne0, e, nfl, ngr, kt, kg, kf, nfa
+    type(morph_ls_groups_t) :: grp(2)
     real(R8)    :: dmax, t, px, py, d2, qx, qy, dv, dv2, sw, eik, stroke
     logical     :: done, halt, instart
 
@@ -1437,6 +1585,7 @@ contains
     allocate( burn(size(d)), phib(0,0,0) )
     burn = .true.
     do k = 1, n
+      ngr  = 0
       psi0 = min( max(o%phiP0, o%phi), o%phiI )
       instart = par%t0 > 0.0_R8 .and. o%has0
       if ( instart ) instart = maxval( d0 + d*(real(k, R8)/real(n, R8)) ) <= par%t0
@@ -1450,7 +1599,8 @@ contains
                                       o%phi, nfl, st )
         if ( .not. st%ok() ) return
         psi1 = min( max(o%phiP0, o%phi), o%phiI )
-        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st )
+        ngr  = 1
+        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st, groups=grp(1) )
         if ( .not. st%ok() ) return
         nf   = 0
         done = .false.
@@ -1473,7 +1623,8 @@ contains
         call Morph_LS_HJ_Step ( o%grid, ex, o%phi, vls, 1.0_R8/real(n, R8), st )
         if ( .not. st%ok() ) return
         psi1 = min( max(o%phiP0, o%phi), o%phiI )
-        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st )
+        ngr  = 1
+        call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt, ng, dv, nb, st, groups=grp(1) )
         if ( .not. st%ok() ) return
         call Morph_LS_Band_Follow ( o%grid, ex, o%phi, par%M*H, par%m_off, from, nf, st )
         if ( .not. st%ok() ) return
@@ -1506,7 +1657,8 @@ contains
         if ( done ) then
           psi0 = min( max(o%phiP0, phib), o%phiI )
           psi1 = min( max(o%phiP0, o%phi), o%phiI )
-          call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt2, ng2, dv2, nb2, st )
+          ngr  = 2
+          call Morph_LS_Checks_Fluid ( o%grid, ex, psi0, psi1, par%axisym, nt2, ng2, dv2, nb2, st, groups=grp(2) )
           if ( .not. st%ok() ) return
           nt = nt + nt2
           ng = ng + ng2
@@ -1548,6 +1700,20 @@ contains
       do e = ne0 + 1, ev%n
         ev%ev(e)%face = o%sseg(ev%ev(e)%face)
       enddo
+      nt  = 0
+      ng  = 0
+      nfa = 0
+      dg  = o%D
+      call Morph_LS_Velocity_Slopes ( o%fw, o%D, dg, st, limited=.true. )
+      if ( .not. st%ok() ) return
+      do e = 1, ngr
+        call Morph_LS_Checks_Contacts ( grp(e), X0, H, o%nodes%x, o%xref, o%nodes%first, o%nodes%closed, o%D(o%sseg), &
+                                        dg(o%sseg), kt, kg, kf, st )
+        if ( .not. st%ok() ) return
+        nt  = nt + kt
+        ng  = ng + kg
+        nfa = nfa + kf
+      enddo
       call Morph_LS_Checks_Events ( nt, ng, alp, o%nodes%alive, o%endf, stroke, ev, st )
       if ( .not. st%ok() ) return
       o%vf    = o%vf + dv
@@ -1556,6 +1722,7 @@ contains
       o%nfall = o%nfall + nf
       o%nback = o%nback + nb
       o%nfell = o%nfell + nfl
+      o%nfalse = o%nfalse + nfa
       o%e     = eik
       frac    = real(k, R8)/real(n, R8)
       halt = .false.
@@ -1580,7 +1747,7 @@ contains
                    all( reg%nodes%inert .eqv. o%nodes%inert )
     if ( ok ) ok = all( reg%D == o%D ) .and. reg%vol_fluid == o%vf .and. reg%vol_swept == o%vs .and. reg%e_last == o%e
     if ( ok ) ok = reg%nsub == o%nsub .and. reg%nreinit == o%nre .and. reg%nfall == o%nfall .and. reg%nback == o%nback
-    if ( ok ) ok = reg%nfell == o%nfell .and. ( allocated(reg%phi0) .eqv. o%has0 )
+    if ( ok ) ok = reg%nfell == o%nfell .and. reg%nfalse == o%nfalse .and. ( allocated(reg%phi0) .eqv. o%has0 )
     if ( ok ) ok = reg%cnt%missing == o%cnt%missing .and. reg%cnt%capped == o%cnt%capped .and. &
                    reg%cnt%consumed == o%cnt%consumed .and. reg%cnt%merged == o%cnt%merged .and. &
                    reg%cnt%passed == o%cnt%passed .and. reg%cnt%crossed == o%cnt%crossed .and. &
@@ -1998,6 +2165,77 @@ contains
   end subroutine fin_point
 
 
+  !> The tooth of 2.5 degrees whose flanks meet at a point, 12 h tall, turned
+  !> by 42.5 degrees about the middle of its base (y = -1/8), between mirror
+  !> planes 1/4 from it: 6 sides along each part of the base, 12 along each
+  !> flank (sides 7-18, 19-30); the grid's nodes no longer lie along its axis.
+  subroutine turned_point_wall ( wall, pp, pn )
+    type(morph_wall2d_t), intent(out) :: wall
+    real(R8),             intent(out) :: pp(2,2), pn(2,2)
+    real(R8), parameter :: A = 2.5_R8*PI/180.0_R8, TH = 42.5_R8*PI/180.0_R8, YB = -0.125_R8, W = 0.25_R8
+    real(R8)    :: xb, q(2,37), c, s
+    integer(I4) :: k
+    xb = (12.0_R8*H)*tan(A)
+    do k = 0, 6
+      q(:,k+1)  = [ -W + (W - xb)*(real(k, R8)/6.0_R8), YB ]
+      q(:,k+31) = [ xb + (W - xb)*(real(k, R8)/6.0_R8), YB ]
+    enddo
+    do k = 1, 11
+      q(:,k+7)  = [ -xb*(1.0_R8 - real(k, R8)/12.0_R8), YB + real(k, R8)*H ]
+      q(:,k+19) = [ xb*(real(k, R8)/12.0_R8), YB + real(12 - k, R8)*H ]
+    enddo
+    q(:,19) = [ 0.0_R8, YB + 12.0_R8*H ]
+    c = cos(TH)
+    s = sin(TH)
+    allocate( wall%x(2,37), wall%seg(2,36), wall%kind(36), wall%mat(36) )
+    do k = 1, 37
+      wall%x(:,k) = [ c*q(1,k) - s*(q(2,k) - YB), YB + s*q(1,k) + c*(q(2,k) - YB) ]
+    enddo
+    do k = 1, 36
+      wall%seg(:,k) = [ k, k+1 ]
+    enddo
+    wall%kind = MORPH_FACE_BURNING
+    wall%mat  = 1
+    pp = reshape([ -c*W, YB - s*W, c*W, YB + s*W ], [2,2])
+    pn = reshape([ c, s, -c, -s ], [2,2])
+  end subroutine turned_point_wall
+
+
+  !> The turned tooth (turned_point_wall): thinner than a cell for 11.4 cells
+  !> from its apex, where the grid's nodes join and part with no two faces
+  !> meeting. In four calls of 0.7 h no touch and no island gone, and some
+  !> groups counted as no contact; no FIN_CONSUMED (2.5 degrees is above the
+  !> fin angle).
+  subroutine fin_point_turned ()
+    type(morph_regression_t) :: reg
+    type(morph_wall2d_t)     :: wall
+    type(morph_event_list_t) :: ev
+    type(morph_status_t)     :: st
+    real(R8)    :: d(36), frac, pp(2,2), pn(2,2)
+    integer(I4) :: i, made, e, nbad
+    logical     :: ok
+
+    call turned_point_wall ( wall, pp, pn )
+    call Morph_Regression_Init ( reg, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], params(), mat_at, ex, st, &
+                                 plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    ok = st%ok()
+    d  = 0.7_R8*H
+    made = 0
+    if ( ok ) call run ( reg, d, 4, ev, made, frac, st )
+    nbad = 0
+    do e = 1, ev%n
+      if ( ev%ev(e)%code == MORPH_EV_FRONTS_MERGE .or. ev%ev(e)%code == MORPH_EV_FIN_CONSUMED ) nbad = nbad + 1
+      if ( ev%ev(e)%code == MORPH_EV_PATCH_CONSUMED .and. ev%ev(e)%face == 0 ) nbad = nbad + 1
+    enddo
+    call check ( ok .and. st%ok() .and. made == 4 .and. nbad == 0 .and. reg%nfalse > 0, 'a tooth of 2.5 degrees ' // &
+                 'whose flanks meet at a point, turned 42.5 degrees from the grid: in four calls of 0.7 h no touch, no ' // &
+                 'island gone and no fin; some groups no contact' )
+    write(*,'(A,I0,A,I0,A,I0,A,99(1X,I0))') '   # the turned tooth: calls ', made, ', groups no contact ', reg%nfalse, &
+          ', events ', ev%n, ', codes', ( ev%ev(e)%code, e = 1, ev%n )
+    call Morph_Regression_Free ( reg )
+  end subroutine fin_point_turned
+
+
   subroutine facade ()
     logical :: ok(5)
     call through_facade ( ok )
@@ -2016,6 +2254,7 @@ contains
     type(morph_status_t)     :: st
     real(R8)    :: d(64), dh(64), d2(32), d3(28), d4(16), pp(2,2), pn(2,2), p1(2,1), n1(2,1), nop(2,0)
     logical     :: nomir(0), hv(64)
+    real(R8), allocatable :: dw(:)
     integer(I4) :: k
     real(R8), parameter :: PAT(4) = [ 0.1_R8, 0.2_R8, 1.0_R8, 0.9_R8 ]
 
@@ -2090,6 +2329,11 @@ contains
     call half_fin_wall ( wall, pp, pn )
     call both ( 'half the fin', wall, params(), [ ( 0.7_R8*H, k = 1, 44 ) ], 5, .false., none, pp, pn, &
                 [ .true., .true. ], hv(1:45), 1 )
+    deallocate( wall%x, wall%seg, wall%kind, wall%mat )
+
+    call wedge_wall ( wall, dw, pp, pn )
+    call both ( 'the slab with a face at 6 degrees', wall, params(), dw, 11, .false., none, pp, pn, [ .true., .true. ], &
+                hv(1:20), 2 )
   end subroutine chains
 
 
@@ -2464,8 +2708,10 @@ contains
   end subroutine adv
 
 
-  !> n simulated ranks against one: the port (sc 0), the island (1) or half
-  !> the fin (2); with t0 > 0 (the port) a start of t0 and the material
+  !> n simulated ranks against one: the port (sc 0), the island (1), half
+  !> the fin (2), the turned tooth (3, its groups at the tip across the
+  !> ranks' blocks) or the slab with a face at 6 degrees, at twice its
+  !> displacement (4); with t0 > 0 (the port) a start of t0 and the material
   !> function mat_two. Block b on rank 5 b mod min(n, 3): every rank but the
   !> fourth has blocks.
   subroutine ranks ( n, sc, t0 )
@@ -2489,7 +2735,20 @@ contains
     par    = params()
     par%t0 = t0
     wm     = t0 > 0.0_R8
-    if ( sc == 2 ) then
+    if ( sc == 4 ) then
+      what = 'the slab at 6 degrees'
+      call wedge_wall ( wall, d, pp, pn )
+      d = 2.0_R8*d
+      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st1, &
+                                   plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    else if ( sc == 3 ) then
+      what = 'the turned tooth'
+      call turned_point_wall ( wall, pp, pn )
+      allocate( d(36) )
+      d = 0.7_R8*H
+      call Morph_Regression_Init ( r1, wall, NBN, NBLK, H, X0, [ (0, i = 1, NB) ], par, mat_at, ex, st1, &
+                                   plane_p=pp, plane_n=pn, plane_mirror=[ .true., .true. ] )
+    else if ( sc == 2 ) then
       what = 'half the fin'
       call half_fin_wall ( wall, pp, pn )
       allocate( d(44) )
@@ -2588,6 +2847,7 @@ contains
         ok = ok .and. all( rg%D == r1%D ) .and. rg%vol_fluid == r1%vol_fluid .and. rg%vol_swept == r1%vol_swept .and. &
              rg%e_last == r1%e_last .and. rg%nsub == r1%nsub .and. rg%nreinit == r1%nreinit .and. &
              rg%nfall == r1%nfall .and. rg%nback == r1%nback .and. rg%nfell == r1%nfell .and. &
+             rg%nfalse == r1%nfalse .and. &
              rg%cnt%missing == r1%cnt%missing .and. rg%cnt%lost == r1%cnt%lost .and. evr%n == ev1%n
         if ( ok ) then
           do e = 1, ev1%n
@@ -2623,8 +2883,10 @@ contains
     call check ( st%ok() .and. all( okr ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                  ': ranks that ask different displacements all refused, nothing moved' )
     call check ( st1%ok() .and. all( oks ) .and. sum(nbr) == count(r1%grid%active) .and. &
-                 ( ev1%n == 1 .eqv. sc > 0 ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
+                 ( ev1%n == 1 .eqv. ( sc == 1 .or. sc == 2 .or. sc == 4 ) ), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                  ': each rank''s blocks, the nodes, D, the sums, the events and the fractions have the bits of one rank' )
+    if ( sc == 3 ) call check ( st1%ok() .and. ev1%n == 0 .and. r1%nfalse > 0, achar(48+n) // ' simulated ranks, ' // &
+                                trim(what) // ': groups that were no contact (nfalse above 0), the same on every rank' )
     if ( wm ) then
       call check ( r1%nfell > 0 .and. .not. allocated(r1%phi0), achar(48+n) // ' simulated ranks, ' // trim(what) // &
                    ': the fallbacks of the start''s field (a material no segment has, at x > 0) above 0, the start passed' )

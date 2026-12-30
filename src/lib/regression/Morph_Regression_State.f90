@@ -13,7 +13,7 @@
 !>    blocks that are active; phi, phi_P0 and phi_I on them, block by
 !>    block; of the wall nodes their places, the anchors, the inert ones,
 !>    u, r0, the ends alive, d0, kp and the bends; D; the sums vol_fluid,
-!>    vol_swept, nsub, nreinit, nfall, nback, nfell, e_last and cnt; the
+!>    vol_swept, nsub, nreinit, nfall, nback, nfell, nfalse, e_last and cnt; the
 !>    parameters as they are now (the caller may change them between
 !>    calls); and whether the start's stroke is over (its fields freed).
 !> It holds no owner of a block: the state is the same on every rank, and
@@ -45,8 +45,8 @@
 !> the start's stroke still on; axisym and reinit_iters as given to the
 !> start, then as they are now. Then: the wall's segments, kinds and
 !> materials; the casing's seg, prev, next and brk; the mirror flags; the
-!> held vertices; the active blocks; nsub, nreinit, nfall, nback, nfell and
-!> the 11 counts of cnt; of the nodes alive, anchor, inert, bend_on and
+!> held vertices; the active blocks; nsub, nreinit, nfall, nback, nfell,
+!> the 11 counts of cnt and nfalse; of the nodes alive, anchor, inert, bend_on and
 !> bend_cvx. The reals: h, x0; M, t0, m_off, anchor_angle, ds_sub,
 !> reinit_band, reinit_thr, reinit_beta and fin_angle as given to the
 !> start, then as they are now; the wall's vertices; the casing's x, slen, tu and pn; the
@@ -88,11 +88,11 @@ module Morph_Regression_State
   implicit none
   private
 
-  integer(I4), parameter, public :: MORPH_REG_STATE_VERSION = 2
+  integer(I4), parameter, public :: MORPH_REG_STATE_VERSION = 3
   integer(I4), parameter :: MARK  = 77*2**24 + 82*2**16 + 83*2**8 + 84   ! the first integer of a state: the bytes of MRST
   integer(I4), parameter :: NHEAD = 21             ! the integers of the header
   integer(I4), parameter :: KCHK  = 5              ! where the check value is
-  integer(I4), parameter :: NSUM  = 16             ! nsub, nreinit, nfall, nback, nfell and the 11 counts
+  integer(I4), parameter :: NSUM  = 17             ! nsub, nreinit, nfall, nback, nfell, the 11 counts and nfalse
   integer(I4), parameter :: NPAR  = 9              ! the real parameters
   integer(I8), parameter :: FMUL  = 65599_I8, FMOD = 2147483647_I8      ! the check value's multiplier and modulus
 
@@ -209,7 +209,7 @@ contains
     call puti ( l2i(reg%grid%active) )
     call puti ( [ reg%nsub, reg%nreinit, reg%nfall, reg%nback, reg%nfell, reg%cnt%missing, reg%cnt%capped, &
                   reg%cnt%consumed, reg%cnt%merged, reg%cnt%passed, reg%cnt%crossed, reg%cnt%uncrossed, reg%cnt%lost, &
-                  reg%cnt%tips, reg%cnt%walked, reg%cnt%stopped ] )
+                  reg%cnt%tips, reg%cnt%walked, reg%cnt%stopped, reg%nfalse ] )
     call puti ( l2i(reshape( reg%nodes%alive, [ size(reg%nodes%alive) ] )) )
     call puti ( l2i(reg%nodes%anchor) )
     call puti ( l2i(reg%nodes%inert) )
@@ -446,6 +446,7 @@ contains
     reg%cnt%tips      = fsum(14)
     reg%cnt%walked    = fsum(15)
     reg%cnt%stopped   = fsum(16)
+    reg%nfalse        = fsum(17)
     reg%nodes%alive    = reshape( getl(2*nch), [ 2, nch ] )
     reg%nodes%anchor   = getl(nn)
     reg%nodes%inert    = getl(nn)

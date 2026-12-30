@@ -165,7 +165,7 @@ program test_morph_regression_state
   !> the arrays of a state, as the module's header gives them: the mark (the
   !> bytes of MRST), the integers of the header, those of the sums, the real
   !> parameters, and the check value's place, multiplier and modulus
-  integer(I4), parameter :: MARK = 1297240916, NHEAD = 21, NSUM = 16, NPAR = 9, KCHK = 5
+  integer(I4), parameter :: MARK = 1297240916, NHEAD = 21, NSUM = 17, NPAR = 9, KCHK = 5
   integer(I8), parameter :: FMUL = 65599_I8, FMOD = 2147483647_I8
 
   !> What a call leaves: the state, and what the call returned.
@@ -627,10 +627,10 @@ contains
          size(p%reals) == 3 + 2*NPAR + 2*nv + 4*cnv + 3*cns + 4*npl + ns + 3 + 18*nn + 3*n2*nact
     if ( .not. ok ) return
     associate ( a => p%ints, r => p%reals )
-      ok = all( a(1:NHEAD) == [ MARK, 2, size(a), size(r), own_check ( a, r ), NBN, NBLK(1), NBLK(2), nv, ns, nn, nch, &
+      ok = all( a(1:NHEAD) == [ MARK, 3, size(a), size(r), own_check ( a, r ), NBN, NBLK(1), NBLK(2), nv, ns, nn, nch, &
                                 npl, cnv, cns, nact, b2i(allocated(reg%phi0)), b2i(s%par%axisym), s%par%reinit_iters, &
                                 b2i(reg%par%axisym), reg%par%reinit_iters ] )
-      ok = ok .and. MORPH_REG_STATE_VERSION == 2
+      ok = ok .and. MORPH_REG_STATE_VERSION == 3
       ki = NHEAD
       ok = ok .and. all( a(ki+1:ki+2*ns) == reshape( s%wall%seg, [ 2*ns ] ) )
       ki = ki + 2*ns
@@ -660,7 +660,7 @@ contains
       ki = ki + NB
       ok = ok .and. all( a(ki+1:ki+NSUM) == [ reg%nsub, reg%nreinit, reg%nfall, reg%nback, reg%nfell, reg%cnt%missing, &
                  reg%cnt%capped, reg%cnt%consumed, reg%cnt%merged, reg%cnt%passed, reg%cnt%crossed, reg%cnt%uncrossed, &
-                 reg%cnt%lost, reg%cnt%tips, reg%cnt%walked, reg%cnt%stopped ] )
+                 reg%cnt%lost, reg%cnt%tips, reg%cnt%walked, reg%cnt%stopped, reg%nfalse ] )
       ki = ki + NSUM
       ok = ok .and. all( a(ki+1:ki+2*nch) == b2i(reshape( reg%nodes%alive, [ 2*nch ] )) )
       ki = ki + 2*nch
@@ -932,6 +932,7 @@ contains
       reg%cnt%tips      = 114
       reg%cnt%walked    = 115
       reg%cnt%stopped   = 116
+      reg%nfalse        = 117
       reg%vol_fluid     = 0.25_R8
       reg%vol_swept     = 0.375_R8
       reg%e_last        = 0.5_R8
@@ -1097,10 +1098,18 @@ contains
 
     ok = .true.
     a  = a0
-    a(2) = 3
+    a(2) = 4
     a(KCHK) = own_check ( a, r0 )
-    call bad ( a, r0, 'a state of version 3', ok )
+    call bad ( a, r0, 'a state of version 4', ok )
     call check ( ok, 'refused: another version' )
+
+    ok = .true.
+    a  = a0
+    a(2) = 2
+    a(KCHK) = own_check ( a, r0 )
+    call bad ( a, r0, 'a state of version 2', ok )
+    call check ( ok, 'refused: a state of version 2, written before nfalse was one of the sums (its message names ' // &
+                 'the version)' )
 
     ok = .true.
     a  = a0
@@ -1171,18 +1180,18 @@ contains
 
     ! a state written by hand, its check value computed apart from the formula of the module's header (in Python:
     ! the low and the high 16 bits of each integer but the fifth, then each real's 64 bits 16 at a time from the
-    ! lowest; f = mod(65599 f + bits, 2**31 - 1) from f = 0): 1280417260
-    ai = [ 1297240916, MORPH_REG_STATE_VERSION, 37, 24, 0, ( 0, j = 1, 11 ), 1, 0, 7, 1, -3, &
-           ( 1000003*j - 7000000, j = 1, 16 ) ]
+    ! lowest; f = mod(65599 f + bits, 2**31 - 1) from f = 0): 609018895
+    ai = [ 1297240916, MORPH_REG_STATE_VERSION, 38, 24, 0, ( 0, j = 1, 11 ), 1, 0, 7, 1, -3, &
+           ( 1000003*j - 7000000, j = 1, 17 ) ]
     ri = [ ( 0.375_R8*real(j - 11, R8), j = 1, 24 ) ]
-    ok = own_check ( ai, ri ) == 1280417260
-    ai(KCHK) = 1280417260
+    ok = own_check ( ai, ri ) == 609018895
+    ai(KCHK) = 609018895
     call start ( sc(1), reg, ex, OWN1, st )
     ok = ok .and. st%ok()
     call Morph_Regression_Unpack ( reg, ai, ri, OWN1, mat_two, ex, st )
     ok = ok .and. .not. st%ok() .and. index(st%message, 'regression unpack') == 0 .and. .not. reg%ready
     call Morph_Regression_Free ( reg )
-    ai(KCHK) = 1280417261
+    ai(KCHK) = 609018896
     call bad ( ai, ri, 'check value', ok )
     call check ( ok, 'the check value of a state written here is the one computed apart from the formula: with it ' // &
                  'the state reaches the start, which refuses it; with another it is refused for its check value' )

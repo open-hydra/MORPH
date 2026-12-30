@@ -24,7 +24,7 @@ dyadic lengths, so their sums and the quarter are exact. An exchange of one rank
 kind (allgather, swap, ordered sum) tests the returns after the collective calls; the simulated ranks are OpenMP
 threads ([Ranks and Threads](../../development/parallel.md)).
 
-What the test checks, 157 checks in all:
+What the test checks, 233 checks in all:
 
 | Group | Checks |
 |---|---|
@@ -38,7 +38,8 @@ What the test checks, 157 checks in all:
 | the spans | a quarter exactly gives no event and the double below it one; held at either end, across a closed chain's start, after chains of both kinds, both spans of a closed chain, the last of an open chain, a span of one side, each against its own reference; none from a held node that is not an anchor, nor in a closed chain without anchors, every node held |
 | the faces that become inert | on the wall nodes' flags at the start and at the end of a sub-step: a node alone, two inert neighbours (`FACE_INERT` with its count, face and stroke), a side already inert, the side across a closed chain's start, a side of the second chain (the sides counted across the chains), a node no longer inert, nothing new |
 | the fin pairs and the fins | the pairs of runs of nearly straight sides that face each other across the propellant: a whole fin with parallel flanks, one tapered within the margin of `fin_angle` and one past it, one flank upright and the other leaning, half a fin against a mirror plane (none against an inert one), runs too short or that do not overlap, a slab and its two pairs, a slot and a port of many short sides (none), a port between the flanks (none); `FIN_CONSUMED` an ulp below and at half a cell from vanishing, by the gap, by the mean of the largest displacement along each run, by the half-angle against `fin_angle`, with its count, face and stroke |
-| the refusals | each refusal of the seven routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
+| the contacts | the groups of the fluid, each its change and nodes, a saddle alone at its corner, the same set on 2 to 4 simulated ranks; a group kept by an island's wall, by two sides that face each other within 2 degrees, or by the half-angle of its feet on the wall of the start, each alone; the feet read on the distance that remains to be burnt, from each side's displacement and limited slope, the place moved to where as much remains to be burnt from either foot, half a cell off each; the slopes cut to $\pm 0.95$ (in the runs that check the rule against an independent port, 0 sides above the cut, and of 20146 groups judged 0 with a foot on such a side); a group judged false, no event, counted in `nfalse`; the scenes of the rule, the 12-sided port over a face, two faces that burnt different thicknesses |
+| the refusals | each refusal of the eight routines; an exchange that fails at each of its calls in turn; on two simulated ranks a refusal on one rank, taken by both |
 | the ranks | 2 to 4 simulated ranks (block $b$ on rank $5b \bmod n$), with three blocks inactive, a join, an island burnt out and a saddle in a block's north-east cell at once, then a straight front in the meridian plane, then changed nodes in one block alone, the other ranks having none: the touches, the islands gone, $\Delta V$ and $n_\text{back}$ with the bits of one rank |
 
 <figure>
@@ -52,12 +53,12 @@ before and after, which check what the numbers mean. Neither is part of the ctes
 
 ## Results
 
-Measured with gfortran 13.3.0 on x86_64, with the release flags and with the bounds checked: the 157 checks pass at
-1 and 8 threads with the same output; built without OpenMP, 152 pass, the simulated ranks skipped. The 112 checks
+Measured with gfortran 13.3.0 on x86_64, with the release flags and with the bounds checked: the 233 checks pass at
+1 and 8 threads with the same output; built without OpenMP, 225 pass, the simulated ranks skipped. The 112 checks
 before the faces that become inert were measured the same way with gfortran 13.3 on aarch64.
 
 In the run of the whole suite on this machine (gfortran 13.3 on x86_64, `-O3 -march=native -flto`, OpenMP; 114 of
-114 tests passed), the 157 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing
+114 tests passed), the 233 checks pass at 1 and 8 threads and the two outputs are the same bytes. The failing
 exchange counts the collective calls of `Morph_LS_Checks_Fluid`: 4 allgathers, 2 swaps and 2 ordered sums in a
 sub-step where two regions join, 3 allgathers, 2 swaps and 2 ordered sums in one where no node changes (no gather of
 changed nodes).
@@ -94,32 +95,51 @@ fourteen cases are those of the emulation alone.
 
 ## Strength of the test
 
-Each of the 157 checks fails under at least one of 578 deliberate changes of the module, 25 of them of
-`Morph_LS_Checks_Inert` and 270 of `Morph_LS_Checks_Fin_Pairs` and `Morph_LS_Checks_Fins`, and the test catches 573
-of them:
+Each of the 233 checks fails under at least one of 853 deliberate changes of the module, 25 of them of
+`Morph_LS_Checks_Inert`, 270 of `Morph_LS_Checks_Fin_Pairs` and `Morph_LS_Checks_Fins` and 275 of
+`Morph_LS_Checks_Contacts`, and the test catches 846 of them:
 
 | Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
 |---|---|---|---|---|---|
-| 578 | 573 | 549 | 20 | 4 | 5: 1 equivalent; 4 survive at -O2: 3 fail a check under the build that initialises the locals (`-finit-real=snan`, `-finit-integer=-987654321`, `-finit-logical=true`), 1 stops with the bounds checked |
+| 853 | 846 | 817 | 24, and 2 that fail a check or stop by the run | 3 | 7: 1 equivalent; 4 survive at -O2: 3 fail a check under the build that initialises the locals (`-finit-real=snan`, `-finit-integer=-987654321`, `-finit-logical=true`), 1 stops with the bounds checked; in the contacts 2: 1 explained below; 1 stops with the bounds checked |
 
 - **A failed check**: among them the verdict taken on one rank only, and each of the seven returns after a
   collective call dropped; in `Morph_LS_Checks_Inert`, each half of each refusal's test and each return after a
   refusal dropped; in the fins' two routines, each statement made a comment, each condition negated, each bound of a
   loop lowered, each refusal's code and message, and each of their constants.
 - **The crashes**: the return after its refusals dropped: the step goes on with what it refused; in the fins' two
-  routines, 19 changes after which a step writes or reads outside an array or one not made (with the bounds checked
-  17 stop there and 2 fail a check). Whether such a change ends in a crash or in a failed check depends on the
-  layout of the memory: on the compiler, on the code built around it and on the run.
+  routines, 17 changes after which a step writes or reads outside an array or one not made (with the bounds checked
+  16 stop there and 1 fails a check), on an Intel Xeon Gold 6230, in each of 3 runs; in two runs on another x86_64
+  machine, before `Morph_LS_Checks_Contacts` was added, 19 (17 stop there and 2 fail a check). In the fins' two
+  routines 2 more fail a check in some runs and stop in others, by the value they read, in the 3 runs on an Intel
+  Xeon Gold 6230: the count of the sides of an open chain left unset, which bounds a loop and sizes an array whose
+  allocation fails under an 8 GB cap on the address space (run by run: a failed check, a stop, a failed check; with
+  the bounds checked, run where it stopped (run 2): a failed check); and the count of the pairs found left unset
+  before the pairs are copied out (run by run: a stop, a failed check, a failed check; with the bounds checked, it
+  passes in each). In the contacts, 6 changes crash with the release flags (with the bounds checked 6 stop there and
+  0 fail a check). Whether such a change ends in a crash or in a failed check depends on the layout of the memory:
+  on the compiler, on the code built around it and on the run.
 - **The time limit**: the gather of the changed nodes skipped by a rank that has none: the ranks no longer make the
-  same calls; in the fins' two routines, 3 changes after which a loop does not end (each the time limit again when
-  run alone).
+  same calls; in the fins' two routines, 2 changes after which a loop does not end (each the time limit again when
+  run alone), on an Intel Xeon Gold 6230, in each of 3 runs; in two runs on another x86_64 machine, before
+  `Morph_LS_Checks_Contacts` was added, 3.
 - **Not caught**: the early return of a cell with no fluid corner. It passes the whole suite and the guards and is
   equivalent: without it, such a cell takes the saddle's branch, whose two triangles then have zero area, so its
   volume is 0 either way. In the fins' two routines, 4 changes survive with the release flags: 3 dropped assignments
-  that leave a local scalar unset, which fail a check under the build that initialises the locals (`-finit-real=snan`,
-  `-finit-integer=-987654321`, `-finit-logical=true`), and 1 that stops with the bounds checked. With the bounds
-  checked and no such initialisation the outcome of those 3 follows the run: of two runs, one failed a check in both,
-  one in one, one in neither. The 4 are counted apart, not among the 573 caught with the release flags.
+  that leave a local scalar unset, which fail a check under the build that initialises the locals
+  (`-finit-real=snan`, `-finit-integer=-987654321`, `-finit-logical=true`), and 1 that stops with the bounds
+  checked. With the bounds checked and no such initialisation the outcome of those 3 follows the run: in two runs on
+  another x86_64 machine, before `Morph_LS_Checks_Contacts` was added, one failed a check in both, one in one, one
+  in neither; on an Intel Xeon Gold 6230, in each of 3 runs, 1 of the 3 failed a check. The 4 are counted apart, not
+  among the 846 caught with the release flags. In the contacts, 1 change passes: the exit at an open chain's last
+  node made a comment: the side is then read from that node to itself, of length zero, and skipped, so nothing
+  changes, and a chain of one node is refused before it (the check «contacts refused: an open chain of 1 node, a
+  closed one of 2»). In the contacts, 1 stops with the bounds checked: the return after «the groups are not
+  allocated» made a comment: no conforming input reaches it, since the next refusal would read the sizes of
+  components that are not allocated (with the release flags it passes; with the bounds checked: crash; with the
+  locals initialised as well: crash). In the contacts, the drop of `a = 1` before the read of `dm(a)` leaves an
+  index never set, so its class follows the value read; on an Intel Xeon Gold 6230, in each of 3 runs: a crash; with
+  the bounds checked, a crash in each.
 
 The module has no OpenMP clause to change: its one parallel loop has its index as its only variable, private by
 OpenMP's rule, and each block writes its own partials and its own list of changed nodes. Some parts have no change
@@ -131,11 +151,12 @@ kept, and with no chain no side gives an event).
 
 ## Assessment
 
-The counts are checked against an independent labelling of the nodes, case by case and on thousands of random fields,
-and the volumes to the bit in the plane; the groups, the band and the collectives each have cases written for them,
-and every change of the module but one equivalent is caught. The labellings also show how far the method goes: on 400
-sections burnt to their end, the index of the whole grid does not change in 341 of the 3154 steps with an event,
-while the counts read place by place are both 0 in one; they miss a touch or an end in 7 steps and give a lower number
-in 7 more. The unit test shows where the method stops: a touch and an end in one group cancel. The spans' events agree
-with the emulation in every case that holds nodes, and where anchors are held the emulation had found the first event
-before the Fortran ran the case.
+The counts are checked against an independent labelling of the nodes, case by case and on thousands of random
+fields, and the volumes to the bit in the plane; the groups, the band and the collectives each have cases written
+for them, and every change of the module but 2 that change nothing is caught, 5 of them only by the build that
+initialises the locals or with the bounds checked. The labellings also show how far the method goes: on 400 sections
+burnt to their end, the index of the whole grid does not change in 341 of the 3154 steps with an event, while the
+counts read place by place are both 0 in one; they miss a touch or an end in 7 steps and give a lower number in 7
+more. The unit test shows where the method stops: a touch and an end in one group cancel. The spans' events agree
+with the emulation in every case that holds nodes, and where anchors are held the emulation had found the first
+event before the Fortran ran the case.

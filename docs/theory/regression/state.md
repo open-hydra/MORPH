@@ -85,7 +85,7 @@ A logical is an integer, 1 or 0. The integers begin with a header of 21:
 | | |
 |---|---|
 | 1 | the mark, 1297240916 (the bytes of `MRST`) |
-| 2 | the version, `MORPH_REG_STATE_VERSION` (2; a state of version 1, whose reals have no `fin_angle`, is refused as any other version) |
+| 2 | the version, `MORPH_REG_STATE_VERSION` (3; a state of version 2, whose sums have no `nfalse`, or of version 1, whose reals have no `fin_angle`, is refused as any other version) |
 | 3, 4 | the lengths of the integers and of the reals |
 | 5 | the check value |
 | 6 to 8 | `nbn`, `nblk(1)`, `nblk(2)` |
@@ -99,7 +99,8 @@ A logical is an integer, 1 or 0. The integers begin with a header of 21:
 | 20, 21 | `axisym` and `reinit_iters` as they are now |
 
 Then, in this order: the wall's segments, kinds and materials; the casing's `seg`, `prev`, `next` and `brk`; the mirror
-flags; the held vertices; the active blocks; `nsub`, `nreinit`, `nfall`, `nback`, `nfell` and the 11 counts of `cnt`;
+flags; the held vertices; the active blocks; `nsub`, `nreinit`, `nfall`, `nback`, `nfell`, the 11 counts of `cnt` and
+`nfalse`;
 of the nodes `alive`, `anchor`, `inert`, `bend_on` and `bend_cvx`.
 
 The reals, in this order: $h$ and $x_0$; `M`, `t0`, `m_off`, `anchor_angle`, `ds_sub`, `reinit_band`, `reinit_thr`,

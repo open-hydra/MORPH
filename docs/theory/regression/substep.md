@@ -76,8 +76,11 @@ $\psi = \min(\max(\phi_{P0}, \phi), \phi_I)$ is the level set of the fluid, as `
 10. **The checks and the events**: the volume the burning sides swept (`Morph_LS_Checks_Swept`, each side with the
     displacement of its wall segment in the sub-step), $D$, the spans next to held anchors
     (`Morph_LS_Checks_Spans`), the sides whose two wall nodes became inert (`Morph_LS_Checks_Inert`), the fin pairs of
-    the start within `fin_angle` (`Morph_LS_Checks_Fins`) and the events of the touches and of the ends
-    (`Morph_LS_Checks_Events`) ([The events of a sub-step](#the-events-of-a-sub-step)).
+    the start within `fin_angle` (`Morph_LS_Checks_Fins`), the groups of steps 5 and 7 that are contacts, read on
+    the wall of the start with $D$ and its limited slope along the wall (`Morph_LS_Checks_Contacts`,
+    [The contacts](checks.md#the-contacts)), and the events of their touches and islands and of the ends
+    (`Morph_LS_Checks_Events`)
+    ([The events of a sub-step](#the-events-of-a-sub-step)).
 11. **The sums** of the regression ([What the regression keeps](#what-the-regression-keeps)).
 
 The fields that only the start reads ($\phi_0$, `cp0`, `nmat`) are freed at the first sub-step that is not of the
@@ -191,6 +194,7 @@ Beside the fields and the wall nodes, each sub-step updates in `reg`:
 | `nfall` | the nodes the band's fill gave by its fallback |
 | `nfell` | the nodes the start's field gave by its fallback, in the sub-steps of the start |
 | `nback` | the nodes that went back from fluid to solid |
+| `nfalse` | the groups of the fluid that were no contact ([The contacts](checks.md#the-contacts)): no event |
 | `e_last` | the eikonal error $E$ of the last sub-step |
 | `cnt` | what fired in the wall nodes' steps (`morph_ls_nodes_count_t`) |
 

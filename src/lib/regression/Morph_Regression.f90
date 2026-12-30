@@ -97,7 +97,7 @@
 !> reinit_band, reinit_thr, reinit_iters, reinit_beta, axisym and fin_angle,
 !> and update
 !> the fields, the nodes, D and the sums vol_fluid, vol_swept, nsub, nreinit,
-!> nfall, nback, nfell, e_last and cnt, all 0 at the start.
+!> nfall, nback, nfell, nfalse, e_last and cnt, all 0 at the start.
 !>
 !> THE ORDER OF OPERATIONS is part of the contract (the parentheses), as in
 !> Morph_LS_HJ: an emulation in that order gives the same bits.
@@ -172,6 +172,7 @@ module Morph_Regression
     integer(I4) :: nsub = 0, nreinit = 0    !> the sub-steps, those that reinitialised,
     integer(I4) :: nfall = 0, nback = 0     !> the fill's fallbacks, the nodes gone back from fluid to solid,
     integer(I4) :: nfell = 0                !> the fallbacks of the start's field (a material with no segment of the front),
+    integer(I4) :: nfalse = 0               !> the groups of the fluid that were no contact (Morph_LS_Checks_Contacts),
     real(R8)    :: e_last = 0.0_R8          !> the E of the last sub-step,
     type(morph_ls_nodes_count_t) :: cnt     !> what fired in the nodes' steps
     type(morph_reg_params_t) :: par

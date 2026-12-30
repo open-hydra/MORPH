@@ -55,11 +55,16 @@
 !>     step 9: FACE_INERT) and Morph_LS_Checks_Fins (the fin pairs of the
 !>     start of half-angle at most fin_angle, each side with the D of its
 !>     wall segment: FIN_CONSUMED), the face of their events made the wall segment
-!>     of that side, and Morph_LS_Checks_Events (the touches and the ends of
-!>     steps 5 and 7), all with the stroke;
+!>     of that side; Morph_LS_Checks_Contacts on the groups of steps 5 and
+!>     7 with the nodes now, their places at the start, and the D of each
+!>     side's wall segment with its limited slope along the wall
+!>     (Morph_LS_Velocity_Slopes on the front of the start), and
+!>     Morph_LS_Checks_Events (the contacts' touches and islands, and the
+!>     ends), all with the stroke;
 !> 11. the sums of the regression: vol_fluid and vol_swept (the volumes of
 !>     steps 5, 7 and 10: their balance is read on the whole, never on one
-!>     sub-step), nsub, nreinit, nfall (the band's fallbacks), nback, e_last
+!>     sub-step), nsub, nreinit, nfall (the band's fallbacks), nback, nfalse
+!>     (the groups of steps 5 and 7 that were no contact), e_last
 !>     (the E of step 7), cnt (what fired in the nodes' steps).
 !>
 !> A SUB-STEP OF THE START. While the start's fields are there and the
@@ -142,7 +147,8 @@ module Morph_Regression_Substep
   use Morph_LS_Startup,  only: Morph_LS_Startup_Field, Morph_LS_Startup_Point
   use Morph_LS_Nodes,    only: Morph_LS_Nodes_Step
   use Morph_LS_Checks,   only: Morph_LS_Checks_Fluid, Morph_LS_Checks_Swept, Morph_LS_Checks_Spans, &
-                               Morph_LS_Checks_Events, Morph_LS_Checks_Inert, Morph_LS_Checks_Fins, MORPH_LS_FIN_FACE
+                               Morph_LS_Checks_Events, Morph_LS_Checks_Inert, Morph_LS_Checks_Fins, MORPH_LS_FIN_FACE, &
+                               Morph_LS_Checks_Contacts, morph_ls_groups_t
   use Morph_Regression,  only: morph_regression_t, morph_material_at_i, MORPH_FACE_BURNING
 
   implicit none
@@ -193,11 +199,12 @@ contains
     type(morph_ls_fill_gather_t) :: gath
     type(morph_status_t)         :: st
     type(start_field_t), target  :: sfield
+    type(morph_ls_groups_t)      :: grp(2)                             ! the groups of steps 5 and 7
     real(R8),    allocatable :: got(:), d0(:), val(:), g(:), vlo(:), vhi(:), vls(:,:,:), psi0(:,:,:), psi1(:,:,:)
-    real(R8),    allocatable :: xp(:,:), dside(:), vside(:)
+    real(R8),    allocatable :: xp(:,:), dside(:), vside(:), dslope(:)
     integer(I4), allocatable :: from(:)
     logical,     allocatable :: alp(:,:), burning(:), inp(:)
-    integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0, nfell
+    integer(I4) :: code, n, k, e, a, nfall, ntouch, ngone, nback, nbad, ne0, nfell, ngr, nfalse, kt, kg, kf
     real(R8)    :: dmax, q, dt, fk, ds, m_on, eik, dvol, swept, stroke, lo, hi
     logical     :: ok, have, done, halt, touched, start, instart
     character(len=MORPH_MSGLEN) :: msg
@@ -303,6 +310,7 @@ contains
     endif
     do k = 1, n
       touched = .false.
+      ngr  = 0
       psi0 = Morph_LS_Psi ( reg%phi, reg%phiP0, reg%phiI )              ! 1
       instart = .false.
       if ( start ) instart = maxval( d0 + disp*(real(k, R8)/real(n, R8)) ) <= reg%par%t0
@@ -358,6 +366,20 @@ contains
       do e = ne0 + 1, events%n
         events%ev(e)%face = reg%cseg(events%ev(e)%face)
       enddo
+      ntouch = 0
+      ngone  = 0
+      nfalse = 0
+      dslope = reg%D
+      call Morph_LS_Velocity_Slopes ( reg%front0, reg%D, dslope, st, limited=.true. )
+      if ( failed () ) return
+      do e = 1, ngr
+        call Morph_LS_Checks_Contacts ( grp(e), reg%grid%x0, reg%grid%h, reg%nodes%x, reg%x_ref, reg%nodes%first, &
+                                        reg%nodes%closed, reg%D(reg%cseg), dslope(reg%cseg), kt, kg, kf, st )
+        if ( failed () ) return
+        ntouch = ntouch + kt
+        ngone  = ngone + kg
+        nfalse = nfalse + kf
+      enddo
       call Morph_LS_Checks_Events ( ntouch, ngone, alp, reg%nodes%alive, reg%end_face, stroke, events, st )
       if ( failed () ) return
       reg%vol_fluid = reg%vol_fluid + dvol                              ! 11
@@ -365,6 +387,7 @@ contains
       reg%nsub      = reg%nsub + 1
       reg%nfall     = reg%nfall + nfall
       reg%nback     = reg%nback + nback
+      reg%nfalse    = reg%nfalse + nfalse
       reg%nfell     = reg%nfell + nfell
       if ( done ) reg%nreinit = reg%nreinit + 1
       reg%e_last    = eik
@@ -397,9 +420,7 @@ contains
       touched = .true.
       call Morph_LS_HJ_Step ( reg%grid, exch, reg%phi, vls, dt, st )   ! 4
       if ( failed () ) return
-      ntouch = 0                                                        ! 5
-      ngone  = 0
-      nback  = 0
+      nback  = 0                                                        ! 5
       dvol   = 0.0_R8
       psi1   = Morph_LS_Psi ( reg%phi, reg%phiP0, reg%phiI )
       call fluid ()
@@ -447,8 +468,6 @@ contains
       nfall  = 0
       done   = .false.
       eik    = reg%e_last
-      ntouch = 0
-      ngone  = 0
       nback  = 0
       dvol   = 0.0_R8
       psi1   = Morph_LS_Psi ( reg%phi, reg%phiP0, reg%phiI )
@@ -465,14 +484,13 @@ contains
       if ( touched ) reg%ready = .false.
     end function failed
 
-    !> The fluid from psi0 to psi1 (Morph_LS_Checks_Fluid), added to the
-    !> touches, the ends, the volume and the nodes back of the sub-step.
+    !> The fluid from psi0 to psi1 (Morph_LS_Checks_Fluid): its groups kept
+    !> for the contacts of step 10; the volume and the nodes back added.
     subroutine fluid ()
       integer(I4) :: nt, ng, nb
       real(R8)    :: dv
-      call Morph_LS_Checks_Fluid ( reg%grid, exch, psi0, psi1, reg%par%axisym, nt, ng, dv, nb, st )
-      ntouch = ntouch + nt
-      ngone  = ngone + ng
+      ngr = ngr + 1
+      call Morph_LS_Checks_Fluid ( reg%grid, exch, psi0, psi1, reg%par%axisym, nt, ng, dv, nb, st, groups=grp(ngr) )
       nback  = nback + nb
       dvol   = dvol + dv
     end subroutine fluid
