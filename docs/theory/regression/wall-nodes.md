@@ -456,8 +456,17 @@ is not nearer to the last end's $Y$ than to the first end's; the last end takes 
    Counted (tips).
 
 Where the walk does not arrive (the front ends, reaches a vertex that not one segment enters and one leaves, or goes
-round the whole front), $A$ and $B$ move out by one node each where they can, to the next not lost, and the walk is
-tried again, until neither can move (at an open chain's ends): the anchor then stays lost.
+round the whole front without reaching $B$'s point), or where on a closed piece of the front it is longer than
+$(f + 1/2)$ times the piece, $A$ and $B$ move out by one node each where they can, to the next not lost, and the walk
+is tried again, until neither can move (at an open chain's ends): the anchor then stays lost. Here $f$ is the share of
+the chain from $A$ to $B$: the arc of the places $X$ from one to the other over the chain's whole arc (a closed
+chain's with its last side; $f = 0$ where that is zero).
+
+The walk should cover about as much of its piece of the front as the chain from $A$ to $B$ covers of the chain. On a
+closed piece, where the point nearest to $A$'s $Y$ falls just after the one nearest to $B$'s, the walk forward goes
+round the whole piece instead: its length is then nearer to $1 + f$ times the piece than to $f$ times, and its place
+farthest out lies on the far side of the bore. A walk longer than $f + 1/2$ times its piece is nearer to $1 + f$, and is
+refused; an island whose lost anchor spans most of it keeps its walk, as $f$ is large there too.
 
 Of the anchors between $A$ and $B$, the held ones take $p$, or, where none is held, the lost one; each of the others
 goes with its side toward the first one that stays, counted (merged), as behind a plane. Every node between $A$ and $B$ that

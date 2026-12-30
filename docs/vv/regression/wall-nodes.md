@@ -100,6 +100,7 @@ each check names the end it was run at. Some scenes run again turned about their
 | a sharp whole tooth burnt by $h$: its tip recedes $3.57h$ | the anchor lost (capped) and put on the tip, crossed, with 8 sides per flank; with two nodes per flank $2h$ and $4h$ down, its windows empty: not crossed, the nodes within $3h$ on the chord; the anchor alone between the chain's two ends: on the highest of the front's vertices from one to the other |
 | a whole tooth with a flat top $0.5h$ wide between two anchors, burnt away by $h$ | the first anchor on the tip, crossed, or the held one, the other's side gone to its flank, both flanks spaced; both held: both at one place near the tip |
 | the second chain of the sharp tooth with the two nodes beside the anchor on the other's side of the tip | the walk between them does not arrive; from the next nodes out it does, and the two come back in their order |
+| the sharp tooth on the floor of a bore, the gas inside four lines, one closed chain round both, the nodes beside the anchor $2.02h$ and $2h$ down one flank from the tip, the first beyond the second along the front; a triangular island with the tooth's apex, nodes at the apex, the base's corners and its middle; the island inside the bore, the node after the anchor on the bore's wall | the walk round the bore is refused, and the tip is found from the next nodes out (without the rule the anchor went to the bore's top wall, $18.9h$ from the tip); the island's walk, over 0.78 of it as the chain's from corner to corner, is kept; to the bore's wall the walk does not arrive, and from the next nodes out the anchor is put on the tip; the island's chain closed through four lost nodes far in the gas, $f$ set $0.012$ below and $0.013$ above $w - 1/2$ ($w = 0.7503$, the walk's share): kept, then refused, the anchor left lost |
 | sharp teeth at rest, half angles of sine 33/65, 3/5, 7/25 and 7/25, a node per flank $h$, $h$, $2.9h$ and $3.5h$ from the tip and the next $12h$ away | thin tips, nodes within $3h$ (33/65, 7/25 at $2.9h$): the node stays on the chord; not thin (3/5): Newton moves it off the flank; thin, the node at $3.5h$: Newton moves it, and the tip is crossed |
 | a front rising from the bare base by 3 in 4; five nodes inert before the step, three on the base and two on the chord over it | the node nearer to the base goes onto it, inert; the one nearer to the front onto the front; the others stay; that first node an anchor: it stays where it is, not inert |
 | a floor at rest between two symmetry planes, its middle node $7h$ above it, then $1.3h$ and $1.6h$ above it | capped and $6.1h$ from the front: lost, left out of the polyline, back on the floor by its $u$, and none lost in the next step; capped $0.4h$ from the front: not lost; $0.7h$: lost |
@@ -125,7 +126,7 @@ every step: the places, the counts, $d_0$, $k_p$ and the bends. It is not part o
 
 Measured with gfortran 13.3 on x86_64. Each program built on its own with the bounds checked (`-O0 -fcheck=all`), with
 `-O2 -ffp-contract=off`, with `-O2` without OpenMP and with the release flags: the 155 checks of `test_morph_ls_nodes` and
-the 121 of `test_morph_ls_nodes_end` pass at 1 and 8 threads, with the same output.
+the 131 of `test_morph_ls_nodes_end` pass at 1 and 8 threads, with the same output.
 
 In the run of the whole suite on this machine (the release flags, `-O3 -march=native -flto`, OpenMP; 114 of 114
 tests passed), both programs pass at 1 and 8 threads and the two outputs of each are the same bytes, with the closed
@@ -186,13 +187,14 @@ nodes unchanged, 49 times. The branches that no case reaches are the unit progra
 
 ## Strength of the tests
 
-Each of the 276 checks of the two programs (155 and 121) fails under at least one of 556 deliberate changes of the module,
-296 of them written for the end of a wall and 260 for the passing, the unions, the crests, hold and the open ends. The two programs
-catch 485:
+Each of the 286 checks of the two programs (155 and 131) fails under at least one of 564 deliberate changes of the
+module, 296 of them written for the end of a wall and 260 for the passing, the unions, the crests, hold and the open
+ends, and 8 for the walk on a closed piece of the front. The two programs catch 494; of the 8 of the walk, 2 pass
+them and the node step's cross-check against the emulation catches each:
 
 | Changes | Caught | by a failed check | by a crash | by the time limit | Not caught |
 |---|---|---|---|---|---|
-| 556 | 485 | 479 | 5 | 1 | 71 |
+| 564 | 494 | 488 | 5 | 1 | 70 |
 
 The 5 crashes: the casing empty, not refused (the nearest segment of a casing with none is then read); plane points given without normals, not refused (the normals, absent, are then read); hold read without asking whether the caller passed it (the step reads an absent argument); mirror flags given without planes, not refused; that refusal without its return (the planes, absent, are then read).
 A change of each of these refusals' code or message fails its check. The time limit: a lost anchor that goes but keeps its flag: the walk from the end inward then finds it again, without end.
@@ -201,7 +203,7 @@ chain's start taken without the chain's length, after which the resampling write
 write hits depends on the build and on where the output goes.
 
 The 6 changes that drop a variable from a loop's private list or remove a reduction were each run 20 times at 8
-threads. 3 are among the 479 caught, in these runs of 20 over 16 rounds:
+threads. 3 are among the 488 caught, in these runs of 20 over 16 rounds:
 
 | Change | Rounds 1 to 16: runs of 20 that fail |
 |---|---|
@@ -214,18 +216,19 @@ the bicubic. The two programs of this page give none: the 5 deliberate changes o
 sub-steps' program, where each fails a check ([Regression Sub-Steps](substep.md#strength-of-the-test)).
 
 Three other programs of the suite reach the module. With its four public routines made to stop at their first
-statement, 98 of the suite's 114 tests and the guards of the other pieces still pass: they call none of them, and no change
-inside the module's procedures can show there. The 16 that do not are the five unit programs that use the wall nodes, the two of
-this page, `test_morph_regression_init`, which calls the start through `Morph_Regression_Init`,
-`test_morph_regression_advance`, which calls the sub-steps through `Morph_Regression_Advance`, and
-`test_morph_regression_state`, which restarts regressions through both, each at 1 and 8
-threads with the comparison of its two outputs, and the guard that forbids a stop in the library, which reads the
-stop itself. Each of the 71 passes the two programs of this page and the start's at 1 and 8 threads, with the outputs of the
-unchanged module; the three sharing changes among them were also run 20 times at 8 threads with each of the three, and failed no run.
+statement, 98 of the suite's 114 tests and the guards of the other pieces still pass: they call none of them, and no
+change inside the module's procedures can show there. The 16 that do not are the five unit programs that use the
+wall nodes, the two of this page, `test_morph_regression_init`, which calls the start through
+`Morph_Regression_Init`, `test_morph_regression_advance`, which calls the sub-steps through
+`Morph_Regression_Advance`, and `test_morph_regression_state`, which restarts regressions through both, each at 1
+and 8 threads with the comparison of its two outputs, and the guard that forbids a stop in the library, which reads
+the stop itself. Each of the 70 passes the two programs of this page and the start's at 1 and 8 threads, with the
+outputs of the unchanged module; the three sharing changes among them were also run 20 times at 8 threads with each
+of the three, and failed no run.
 
-The sub-steps' program, which takes the wall nodes through whole regressions, catches 4 of the 71. Each was run 20 times at 8
-threads, over 18 rounds: the first 5 on the program as it was before the sub-steps of the start, the next 2 before
-the speed read from the sides of the wall:
+The sub-steps' program, which takes the wall nodes through whole regressions, catches 4 of the 70. Each was run 20
+times at 8 threads, over 18 rounds: the first 5 on the program as it was before the sub-steps of the start, the next
+2 before the speed read from the sides of the wall:
 
 | Change | Rounds 1 to 18: runs of 20 that fail | What fails |
 |---|---|---|
@@ -234,10 +237,11 @@ the speed read from the sides of the wall:
 | the count of the nodes missed in that loop not reduced | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 | the same checks |
 | the spread without the lost nodes, the span's last node left out with them | 14, 9, 18, 14, 14, 20, 20, 18, 20, 20, 19, 20, 20, 20, 20, 13, 19, 20 | checks fail, the program crashes or the ranks wait for each other until the time limit: where every node of a span after the first is left out, the polyline has one point and the step reads a second, never set. At 1 thread, in rounds 2 to 4: 20, 20, 20 runs of 20 |
 
-The other 67 pass the whole suite. In the sub-steps' program 65 of them give the output of the unchanged module; the other 2, of the tip of the
-front, fail no check and change only bits that it prints folded: those of half the grain, and one of them also those of the grain with a start's stroke.
+The other 66 pass the whole suite. In the sub-steps' program 65 of them give the output of the unchanged module; the
+other 1, of the tip of the front, fails no check and changes only bits that it prints folded: those of half the
+grain.
 
-Of the 67, 7 are changes of the rules before the end of a wall, which the emulation's cases do not catch either:
+Of the 66, 7 are changes of the rules before the end of a wall, which the emulation's cases do not catch either:
 
 | Change | Why no test fails |
 |---|---|
@@ -248,8 +252,9 @@ Of the 67, 7 are changes of the rules before the end of a wall, which the emulat
 | the return where a window has no principal direction | equivalent: the direction is then $(0, 0)$, every place 0, and the line stays refused |
 | the line along a $d_0$ of zero | equivalent: along $(0, 0)$ its determinant with any line is 0, and the crossing refuses it: uncrossed either way |
 
-The other 60 are changes of the end of a wall. The emulation's cases catch 32 of them, each in 1 to
-52 of the 106 cases: no check of the unit programs differs on them.
+2 are the changes of the walk that only the node step's cross-check catches; the other 57 are changes of the end of
+a wall. The emulation's cases catch 29 of them, each in 1 to 49 of the 106 cases: no check of the unit programs
+differs on them.
 
 | Where | Changes that only the emulation's cases catch |
 |---|---|
@@ -258,7 +263,7 @@ The other 60 are changes of the end of a wall. The emulation's cases catch 32 of
 | the front's crossing with the plane | 5 |
 | the stop | 1 |
 | the lost anchors at a tip | 2 |
-| the tip of the front | 7 |
+| the tip of the front | 4 |
 | the thin tips | 11 |
 | the inert nodes | 1 |
 

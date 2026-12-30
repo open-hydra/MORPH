@@ -185,10 +185,14 @@
 !>     equal ones; then Newton along the line through M and along b from p's
 !>     foot on it, 6 steps, kept within h, or p where it does not close (a
 !>     stencil not gathered is not counted) or where b has length zero;
-!>     counted (tips). Where the walk does not arrive, A and B move out by
-!>     one node, to the next not lost, and again, until none is left: then it
-!>     stays lost. Of the anchors between A and B the held ones take the
-!>     place, or where none is held the lost one; the others go as above,
+!>     counted (tips). Where the walk does not arrive, or where on a closed
+!>     piece of the front it is longer than (f + 1/2) times the piece (it
+!>     went round, past B's point), f the arc of the places X from A to B
+!>     over the chain's (a closed one's with its last side; f = 0 where that
+!>     is not > 0), A and B move out by one node, to the next not lost, and
+!>     again, until none is left: then it stays lost. Of the anchors between
+!>     A and B the held ones take the place, or where none is held the lost
+!>     one; the others go as above,
 !>     each with its side toward the first one that stays, and the nodes between
 !>     are lost. Where an anchor goes, the anchor at the far end of its side
 !>     takes its d0 and bend beyond it, and its reference anew.
@@ -1559,7 +1563,8 @@ contains
         my = 0.5_R8*(y(2,at(w, c, a)) + y(2,at(w, c, b)))
         bx = mx - w%kp(1,at(w, c, k))
         by = my - w%kp(2,at(w, c, k))
-        call farthest ( y(:,at(w, c, a)), y(:,at(w, c, b)), w%kp(1,at(w, c, k)), w%kp(2,at(w, c, k)), bx, by, p, ok )
+        call farthest ( y(:,at(w, c, a)), y(:,at(w, c, b)), w%kp(1,at(w, c, k)), w%kp(2,at(w, c, k)), bx, by, &
+                        share(c, a, b), p, ok )
         if ( ok ) then
           bn = sqrt(bx*bx + by*by)
           if ( .not. ( bn > 0.0_R8 ) ) return
@@ -1594,17 +1599,21 @@ contains
     !> The front walked forward from its point nearest to g1 to the one
     !> nearest to g2: the place p of these two and of the vertices between
     !> with the least (p - k).b, the first of equal ones; not ok where the
-    !> walk does not arrive.
-    subroutine farthest ( g1, g2, kx, ky, bx, by, p, ok )
-      real(R8), intent(in)  :: g1(2), g2(2), kx, ky, bx, by
+    !> walk does not arrive, or where on a closed piece of the front it is
+    !> longer than (fab + 1/2) times the piece, fab the share of the chain
+    !> from A to B: it went round, past g2.
+    subroutine farthest ( g1, g2, kx, ky, bx, by, fab, p, ok )
+      real(R8), intent(in)  :: g1(2), g2(2), kx, ky, bx, by, fab
       real(R8), intent(out) :: p(2)
       logical,  intent(out) :: ok
-      integer(I4) :: s, s2, n
-      real(R8)    :: t1, t2, d2, q(2), v(2), f, fp
+      integer(I4) :: s, s1, s2, n, i
+      real(R8)    :: t1, t2, d2, q(2), v(2), f, fp, wl, lc
       call Morph_AABB_Nearest ( tree, front, g1(1), g1(2), s, t1, p(1), p(2), d2 )
       call Morph_AABB_Nearest ( tree, front, g2(1), g2(2), s2, t2, q(1), q(2), d2 )
       fp = (p(1) - kx)*bx + (p(2) - ky)*by
       ok = .false.
+      s1 = s
+      wl = -t1*front%slen(s)
       do n = 1, front%ns + 1
         ok = s == s2 .and. ( n > 1 .or. t1 <= t2 )
         v  = q
@@ -1614,11 +1623,38 @@ contains
           fp = f
           p  = v
         endif
-        if ( ok ) return
+        if ( ok ) then
+          wl = wl + t2*front%slen(s)
+          lc = 0.0_R8                                 ! the piece of the front the walk is on, if closed
+          s  = s1
+          do i = 1, front%ns
+            lc = lc + front%slen(s)
+            s  = front%next(s)
+            if ( s == 0 .or. s == s1 ) exit
+          enddo
+          if ( s == s1 .and. wl > (fab + 0.5_R8)*lc ) ok = .false.
+          return
+        endif
+        wl = wl + front%slen(s)
         s = front%next(s)
         if ( s == 0 ) return
       enddo
     end subroutine farthest
+
+    !> The share of chain c from its position a to b (a negative one, or one
+    !> past its nodes, wraps: at()) by the arc of the places X, over the
+    !> chain's (a closed one's with its last side); 0 where that is not > 0.
+    real(R8) function share ( c, a, b )
+      integer(I4), intent(in) :: c, a, b
+      real(R8), allocatable :: sab(:), sch(:)
+      integer(I4) :: m
+      m = w%first(c+1) - w%first(c) - 1               ! the last position; a closed chain's goes round to the first
+      if ( w%closed(c) ) m = m + 1
+      call arcs ( w%x, w, c, a, b, sab )
+      call arcs ( w%x, w, c, 0, m, sch )
+      share = 0.0_R8
+      if ( sch(m) > 0.0_R8 ) share = sab(b-a)/sch(m)
+    end function share
 
     !> The anchor at position ka of chain c goes with its side before it (or
     !> after it), counted (merged): the nodes of that side pass to the other

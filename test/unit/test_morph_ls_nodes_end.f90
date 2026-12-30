@@ -44,6 +44,18 @@
 !>     neighbours on the wrong sides of the tip (the front walked between them
 !>     does not arrive: one node farther out); the anchor alone between the
 !>     chain's two ends.
+!>   * The walk on a closed front: a tip burnt on the floor of a bore (the
+!>     gas inside four lines), the nodes before and after its anchor on one
+!>     flank, the first 0.02 h beyond the second along the front: the walk
+!>     forward from the one to the other goes round the bore, refused; from
+!>     the next ones out the tip is found. A triangular island, the anchor at
+!>     its apex, its two neighbours at the base's corners: the walk covers
+!>     0.78 of the island, as the chain does, and is kept. The island inside
+!>     the bore, the node after the anchor on the bore's wall: the walk does
+!>     not arrive (another piece of the front), as on an open front. The
+!>     island's chain closed through four lost nodes far in the gas, its
+!>     share f set 0.012 of the island below and 0.013 above w - 1/2: the
+!>     walk kept, then refused (the anchor stays lost).
 !>   * Thin tips: the node 1h from a tip whose half angle has the sine 33/65
 !>     stays on the chord; at 3/5 it does not (Newton on the bicubic, which
 !>     the edge bends); at 7/25 a node 2.9h away stays, and one 3.5h away
@@ -86,6 +98,9 @@ program test_morph_ls_nodes_end
   !> A step: the front, one chain, the bodies; lengths in h from (xo, YT).
   type :: scene_t
     real(R8) :: xo = XT                           ! the origin
+    real(R8) :: yo = YT                           ! its y
+    logical  :: closed = .false.                  ! the chain closed
+    real(R8),    allocatable :: bore(:,:)         ! (3,:) a bore's lines, each normal out of it: the gas inside them too
     real(R8) :: ds = 0.5_R8                       ! the stroke
     real(R8),    allocatable :: ln(:,:)           ! (3,:) the lines: n, and n.p = c
     real(R8) :: disc(3) = 0.0_R8                  ! or a round front: its centre and radius
@@ -131,6 +146,7 @@ program test_morph_ls_nodes_end
     call whole_tip ()
     call whole_top ()
     call crossed_over ()
+    call round_walk ()
     call thin ()
     call over_the_base ()
     call lost_inside ()
@@ -164,7 +180,7 @@ contains
     type(scene_t), intent(in) :: s
     real(R8),      intent(in) :: p(2)
     real(R8) :: q(2)
-    q = [ s%xo + (s%rot(1)*p(1) - s%rot(2)*p(2))*H, YT + (s%rot(2)*p(1) + s%rot(1)*p(2))*H ]
+    q = [ s%xo + (s%rot(1)*p(1) - s%rot(2)*p(2))*H, s%yo + (s%rot(2)*p(1) + s%rot(1)*p(2))*H ]
     if ( side == 2 ) q(1) = 2.0_R8*XS - q(1)
   end function at
 
@@ -176,7 +192,7 @@ contains
     real(R8) :: p(2)
     p = q
     if ( side == 2 ) p(1) = 2.0_R8*XS - q(1)
-    p = [ (p(1) - s%xo)/H, (p(2) - YT)/H ]
+    p = [ (p(1) - s%xo)/H, (p(2) - s%yo)/H ]
     p = [ s%rot(1)*p(1) + s%rot(2)*p(2), s%rot(1)*p(2) - s%rot(2)*p(1) ]
   end function back
 
@@ -211,6 +227,8 @@ contains
         else
           full(i,j) = H*maxval( [ (s%ln(1,k)*p(1) + s%ln(2,k)*p(2) - s%ln(3,k), k = 1, size(s%ln,2)) ] )
         endif
+        if ( allocated(s%bore) ) full(i,j) = min( full(i,j), &
+          -H*maxval( [ (s%bore(1,k)*p(1) + s%bore(2,k)*p(2) - s%bore(3,k), k = 1, size(s%bore,2)) ] ) )
       enddo
     enddo
     if ( s%touch(1) > 0 ) then
@@ -252,7 +270,7 @@ contains
     enddo
     if ( side == 2 ) a = a(n:1:-1)
     call build ( s )
-    call Morph_LS_Nodes_Init ( nodes, x, [ 1, n + 1 ], [ .false. ], a, H, st )
+    call Morph_LS_Nodes_Init ( nodes, x, [ 1, n + 1 ], [ s%closed ], a, H, st )
     if ( .not. st%ok() ) call check ( .false., 'a test chain: ' // trim(st%message) )
     if ( allocated(s%inert) ) then
       do k = 1, n
@@ -970,6 +988,76 @@ contains
                  .and. near(6, p + 0.32_R8*(b - p)), &
                  'two nodes on the wrong sides of a tip: found from the next ones, the two back in their order' )
   end subroutine crossed_over
+
+
+  !> Rule 9's walk on a closed front, the origin 19 h above the grid's first
+  !> row: whole_tip's tooth on the floor of a bore, the gas inside x = +-15,
+  !> y = -16 and 7 at the start (+-16, -17 and 8 after the stroke), one
+  !> closed chain round it, its anchor the tip; the nodes next to the anchor
+  !> 2.02 h and 2 h down the second flank from the tip after the step, the
+  !> first beyond the second along the front: today's walk went round the
+  !> bore, to its top wall, 18.9 h away. Then a triangular island, its apex
+  !> the tooth's, its base at y = -14 (-15 after the stroke), a chain of four
+  !> nodes: the apex, the base's two corners and its middle; and the same
+  !> island inside the bore, a node on the bore's side (x = 14, y = -8 at the
+  !> start) after the anchor. Last the island's chain closed through (15, -17),
+  !> (xt, 8), (-xt, 8), (-15, -17), lost: f = 0.2625 (xt = 1) and 0.2375
+  !> (xt = 10), the walk's share of the island w = 0.7503 (this test's run).
+  subroutine round_walk ()
+    type(scene_t) :: s
+    integer(I4)   :: k
+    real(R8), parameter :: XT2(2) = [ 1.0_R8, 10.0_R8 ]
+    real(R8)      :: p(2), g
+    real(R8), allocatable :: bore(:,:)
+    p    = [ 0.0_R8, -1.0_R8/SA ]
+    bore = reshape( [ line(0.0_R8, -1.0_R8, 0.0_R8, -17.0_R8), line(1.0_R8, 0.0_R8, 16.0_R8, 0.0_R8), &
+                      line(0.0_R8, 1.0_R8, 0.0_R8, 8.0_R8), line(-1.0_R8, 0.0_R8, -16.0_R8, 0.0_R8) ], [ 3, 4 ] )
+    call tooth ( s, 0.0_R8, 1.0_R8, -18.5_R8 )
+    s%yo     = X0(2) + 19.0_R8*H
+    s%closed = .true.
+    s%bore   = bore
+    g = 16.0_R8*SA/CA
+    s%x   = reshape( [ down(0.0_R8, 12.5_R8, -1), down(0.0_R8, 4.0_R8, -1), p + down(0.0_R8, 2.02_R8, 1), 0.0_R8, 0.0_R8, &
+                       p + down(0.0_R8, 2.0_R8, 1), down(0.0_R8, 4.0_R8, 1), down(0.0_R8, 12.5_R8, 1), g, -16.0_R8, &
+                       15.0_R8, -16.0_R8, 15.0_R8, 7.0_R8, -15.0_R8, 7.0_R8, -15.0_R8, -16.0_R8, -g, -16.0_R8 ], [ 2, 13 ] )
+    s%anc = [ (k == 4, k = 1, 13) ]
+    call step ( s )
+    call check ( st%ok() .and. cnt%tips == 1 .and. count(anc) == 1 .and. anc(4) .and. near(4, p), &
+                 'a tip on a closed front, its neighbours 0.02 h apart the wrong way: the walk round the bore refused' )
+    call tooth ( s, 0.0_R8, 1.0_R8, -18.5_R8 )
+    s%yo     = X0(2) + 19.0_R8*H
+    s%closed = .true.
+    s%ln     = reshape( [ s%ln, line(0.0_R8, -1.0_R8, 0.0_R8, -15.0_R8) ], [ 3, 3 ] )
+    g = 14.0_R8*SA/CA
+    s%x   = reshape( [ -g, -14.0_R8, 0.0_R8, 0.0_R8, g, -14.0_R8, 0.0_R8, -14.0_R8 ], [ 2, 4 ] )
+    s%anc = [ .false., .true., .false., .false. ]
+    call step ( s )
+    call check ( st%ok() .and. cnt%tips == 1 .and. count(anc) == 1 .and. anc(2) .and. near(2, p), &
+                 'an island, the anchor''s neighbours at the base''s corners: the walk over 0.78 of it kept' )
+    s%bore = bore
+    s%x    = reshape( [ -g, -14.0_R8, 0.0_R8, 0.0_R8, 14.0_R8, -8.0_R8, g, -14.0_R8, 0.0_R8, -14.0_R8 ], [ 2, 5 ] )
+    s%anc  = [ .false., .true., .false., .false., .false. ]
+    call step ( s )
+    call check ( st%ok() .and. cnt%tips == 1 .and. count(anc) == 1 .and. anc(2) .and. near(2, p), &
+                 'the island inside the bore, the node after the anchor on the bore: from the next ones out, the tip' )
+    do k = 1, 2
+      call tooth ( s, 0.0_R8, 1.0_R8, -18.5_R8 )
+      s%yo     = X0(2) + 19.0_R8*H
+      s%closed = .true.
+      s%ln     = reshape( [ s%ln, line(0.0_R8, -1.0_R8, 0.0_R8, -15.0_R8) ], [ 3, 3 ] )
+      s%x   = reshape( [ -g, -14.0_R8, 0.0_R8, 0.0_R8, g, -14.0_R8, 15.0_R8, -17.0_R8, XT2(k), 8.0_R8, -XT2(k), 8.0_R8, &
+                         -15.0_R8, -17.0_R8 ], [ 2, 7 ] )
+      s%anc = [ .false., .true., .false., .false., .false., .false., .false. ]
+      call step ( s )
+      if ( k == 1 ) then
+        call check ( st%ok() .and. cnt%tips == 1 .and. count(anc) == 1 .and. anc(2) .and. near(2, p), &
+                     'the island''s walk 0.012 below (f + 1/2) times it: kept' )
+      else
+        call check ( st%ok() .and. cnt%tips == 0 .and. count(anc) == 1 .and. anc(2) .and. .not. near(2, p), &
+                     'the island''s walk 0.013 above (f + 1/2) times it: refused, the anchor stays lost' )
+      endif
+    enddo
+  end subroutine round_walk
 
 
   !> Teeth at rest, sharp, a node per flank at the distance d from the tip and
