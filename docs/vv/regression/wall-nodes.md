@@ -203,14 +203,14 @@ chain's start taken without the chain's length, after which the resampling write
 write hits depends on the build and on where the output goes.
 
 The 6 changes that drop a variable from a loop's private list or remove a reduction were each run 20 times at 8
-threads. 3 are among the 488 caught, in these runs of 20 over 18 rounds (1 to 16 on another x86_64 machine, 17 and
-18 on an Intel Xeon Gold 6230):
+threads. 3 are among the 488 caught, in these runs of 20 over 20 rounds (1 to 16 on another x86_64 machine, 17 to 20
+on an Intel Xeon Gold 6230):
 
-| Change | Rounds 1 to 18: runs of 20 that fail |
+| Change | Rounds 1 to 20: runs of 20 that fail |
 |---|---|
-| the capped flag shared | 10, 18, 19, 20, 20, 20, 19, 19, 20, 19, 20, 20, 19, 20, 20, 20, 20, 19 |
-| the first loop's counts not reduced | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 |
-| the lost flag shared | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 |
+| the capped flag shared | 10, 18, 19, 20, 20, 20, 19, 19, 20, 19, 20, 20, 19, 20, 20, 20, 20, 19, 19, 20 |
+| the first loop's counts not reduced | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 |
+| the lost flag shared | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 |
 
 Where the gather carries a field given at any point (the sub-steps of the start), the module reads it in place of
 the bicubic. The two programs of this page give none: the 5 deliberate changes of those lines are in the list of the
@@ -228,7 +228,9 @@ outputs of the unchanged module; the three sharing changes among them were also 
 of the three, and failed no run in the rounds before; in round 17 the three failed no run; in round 18 the missed
 flag shared in the loop after the spread and the count of the nodes missed in that loop not reduced failed no run,
 and the missed flag shared in the first loop, which that round's tally had among the caught, was not run through
-them.
+them; in round 19 the three failed no run; in round 20 the missed flag shared in the loop after the spread and the
+count of the nodes missed in that loop not reduced failed no run, and the missed flag shared in the first loop,
+which that round's tally had among the caught, was not run through them.
 
 The sub-steps' program, which takes the wall nodes through whole regressions, catches 4 of the 70. Each was run 20
 times at 8 threads, over 18 rounds: the first 5 on the program as it was before the sub-steps of the start, the next
@@ -236,7 +238,7 @@ times at 8 threads, over 18 rounds: the first 5 on the program as it was before 
 
 | Change | Rounds 1 to 18: runs of 20 that fail | What fails |
 |---|---|---|
-| the missed flag shared in the first loop | 18, 20, 20, 16, 19, 18, 19, 20, 20, 20, 19, 20, 20, 20, 19, 20, 20, 20 | checks of its island: while the island burns out, nodes miss the gather in that loop. In the two programs of this page one node of `test_morph_ls_nodes_end` misses it there, and of 18 rounds of 20 runs at 8 threads, 1 run failed in round 18: it is counted with the changes these two programs do not catch, which caught it in 1 run of the 360 |
+| the missed flag shared in the first loop | 18, 20, 20, 16, 19, 18, 19, 20, 20, 20, 19, 20, 20, 20, 19, 20, 20, 20 | checks of its island: while the island burns out, nodes miss the gather in that loop. In the two programs of this page one node of `test_morph_ls_nodes_end` misses it there, and of 20 rounds of 20 runs at 8 threads, 1 run failed in round 18; 1 run failed in round 20: it is counted with the changes these two programs do not catch, which caught it in 2 runs of the 400 |
 | the missed flag shared in the loop after the spread | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 | checks of its island: nodes miss the gather in that loop too, which no node of the two programs of this page does (a stop put there is never reached) |
 | the count of the nodes missed in that loop not reduced | 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 | the same checks |
 | the spread without the lost nodes, the span's last node left out with them | 14, 9, 18, 14, 14, 20, 20, 18, 20, 20, 19, 20, 20, 20, 20, 13, 19, 20 | checks fail, the program crashes or the ranks wait for each other until the time limit: where every node of a span after the first is left out, the polyline has one point and the step reads a second, never set. At 1 thread, in rounds 2 to 4: 20, 20, 20 runs of 20 |
